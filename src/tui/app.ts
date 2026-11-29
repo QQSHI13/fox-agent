@@ -4487,7 +4487,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     for (let i = fr.winOffset; i < fr.rowCount && y < fr.vh; i++, y++) {
       const row = fr.rows[i];
       const absolute = winBase + i;
-      if (row.bg) P.transcript.fillRow(y, 0, SCROLLBAR ? tui.W - 1 : tui.W, row.bg);
+      // Fill the row's background to the ACTUAL right edge: reserve the strip
+      // column only when the scrollbar is drawn THIS frame (`fr.sbShowing`),
+      // not whenever the feature is enabled. Using the global flag left a
+      // one-column gap on short transcripts (no scrollbar) while the row's text
+      // — wrapped at the full width — reached the edge, so a tool block's
+      // background stopped one column short of its own first line.
+      if (row.bg) P.transcript.fillRow(y, 0, fr.sbShowing ? tui.W - 1 : tui.W, row.bg);
       const mk = row.marker;
       const chipW = mk && "w" in mk ? mk.w : 0;
       if (mk && "label" in mk) {
