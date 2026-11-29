@@ -43,6 +43,45 @@ describe("view projection", () => {
     expect(allOps(s.id)).toHaveLength(2);
   });
 
+  test("/undo unwinds a STACK of edits and /redo replays them (not a two-state toggle)", async () => {
+    const { createSession, appendMessage, applyViewOps, undoOp, redoOp } = await import("../src/store/db.ts");
+    const { projectView } = await import("../src/context/view.ts");
+    const deleted = (id: string, seq: number) => projectView(id).find((n) => n.msg.seq === seq)!.deleted;
+
+    const s = createSession("/tmp", "m1");
+    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 2 });
+    const b = appendMessage(s.id, { parent_id: null, role: "user", content: "two", tokens: 2 });
+
+    // two separate edits, newest last
+    applyViewOps(s.id, [{ kind: "delete", ids: [a.seq] }], "delete a");
+    applyViewOps(s.id, [{ kind: "delete", ids: [b.seq] }], "delete b");
+    expect(deleted(s.id, a.seq)).toBe(true);
+    expect(deleted(s.id, b.seq)).toBe(true);
+
+    // undo unwinds newest-first: b comes back, a stays hidden — the old toggle
+    // bug re-hid b here instead of progressing to a
+    expect(undoOp(s.id)).toBe("delete b");
+    expect(deleted(s.id, b.seq)).toBe(false);
+    expect(deleted(s.id, a.seq)).toBe(true);
+
+    expect(undoOp(s.id)).toBe("delete a");
+    expect(deleted(s.id, a.seq)).toBe(false);
+    expect(undoOp(s.id)).toBeNull(); // stack empty
+
+    // redo replays oldest-undone-first
+    expect(redoOp(s.id)).toBe("delete a");
+    expect(deleted(s.id, a.seq)).toBe(true);
+    expect(deleted(s.id, b.seq)).toBe(false);
+    expect(redoOp(s.id)).toBe("delete b");
+    expect(deleted(s.id, b.seq)).toBe(true);
+    expect(redoOp(s.id)).toBeNull();
+
+    // a fresh edit after undo clears the redo branch (editor semantics)
+    undoOp(s.id); // undo b
+    applyViewOps(s.id, [{ kind: "delete", ids: [a.seq] }], "delete a again");
+    expect(redoOp(s.id)).toBeNull();
+  });
+
   test("replace op rewrites view content only", async () => {
     const { createSession, appendMessage, appendOps, getMessage } = await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");

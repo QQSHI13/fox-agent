@@ -1,4 +1,4 @@
-import { appendOps, getMessage, type ViewOp } from "../store/db.ts";
+import { appendOps, applyViewOps, getMessage, type ViewOp } from "../store/db.ts";
 import { projectView } from "../context/view.ts";
 import type { ToolDef } from "../providers/types.ts";
 import type { ToolContext, ToolResult } from "../core/tool.ts";
@@ -149,6 +149,8 @@ export async function ctxRun(args: { ops?: any[] }, ctx: ToolContext): Promise<T
       return fail(`error: unknown op ${o.op}`);
     }
   }
-  if (viewOps.length) appendOps(ctx.sessionId, viewOps);
+  // Route through applyViewOps so the agent's context surgery lands on the same
+  // /undo /redo stack as the user's marker menu — one ctx call = one undo step.
+  if (viewOps.length) applyViewOps(ctx.sessionId, viewOps, `ctx ${[...new Set(viewOps.map((v) => v.kind))].join("/")}`);
   return ok(out.join("\n"));
 }

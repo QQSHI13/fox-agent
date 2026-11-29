@@ -9,7 +9,8 @@ import {
   getSession,
   listSessions,
   setSessionModel,
-  undoLastOp,
+  undoOp,
+  redoOp,
 } from "./store/db.ts";
 import { REASONING_EFFORTS, isReasoningEffort, type ReasoningEffort } from "./core/reasoning.ts";
 import { projectView } from "./context/view.ts";
@@ -339,7 +340,8 @@ export const COMMANDS: CommandSpec[] = [
     mutates: true,
     help: "delete that session's database for good — not the current one, and /undo cannot reach it",
   },
-  { name: "/undo", desc: "revert last ctx op (append-only)" },
+  { name: "/undo", desc: "undo the last context edit (stacks, like an editor)" },
+  { name: "/redo", desc: "redo a context edit you undid" },
   {
     name: "/prune",
     desc: "reclaim disk from hidden context",
@@ -1602,7 +1604,7 @@ export function runSlashCommand(input: string, state: HarnessState): CommandResu
   // A pending TUI session has no row yet; commands that read or mutate the
   // current session's data have nothing to work on until the first message.
   if (!state.sessionId && spec) {
-    const needsSession = ["/undo", "/prune", "/ops", "/view", "/todo", "/usage"].includes(spec.name);
+    const needsSession = ["/undo", "/redo", "/prune", "/ops", "/view", "/todo", "/usage"].includes(spec.name);
     const forkNeedsSession = spec.name === "/fork" && (!arg || /^m?\d+$/.test(arg)); // /fork <id> works sessionless
     if (needsSession || forkNeedsSession) {
       return { handled: true, output: "no session yet — send a message first" };
@@ -1744,8 +1746,18 @@ Verify what you write: run the commands you document (at least the build/test en
     }
 
     case "/undo": {
-      const msg = undoLastOp(state.sessionId);
-      return { handled: true, output: msg ? `undid: ${msg}` : "nothing to undo" };
+      const msg = undoOp(state.sessionId);
+      // storeChanged makes the TUI refresh(); drop the model-view cache too so
+      // the next turn's wire context reflects the restore (the display projection
+      // self-advances, but the model view is separately retained).
+      if (msg) void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
+      return { handled: true, output: msg ? `undid: ${msg}` : "nothing to undo", storeChanged: !!msg };
+    }
+
+    case "/redo": {
+      const msg = redoOp(state.sessionId);
+      if (msg) void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
+      return { handled: true, output: msg ? `redid: ${msg}` : "nothing to redo", storeChanged: !!msg };
     }
 
     case "/export": {

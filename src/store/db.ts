@@ -799,6 +799,87 @@ export function undoLastOp(sessionId: string): string | null {
   return `restored original content of m${op.id}`;
 }
 
+// ---- IDE-style undo/redo stack ----
+
+/**
+ * One undoable step. `forward` is the batch as applied; `backward` is its
+ * pre-computed inverse, captured at apply time so a `replace` can restore the
+ * EXACT prior content even after later edits (the log-only `undoLastOp` cannot:
+ * it inverts whatever the newest op is, so the second /undo inverts the first
+ * undo's own compensation and the pair just toggles — the "two undos do
+ * nothing" bug). A batch (one ctx call, one marker revert) is ONE step, so a
+ * single /undo reverts the whole action, like an IDE.
+ */
+interface UndoEntry {
+  forward: ViewOp[];
+  backward: ViewOp[];
+  label: string;
+}
+
+/** The content a node currently shows: its newest replace, else the stored row. */
+function currentViewContent(sessionId: string, id: number): string {
+  const ops = allOps(sessionId);
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const p = JSON.parse(ops[i].payload) as ViewOp;
+    if (p.kind === "replace" && p.id === id) return p.content;
+  }
+  return getMessage(sessionId, id)?.content ?? "";
+}
+
+/** Inverse of a batch in reverse order, capturing prior content for replaces. */
+function invertBatch(sessionId: string, ops: ViewOp[]): ViewOp[] {
+  const inv: ViewOp[] = [];
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const op = ops[i];
+    if (op.kind === "delete") inv.push({ kind: "restore", ids: [...op.ids] });
+    else if (op.kind === "restore") inv.push({ kind: "delete", ids: [...op.ids] });
+    else if (op.kind === "replace") inv.push({ kind: "replace", id: op.id, content: currentViewContent(sessionId, op.id) });
+  }
+  return inv;
+}
+
+/**
+ * Apply a view-op batch AND record it as one undo step. Every context-surgery
+ * entry point (the [N] marker menu, the ctx tool) routes through here so /undo
+ * and /redo share one coherent stack. A new step clears the redo branch, exactly
+ * like an editor: once you act after undoing, the redone future is gone.
+ */
+export function applyViewOps(sessionId: string, ops: ViewOp[], label: string): void {
+  if (!ops.length) return;
+  const backward = invertBatch(sessionId, ops); // BEFORE append: capture prior content
+  appendOps(sessionId, ops);
+  const undo = kvGet<UndoEntry[]>(sessionId, "undoStack") ?? [];
+  undo.push({ forward: ops, backward, label });
+  kvSet(sessionId, "undoStack", undo);
+  kvSet(sessionId, "redoStack", []);
+}
+
+/** Undo the newest step: append its inverse, move it to the redo stack. */
+export function undoOp(sessionId: string): string | null {
+  const undo = kvGet<UndoEntry[]>(sessionId, "undoStack") ?? [];
+  const entry = undo.pop();
+  if (!entry) return null;
+  appendOps(sessionId, entry.backward);
+  kvSet(sessionId, "undoStack", undo);
+  const redo = kvGet<UndoEntry[]>(sessionId, "redoStack") ?? [];
+  redo.push(entry);
+  kvSet(sessionId, "redoStack", redo);
+  return entry.label;
+}
+
+/** Redo the newest undone step: re-apply it, move it back to the undo stack. */
+export function redoOp(sessionId: string): string | null {
+  const redo = kvGet<UndoEntry[]>(sessionId, "redoStack") ?? [];
+  const entry = redo.pop();
+  if (!entry) return null;
+  appendOps(sessionId, entry.forward);
+  kvSet(sessionId, "redoStack", redo);
+  const undo = kvGet<UndoEntry[]>(sessionId, "undoStack") ?? [];
+  undo.push(entry);
+  kvSet(sessionId, "undoStack", undo);
+  return entry.label;
+}
+
 // ---- session-scoped key/value (todos, task lineage, ...) ----
 
 export function kvSet(sessionId: string, key: string, value: unknown): void {

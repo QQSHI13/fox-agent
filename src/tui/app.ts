@@ -41,7 +41,7 @@ import { bundledDisabled } from "../plugins/bundled.ts";
 import { costSegment } from "../plugins/bundled/cost.ts";
 import { listSessions } from "../store/db.ts";
 import { sessionsDir } from "../core/paths.ts";
-import { allMessages, allMessagesLite, appendOps, createSession, forkSession, getMessage, getSession, kvGet, kvSet, pinSession, unpinSession, type MessageRow } from "../store/db.ts";
+import { allMessages, allMessagesLite, appendOps, applyViewOps, createSession, forkSession, getMessage, getSession, kvGet, kvSet, pinSession, unpinSession, type MessageRow } from "../store/db.ts";
 import { releaseLock, foreignLock } from "../store/lock.ts";
 import {
   runSlashCommand,
@@ -3176,7 +3176,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       } else if (op === "delete") {
         // hide ONLY this message — unlike revert, which hides [N] and everything
         // after it. Same view op (a delete), same /undo restore, same seq.
-        appendOps(state.sessionId, [{ kind: "delete", ids: [seq] }]);
+        applyViewOps(state.sessionId, [{ kind: "delete", ids: [seq] }], `delete [${seq}]`);
         void import("../context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
         touchSeq(seq);
         refresh();
@@ -3191,7 +3191,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           flash("nothing to revert");
           return;
         }
-        appendOps(state.sessionId, [{ kind: "delete", ids }]);
+        applyViewOps(state.sessionId, [{ kind: "delete", ids }], `revert [${seq}]..[${ids[ids.length - 1]}]`);
         // the projection cache must not survive the surgery
         void import("../context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
         // force the hidden nodes to re-render (they now show as dimmed/summarized)
