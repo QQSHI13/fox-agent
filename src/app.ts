@@ -601,6 +601,9 @@ function emitHuman(ev: import("./core/events.ts").AgentEvent, color = false) {
     case "warn":
       console.error(st.yellow(`\nfox-agent: ${ev.message}`));
       break;
+    case "compacted":
+      console.error(st.dim(`\nfox-agent: compacted ${ev.turns} earlier turn(s) to free context (${ev.beforeTokens}→${ev.afterTokens} tokens)`));
+      break;
     case "steered":
     case "user":
       // A user message, whether typed or steered in mid-turn (a background job

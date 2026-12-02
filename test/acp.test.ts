@@ -50,6 +50,8 @@ const cfg = (): Config => ({
   retryLimit: 0,
   compactWarnAt: 0.8,
   compactCtxOnlyAt: 0.9,
+  compaction: false,
+  compactKeepTurns: 10,
   requestTimeoutMs: 0,
   mcpServers: {},
   agents: {},

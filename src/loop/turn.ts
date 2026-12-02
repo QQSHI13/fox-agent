@@ -21,7 +21,8 @@ import { buildSystemPrompt, buildRuntimeHeader } from "./prompt.ts";
 import { renderContext, stripEchoedMarkers, dropRenderCache } from "../context/render.ts";
 import { projectView, visibleNodes, retainModelView, releaseModelView } from "../context/view.ts";
 import { truncateToolResult, resolvePresentationCap } from "../context/truncate.ts";
-import { checkBudget, sessionContextTokens, type BudgetThresholds } from "../context/budget.ts";
+import { checkBudget, sessionContextTokens, modelBudget, type BudgetThresholds } from "../context/budget.ts";
+import { maybeCompact, DEFAULT_COMPACTION } from "../context/compaction.ts";
 import { cutHead, cutTail } from "../core/text.ts";
 
 export interface TurnOptions {
@@ -749,13 +750,46 @@ async function* turnBody(
 
     // Measure context size ONCE this step and share it with the header —
     // re-walking the view here would compute the same number twice.
-    const ctxTokens = sessionContextTokens(sessionId);
     if (!quiet) yield { type: "step", n: step };
 
-    // The harness does not compact. It measures and it reports: past the warn
-    // threshold the header says so, and past the ctx-only threshold the tool
-    // list is cut to `ctx` alone, because the agent's one useful move is to
-    // shrink the window itself.
+    // Automatic compaction: fold the older turns into one reversible summary
+    // before the window fills, so the agent is not left shaving <1% off with
+    // `ctx` at the rail. Runs on the live view estimate (the provider report
+    // lags a compaction by a step), and is a no-op below the reactive threshold.
+    const compactionPolicy = {
+      ...DEFAULT_COMPACTION,
+      enabled: effCfg.compaction,
+      reactiveAt: thresholds.warnAt,
+      hardAt: thresholds.ctxOnlyAt,
+      keepTurns: effCfg.compactKeepTurns,
+      summaryModel: effCfg.compactModel,
+    };
+    const compaction = await maybeCompact({
+      sessionId,
+      cfg,
+      chat,
+      policy: compactionPolicy,
+      contextWindow: modelBudget(cfg.model).contextWindow,
+      signal,
+    });
+    if (compaction.compacted && !quiet) {
+      yield {
+        type: "compacted",
+        turns: compaction.turns,
+        beforeTokens: compaction.beforeTokens,
+        afterTokens: compaction.afterTokens,
+        stage: compaction.stage === "hard" ? "hard" : "reactive",
+      };
+    }
+
+    // After a compaction the fresh estimate is the truth; otherwise the shared
+    // measure (report ∪ estimate). This is the number the header shows and the
+    // ctx-only rail reads, so a successful compaction lifts the rail this step.
+    const ctxTokens = compaction.compacted ? compaction.afterTokens : sessionContextTokens(sessionId);
+
+    // Past the warn threshold the header says so; past the ctx-only threshold the
+    // tool list is cut to `ctx` alone. With compaction on this rail is the rare
+    // fallback for when summarizing could not keep up (or is disabled).
     const budget = checkBudget(sessionId, cfg.model, thresholds, ctxTokens);
     const ctxOnly = budget.stage === "ctxOnly";
     // `ctx` is the way out, so it is the one tool that survives the gate. A

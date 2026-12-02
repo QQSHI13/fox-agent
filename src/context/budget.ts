@@ -24,23 +24,16 @@ export function nodeRendersToNothing(n: ViewNode, visibleToolIds: Set<string>): 
 }
 
 /**
- * Current context size: the larger of the provider's last report and the
- * estimate of the whole visible history, where a node's cost is counted only
- * if it actually renders (see nodeRendersToNothing — the same rule the renderer
- * uses, so the estimate and what is really sent cannot drift apart). The report
- * alone under-reads whenever the endpoint tokenizes loosely (probed on kimi-for-
- * coding: ~1 token/word, ~25% under chars/4) and lags the live window; the
- * estimate alone misses system-prompt/tool-schema overhead the report captures.
- * `max` tracks the window better than either — and never double-counts, since
- * both are totals of the same history.
+ * The estimate half of {@link sessionContextTokens}: the sum of what the
+ * current visible view renders, ignoring the provider's last report. A node's
+ * cost is counted only if it actually renders (see nodeRendersToNothing — the
+ * same rule the renderer uses, so the estimate and what is really sent cannot
+ * drift apart). This is the number that MOVES the instant a compaction op lands
+ * (the report lags until the next provider call), so the compactor uses it both
+ * to decide how much to cut and to verify the cut worked.
  */
-export function sessionContextTokens(sessionId: string): number {
-  const measured = lastPromptTokens(sessionId);
+export function estimateViewTokens(sessionId: string): number {
   const vis = visibleNodes(projectView(sessionId));
-  // the same visible-tool set the renderer builds (renderContext) — a call
-  // counts only while its result is visible AND adjacent, so a hidden (or
-  // unpaired) result stops its call from billing without a second, parallel
-  // notion of "visible".
   const paired = pairedCallIds(vis);
   const visibleToolIds = new Set(
     vis
@@ -52,7 +45,21 @@ export function sessionContextTokens(sessionId: string): number {
     if (nodeRendersToNothing(n, visibleToolIds)) continue;
     estimated += nodeTokenEstimate(n);
   }
-  return Math.max(measured, estimated);
+  return estimated;
+}
+
+/**
+ * Current context size: the larger of the provider's last report and the
+ * estimate of the whole visible history. The report alone under-reads whenever
+ * the endpoint tokenizes loosely (probed on kimi-for-coding: ~1 token/word, ~25%
+ * under chars/4) and lags the live window; the estimate alone misses
+ * system-prompt/tool-schema overhead the report captures. `max` tracks the
+ * window better than either — and never double-counts, since both are totals of
+ * the same history.
+ */
+export function sessionContextTokens(sessionId: string): number {
+  const measured = lastPromptTokens(sessionId);
+  return Math.max(measured, estimateViewTokens(sessionId));
 }
 
 /**

@@ -128,6 +128,17 @@ export interface Config {
    * makes it worse. `ctx` stays callable because it is the tool that fixes it.
    */
   compactCtxOnlyAt: number;
+  /**
+   * Automatic summarization compaction. When on, the harness folds older turns
+   * into a summary (a reversible view op) once the window passes `compactWarnAt`,
+   * and harder once it passes `compactCtxOnlyAt` — instead of relying on the
+   * agent to trim its own window with `ctx` (which only ever shaves <1%).
+   */
+  compaction: boolean;
+  /** recent turns kept verbatim when compaction summarizes the rest */
+  compactKeepTurns: number;
+  /** model for the compaction summary call; defaults to the session model */
+  compactModel?: string;
   /** abort a provider request after this long with no streamed progress (0 = never) */
   requestTimeoutMs: number;
   mcpServers: Record<string, McpServerConfig>;
@@ -293,6 +304,8 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   retryLimit: 3,
   compactWarnAt: 0.8,
   compactCtxOnlyAt: 0.9,
+  compaction: true,
+  compactKeepTurns: 10,
   requestTimeoutMs: 120_000,
   mcpServers: {},
   mcpSharedPool: true,
@@ -422,6 +435,7 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
  */
 const KNOWN_KEYS = new Set([
   "model", "baseUrl", "apiKey", "provider", "maxSteps", "retryLimit", "compactWarnAt", "compactCtxOnlyAt",
+  "compaction", "compactKeepTurns", "compactModel",
   "requestTimeoutMs", "diagnostics", "mcpServers", "mcpSharedPool", "agents", "lsp", "plugins", "skills",
   "providers", "disabledPlugins", "toolOutputCap", "readCap", "toolPresentationCap", "sessionListLimit",
   "searchLimit", "searchHidden", "autoBackgroundMs",
@@ -498,6 +512,9 @@ function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "glob
   if (typeof t.retryLimit === "number" && t.retryLimit >= 0) cfg.retryLimit = Math.floor(t.retryLimit);
   if (typeof t.compactWarnAt === "number" && t.compactWarnAt > 0 && t.compactWarnAt <= 1) cfg.compactWarnAt = t.compactWarnAt;
   if (typeof t.compactCtxOnlyAt === "number" && t.compactCtxOnlyAt > 0 && t.compactCtxOnlyAt <= 1) cfg.compactCtxOnlyAt = t.compactCtxOnlyAt;
+  if (typeof t.compaction === "boolean") cfg.compaction = t.compaction;
+  if (typeof t.compactKeepTurns === "number" && t.compactKeepTurns >= 1) cfg.compactKeepTurns = Math.floor(t.compactKeepTurns);
+  if (typeof t.compactModel === "string" && t.compactModel.trim()) cfg.compactModel = t.compactModel.trim();
   if (typeof t.requestTimeoutMs === "number" && t.requestTimeoutMs >= 0) cfg.requestTimeoutMs = Math.floor(t.requestTimeoutMs);
   if (typeof t.diagnostics === "boolean") cfg.diagnostics = t.diagnostics;
   if (typeof t.mcpSharedPool === "boolean") cfg.mcpSharedPool = t.mcpSharedPool;

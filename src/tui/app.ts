@@ -1959,6 +1959,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             tui.streamText = null;
           }
           push("user", `❯ ${ev.text}`);
+        } else if (ev.type === "compacted") {
+          // The harness folded older turns into a summary (a reversible view op).
+          // The transcript's projection changed under us, so rebuild it; the
+          // summary node appears where the old turns were. A steered-style notice
+          // marks where it happened.
+          tui.liveThink = null;
+          if (md) {
+            mdFragments.push(push("md", md, {}));
+            md = "";
+            tui.streamText = null;
+          }
+          void import("../context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
+          refresh();
+          push("info", `· compacted ${ev.turns} earlier turn(s) (${ev.beforeTokens}→${ev.afterTokens} tokens) — /undo restores`);
         } else if (ev.type === "done") {
           // turn.ts already persisted the full error to the session log; the
           // transcript gets the one diagnosed line
