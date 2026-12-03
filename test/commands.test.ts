@@ -38,6 +38,50 @@ describe("slash commands", () => {
     expect(bare.output).toContain("no MCP servers configured");
   });
 
+  test("/compact: registered, needs a session, and forces a reversible fold now", async () => {
+    const t = await setup();
+    expect(t.COMMANDS.some((c: { name: string }) => c.name === "/compact")).toBe(true);
+    // Sessionless: refused like the other session-scoped commands.
+    const noSess = t.runSlashCommand("/compact", { cwd: "/w", provider: { model: "m1" } } as never)!;
+    expect(noSess.output).toContain("no session yet");
+
+    const { setCustomProviders } = await import("../src/providers/index.ts");
+    const { projectView } = await import("../src/context/view.ts");
+    // A mock summary provider registered under a non-bundled name; resolveChat
+    // dispatches to it so the /compact summary call needs no network.
+    const mock = (async function* () {
+      yield { type: "text", delta: "SUMMARY" };
+      yield { type: "done" };
+    }) as never;
+    setCustomProviders(new Map([["mockcompact", mock]]));
+    try {
+      const s = t.createSession("/tmp", "m1");
+      let parent: string | null = null;
+      const body = "x".repeat(500);
+      for (let i = 0; i < 5; i++) {
+        const u = t.appendMessage(s.id, { parent_id: parent, role: "user", content: `${body} u${i}`, tokens: 0 });
+        const a = t.appendMessage(s.id, { parent_id: u.id, role: "assistant", content: `${body} a${i}`, tokens: 0 });
+        parent = a.id;
+      }
+      const state = {
+        sessionId: s.id,
+        cwd: "/tmp",
+        provider: { provider: "mockcompact", model: "m1", baseUrl: "", apiKey: "" },
+        config: { compactKeepTurns: 2, compactCtxOnlyAt: 0.9 },
+      };
+      const res = t.runSlashCommand("/compact", state as never)!;
+      expect(res.handled).toBe(true);
+      expect(res.storeChanged).toBe(true);
+      const msg = await res.task!();
+      // 5 turns, keep 2 -> 3 folded, regardless of how empty the window is.
+      expect(msg).toContain("compacted 3 earlier turn(s)");
+      const visible = projectView(s.id).filter((n: { deleted: boolean }) => !n.deleted);
+      expect(visible.some((n: { content: string }) => n.content.includes("SUMMARY"))).toBe(true);
+    } finally {
+      setCustomProviders(new Map());
+    }
+  });
+
   test("new/sessions flow: an argument switches, no argument lists", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");

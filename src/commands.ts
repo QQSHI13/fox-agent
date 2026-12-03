@@ -343,6 +343,12 @@ export const COMMANDS: CommandSpec[] = [
   { name: "/undo", desc: "undo the last context edit (stacks, like an editor)" },
   { name: "/redo", desc: "redo a context edit you undid" },
   {
+    name: "/compact",
+    desc: "summarize older turns into one now to free context (/undo restores)",
+    mutates: true,
+    help: "folds everything older than the last compactKeepTurns turns into a single summary, right now — no need to wait for the window to fill. Reversible: the originals stay in the log and /undo brings them back.",
+  },
+  {
     name: "/prune",
     desc: "reclaim disk from hidden context",
     usage: "[compact] [yes]",
@@ -1604,7 +1610,7 @@ export function runSlashCommand(input: string, state: HarnessState): CommandResu
   // A pending TUI session has no row yet; commands that read or mutate the
   // current session's data have nothing to work on until the first message.
   if (!state.sessionId && spec) {
-    const needsSession = ["/undo", "/redo", "/prune", "/ops", "/view", "/todo", "/usage"].includes(spec.name);
+    const needsSession = ["/undo", "/redo", "/compact", "/prune", "/ops", "/view", "/todo", "/usage"].includes(spec.name);
     const forkNeedsSession = spec.name === "/fork" && (!arg || /^m?\d+$/.test(arg)); // /fork <id> works sessionless
     if (needsSession || forkNeedsSession) {
       return { handled: true, output: "no session yet — send a message first" };
@@ -1758,6 +1764,45 @@ Verify what you write: run the commands you document (at least the build/test en
       const msg = redoOp(state.sessionId);
       if (msg) void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
       return { handled: true, output: msg ? `redid: ${msg}` : "nothing to redo", storeChanged: !!msg };
+    }
+
+    case "/compact": {
+      // Manual trigger: force the reactive fold regardless of how full the
+      // window is (reactiveAt 0). It still keeps the last `compactKeepTurns`
+      // turns, and only escalates to the hard fold if the window is genuinely
+      // past the ctx-only line — same behavior auto-compaction would apply if
+      // the threshold were hit this instant. Runs on the `task` seam because the
+      // summary is an LLM round-trip; storeChanged makes the TUI refresh after.
+      return {
+        handled: true,
+        storeChanged: true,
+        task: async () => {
+          const [{ maybeCompact, DEFAULT_COMPACTION }, { modelBudget }, { resolveChat }] = await Promise.all([
+            import("./context/compaction.ts"),
+            import("./context/budget.ts"),
+            import("./providers/index.ts"),
+          ]);
+          const cfg = state.config;
+          const policy = {
+            ...DEFAULT_COMPACTION,
+            enabled: true,
+            reactiveAt: 0,
+            hardAt: cfg?.compactCtxOnlyAt ?? DEFAULT_COMPACTION.hardAt,
+            keepTurns: cfg?.compactKeepTurns ?? DEFAULT_COMPACTION.keepTurns,
+            summaryModel: cfg?.compactModel,
+          };
+          const out = await maybeCompact({
+            sessionId: state.sessionId,
+            cfg: state.provider,
+            chat: resolveChat,
+            policy,
+            contextWindow: modelBudget(state.provider.model).contextWindow,
+          });
+          if (!out.compacted) return `nothing to compact — ${out.reason ?? "no change"}`;
+          void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId)).catch(() => {});
+          return `compacted ${out.turns} earlier turn(s) into a summary (${out.beforeTokens}→${out.afterTokens} tokens) — /undo restores`;
+        },
+      };
     }
 
     case "/export": {
