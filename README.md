@@ -24,7 +24,7 @@ No key? The TUI opens anyway and `/login` walks you through provider setup.
 <!-- bench:start -->
 ![fox-agent bench](bench/fox.svg)
 
-fox-agent headless vs scripted local provider: time to first token **43 ms**, peak RSS **71 MB**.
+fox-agent headless vs scripted local provider: time to first token **58 ms**, peak RSS **71 MB**.
 
 <details><summary>the full field · every tool, every metric</summary>
 
