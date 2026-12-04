@@ -106,6 +106,36 @@ describe("virtual transcript source", () => {
     for (let i = 0; i < src.length; i++) expect(src.kindAt(i)).toBe(src.itemAt(i).kind);
   });
 
+  test("a replace op re-renders the node with its projected content, not the stored row", async () => {
+    const db = await import("../src/store/db.ts");
+    const { projectDisplay, replacedContent } = await import("../src/context/display.ts");
+    const { VirtualTranscript } = await import("../src/tui/transcript.ts");
+    const s = db.createSession(dir, "m1");
+    const u = db.appendMessage(s.id, { role: "user", content: "original question", tokens: 5 });
+    db.appendMessage(s.id, { role: "assistant", content: "an answer", tokens: 5 });
+    const base = await makeDeps(s.id);
+    // Mirror the TUI's displayRow: non-tool nodes render their PROJECTED content
+    // (the newest replace), tool nodes render the full stored body.
+    const deps = {
+      ...base,
+      row: (seq: number) => {
+        const raw = db.getMessage(s.id, seq);
+        if (!raw || raw.role === "tool") return raw;
+        const repl = replacedContent(s.id).get(seq);
+        return repl !== undefined && repl !== raw.content ? { ...raw, content: repl } : raw;
+      },
+    };
+    const src = new VirtualTranscript(deps, () => projectDisplay(s.id));
+    expect(src.itemAt(0).text).toContain("original question");
+
+    // A ctx-style replace (no version) — the case replaceVersion alone could not
+    // flag, so this exercises the contentRev-driven cache bust.
+    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "## Earlier context (compacted)\n\nTHE SUMMARY" }]);
+    src.refresh();
+    expect(src.itemAt(0).text).toContain("THE SUMMARY");
+    expect(src.itemAt(0).text).not.toContain("original question");
+  });
+
   test("expansion invalidates only the touched seq", async () => {
     const { projectDisplay } = await import("../src/context/display.ts");
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");

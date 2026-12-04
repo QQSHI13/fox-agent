@@ -35,6 +35,14 @@ export interface DisplayNode {
   summary?: string;
   /** set by a harness-derived replace op; absent for a ctx-authored edit */
   replaceVersion?: number;
+  /**
+   * Op seq of the latest `replace` of ANY kind (harness or ctx). Unlike
+   * `replaceVersion` — which is only set for harness-derived replaces and so
+   * cannot tell a ctx edit from an untouched node — this changes on every
+   * content edit, so the transcript's cache signature busts and the node
+   * re-renders with its new text.
+   */
+  contentRev?: number;
 }
 
 /**
@@ -76,11 +84,14 @@ function nodeFromRow(m: MessageIndexRow): DisplayNode {
   };
 }
 
-function applyOp(c: DisplayCache, op: ViewOp): void {
+function applyOp(c: DisplayCache, op: ViewOp, opSeq: number): void {
   if (op.kind === "replace") {
     const { id, version } = op as ReplaceOp;
     const n = c.bySeq.get(id);
-    if (n) n.replaceVersion = version;
+    if (n) {
+      n.replaceVersion = version;
+      n.contentRev = opSeq;
+    }
   } else if (op.kind === "restore") {
     const { ids } = op as RestoreOp;
     for (const id of ids) {
@@ -184,8 +195,41 @@ function evictDisplays(keep: string): void {
 
 /** Test hook: drop cached display projections (a miss is always a safe rebuild). */
 export function dropDisplayCache(sessionId?: string): void {
-  if (sessionId) displays.delete(sessionId);
-  else displays.clear();
+  if (sessionId) {
+    displays.delete(sessionId);
+    replaceMaps.delete(sessionId);
+  } else {
+    displays.clear();
+    replaceMaps.clear();
+  }
+}
+
+/** Cached latest-`replace` content per seq, per session. */
+const replaceMaps = new Map<string, { stamp: string; map: Map<number, string> }>();
+
+/**
+ * The projected text of every replaced node: seq -> the newest `replace`
+ * content. The transcript renders THIS, not the immutable stored row, so a
+ * compaction summary or a ctx edit is visible instead of the node's original
+ * words. Cached by the display watermark, so the op log is walked once per
+ * change rather than once per rendered row.
+ */
+export function replacedContent(sessionId: string): Map<number, string> {
+  projectDisplay(sessionId); // warm the watermark (a no-op walk when nothing new)
+  const stamp = displayStamp(sessionId);
+  const cached = replaceMaps.get(sessionId);
+  if (cached && cached.stamp === stamp) return cached.map;
+  const map = new Map<number, string>();
+  for (const op of allOps(sessionId)) {
+    try {
+      const p = JSON.parse(op.payload) as { kind?: string; id?: number; content?: string };
+      if (p.kind === "replace" && typeof p.id === "number") map.set(p.id, p.content ?? "");
+    } catch {
+      /* skip a malformed op rather than fail the whole render */
+    }
+  }
+  replaceMaps.set(sessionId, { stamp, map });
+  return map;
 }
 
 /**
@@ -223,7 +267,7 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
   const hadNewMsgs = newMsgs.length > 0;
   const newOps = c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
   for (const row of newOps) {
-    applyOp(c, JSON.parse(row.payload) as ViewOp);
+    applyOp(c, JSON.parse(row.payload) as ViewOp, row.seq);
     if (row.seq > c.lastOpSeq) c.lastOpSeq = row.seq;
   }
 

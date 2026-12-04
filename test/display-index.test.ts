@@ -106,6 +106,40 @@ describe("display projection parity", () => {
   });
 });
 
+describe("display content projection", () => {
+  test("contentRev marks any replace; replaceVersion only harness-derived ones", async () => {
+    const db = await import("../src/store/db.ts");
+    const { projectDisplay } = await import("../src/context/display.ts");
+    const s = db.createSession(dir, "m1");
+    const u = db.appendMessage(s.id, { role: "user", content: "original question", tokens: 5 });
+    const a = db.appendMessage(s.id, { role: "assistant", content: "original answer", tokens: 5 });
+    // ctx-style edit: a replace with NO version; harness-style: versioned.
+    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "edited question" }]);
+    db.appendOps(s.id, [{ kind: "replace", id: a.seq, content: "a summary", version: 1 }]);
+    const disp = projectDisplay(s.id);
+    const un = disp.find((n) => n.seq === u.seq)!;
+    const an = disp.find((n) => n.seq === a.seq)!;
+    // Both re-render (contentRev set), but only the harness replace carries a version.
+    expect(un.contentRev).toBeGreaterThan(0);
+    expect(an.contentRev).toBeGreaterThan(0);
+    expect(un.replaceVersion).toBeUndefined();
+    expect(an.replaceVersion).toBe(1);
+  });
+
+  test("replacedContent returns the newest replace per seq, nothing for untouched nodes", async () => {
+    const db = await import("../src/store/db.ts");
+    const { replacedContent } = await import("../src/context/display.ts");
+    const s = db.createSession(dir, "m1");
+    const u = db.appendMessage(s.id, { role: "user", content: "original", tokens: 5 });
+    const a = db.appendMessage(s.id, { role: "assistant", content: "answer", tokens: 5 });
+    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "first edit" }]);
+    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "second edit" }]); // newest wins
+    const map = replacedContent(s.id);
+    expect(map.get(u.seq)).toBe("second edit");
+    expect(map.has(a.seq)).toBe(false);
+  });
+});
+
 describe("display cache", () => {
   test("a dropped entry rebuilds to the identical projection", async () => {
     const { projectDisplay, dropDisplayCache } = await import("../src/context/display.ts");

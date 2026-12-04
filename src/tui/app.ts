@@ -34,7 +34,7 @@ import { sessionRows, setPickerWheelStep } from "./pickerui.ts";
 import { VERSION } from "../core/version.ts";
 import type { AgentEvent } from "../core/events.ts";
 import { steer, peekSteer, withdrawSteer, attachHost, detachHost, abortTurn, adoptTurnController } from "../loop/steer.ts";
-import { pollDisplayStamp, projectDisplay, type DisplayNode } from "../context/display.ts";
+import { pollDisplayStamp, projectDisplay, replacedContent, type DisplayNode } from "../context/display.ts";
 import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
 import { bundledDisabled } from "../plugins/bundled.ts";
@@ -1052,6 +1052,19 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * a snapshot would freeze the cap the transcript was constructed with.
    */
   const displayNodes = (): DisplayNode[] => (state.sessionId ? projectDisplay(state.sessionId) : NO_DISPLAY);
+
+  // The row the transcript renders. Tool bodies return the FULL stored row on
+  // purpose — truncation is a model-facing presentation (context/truncate.ts)
+  // and the reader is entitled to the whole output. Every other role returns
+  // its PROJECTED content (see replacedContent), so a compaction summary or a
+  // ctx edit shows instead of the node's original words.
+  function displayRow(seq: number): MessageRow | null {
+    if (!state.sessionId) return null;
+    const raw = getMessage(state.sessionId, seq);
+    if (!raw || raw.role === "tool") return raw;
+    const repl = replacedContent(state.sessionId).get(seq);
+    return repl !== undefined && repl !== raw.content ? { ...raw, content: repl } : raw;
+  }
   const transcript = new VirtualTranscript(
     {
       key: seqKey,
@@ -1060,7 +1073,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         return KEPT_TOOL_CHARS;
       },
       summarize: (name, args) => `${name}${argsSummary(args)}`,
-      row: (seq) => (state.sessionId ? getMessage(state.sessionId, seq) : null),
+      row: (seq) => displayRow(seq),
       // buildRows must be the FRESH builder, not the rev-keyed itemRows memo:
       // the transcript caches these rows under its OWN count signature, so a
       // stale itemRows hit filed under a fresh signature would re-introduce the

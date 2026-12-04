@@ -152,7 +152,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     const next: Slot[] = [];
     for (const n of raw) {
       if (n.deleted) continue;
-      const base = `${n.role}|${n.contentLen}|${n.replaceVersion ?? ""}|${n.tool_call_id ?? ""}`;
+      const base = `${n.role}|${n.contentLen}|${n.contentRev ?? ""}|${n.tool_call_id ?? ""}`;
       if (n.role === "tool") {
         const hasCall = !!n.tool_call_id && this.parentCall.has(n.tool_call_id);
         next.push(this.slot(n, 1, "toolhead", `${base}|${hasCall ? 1 : 0}`, hasCall, true, prevByKey));
