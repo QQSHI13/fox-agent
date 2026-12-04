@@ -345,8 +345,10 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "/compact",
     desc: "summarize older turns into one now to free context (/undo restores)",
+    usage: "[keepTurns]",
+    arg: true,
     mutates: true,
-    help: "folds everything older than the last compactKeepTurns turns into a single summary, right now — no need to wait for the window to fill. Reversible: the originals stay in the log and /undo brings them back.",
+    help: "folds everything older than the last N turns into a single summary, right now — no need to wait for the window to fill. N defaults to compactKeepTurns (10); pass a smaller N (e.g. /compact 2) to fold a short session. Reversible: the originals stay in the log and /undo brings them back.",
   },
   {
     name: "/prune",
@@ -1768,11 +1770,12 @@ Verify what you write: run the commands you document (at least the build/test en
 
     case "/compact": {
       // Manual trigger: force the reactive fold regardless of how full the
-      // window is (reactiveAt 0). It still keeps the last `compactKeepTurns`
-      // turns, and only escalates to the hard fold if the window is genuinely
-      // past the ctx-only line — same behavior auto-compaction would apply if
-      // the threshold were hit this instant. Runs on the `task` seam because the
-      // summary is an LLM round-trip; storeChanged makes the TUI refresh after.
+      // window is (reactiveAt 0). Keeps the last `keepTurns` turns — the arg
+      // overrides the config default, so `/compact 2` folds aggressively on a
+      // short session where the default 10 would fold nothing. Escalates to the
+      // hard fold only if the window is genuinely past the ctx-only line. Runs on
+      // the `task` seam because the summary is an LLM round-trip.
+      const keepArg = /^\d+$/.test(arg) ? Math.max(1, parseInt(arg, 10)) : undefined;
       return {
         handled: true,
         storeChanged: true,
@@ -1783,12 +1786,13 @@ Verify what you write: run the commands you document (at least the build/test en
             import("./providers/index.ts"),
           ]);
           const cfg = state.config;
+          const keepTurns = keepArg ?? cfg?.compactKeepTurns ?? DEFAULT_COMPACTION.keepTurns;
           const policy = {
             ...DEFAULT_COMPACTION,
             enabled: true,
             reactiveAt: 0,
             hardAt: cfg?.compactCtxOnlyAt ?? DEFAULT_COMPACTION.hardAt,
-            keepTurns: cfg?.compactKeepTurns ?? DEFAULT_COMPACTION.keepTurns,
+            keepTurns,
             summaryModel: cfg?.compactModel,
           };
           const out = await maybeCompact({
@@ -1798,7 +1802,12 @@ Verify what you write: run the commands you document (at least the build/test en
             policy,
             contextWindow: modelBudget(state.provider.model).contextWindow,
           });
-          if (!out.compacted) return `nothing to compact — ${out.reason ?? "no change"}`;
+          if (!out.compacted) {
+            // Surface the specific cause. When it is just "not enough turns for
+            // this keep count", point at the arg that would fold anyway.
+            const hint = out.code === "not-enough-turns" ? ` — keep fewer: /compact ${Math.max(1, keepTurns - 1)} (or fewer)` : "";
+            return `nothing to compact — ${out.reason ?? "no change"}${hint}`;
+          }
           void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId)).catch(() => {});
           return `compacted ${out.turns} earlier turn(s) into a summary (${out.beforeTokens}→${out.afterTokens} tokens) — /undo restores`;
         },
