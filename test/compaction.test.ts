@@ -131,7 +131,8 @@ describe("context compaction", () => {
       contextWindow: 40_000,
     });
     expect(out.compacted).toBe(false);
-    expect(out.reason).toBe("nothing to fold");
+    expect(out.code).toBe("not-enough-turns");
+    expect(out.reason).toContain("nothing older than the last 5");
   });
 
   test("hard: emergency-truncates a giant tool result when folding is not enough", async () => {

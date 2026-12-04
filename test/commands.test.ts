@@ -82,6 +82,42 @@ describe("slash commands", () => {
     }
   });
 
+  test("/compact: explains when nothing folds and honors a keep-count arg", async () => {
+    const t = await setup();
+    const { setCustomProviders } = await import("../src/providers/index.ts");
+    const mock = (async function* () {
+      yield { type: "text", delta: "S" };
+      yield { type: "done" };
+    }) as never;
+    setCustomProviders(new Map([["mockcompact2", mock]]));
+    try {
+      const s = t.createSession("/tmp", "m1");
+      let parent: string | null = null;
+      for (let i = 0; i < 3; i++) {
+        const u = t.appendMessage(s.id, { parent_id: parent, role: "user", content: `u${i}`, tokens: 0 });
+        const a = t.appendMessage(s.id, { parent_id: u.id, role: "assistant", content: `a${i}`, tokens: 0 });
+        parent = a.id;
+      }
+      const state = {
+        sessionId: s.id,
+        cwd: "/tmp",
+        provider: { provider: "mockcompact2", model: "m1", baseUrl: "", apiKey: "" },
+        config: { compactKeepTurns: 10, compactCtxOnlyAt: 0.9 },
+      };
+      // Default keep 10 but only 3 turns: nothing folds, and the message says why
+      // and points at the arg that would work.
+      const m1 = await t.runSlashCommand("/compact", state as never)!.task!();
+      expect(m1).toContain("nothing to compact");
+      expect(m1).toContain("nothing older than the last 10");
+      expect(m1).toContain("/compact 9");
+      // A keep-count arg forces the fold anyway: keep 1, fold the other 2.
+      const m2 = await t.runSlashCommand("/compact 1", state as never)!.task!();
+      expect(m2).toContain("compacted 2 earlier turn(s)");
+    } finally {
+      setCustomProviders(new Map());
+    }
+  });
+
   test("new/sessions flow: an argument switches, no argument lists", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
