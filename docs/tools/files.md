@@ -21,6 +21,33 @@ anchors reliable.
 - Other binary files are refused (a NUL-byte sniff), not dumped into the
   transcript.
 
+### Attachments
+
+An attached image rides to the provider as base64, which is 4/3 of the file's
+size, inside a JSON request body. A long session that accumulates screenshots
+can therefore overrun the endpoint's body cap (typically 64 MiB) and every
+later turn fails with `HTTP 413` — even though the *token* budget still reads
+comfortable, because media is billed at a flat estimate rather than by size.
+
+So the request copy is re-encoded before it is sent:
+
+- **PNG → WebP lossless.** Pixel-exact, and measured 0.60x on real screenshots.
+  It is deliberately *not* resized: Lanczos resampling invents colours and an
+  exact-matching codec then pays for them, so resizing can make a lossless file
+  bigger. Vision models downscale past 1568 px on their own side anyway.
+- **JPEG → WebP q90**, long edge capped at 1568 px. A JPEG cannot go lossless:
+  the source is already lossy, so a lossless re-encode preserves the artifacts
+  and roughly triples the size.
+- Everything else passes through: WebP is already WebP, GIF may be animated,
+  and audio/video/PDF have no lossless equivalent (compressed audio has no
+  redundancy left, and FLAC/FFV1 are larger and not accepted as model input).
+
+The **stored blob is never touched** — full resolution, original codec — so
+`/undo`, `ctx restore`, share pages and the TUI keep the original. Only the
+request copy is re-encoded, and it is cached per blob so a long session
+rebuilds it once, not once per step. Set `mediaWebp = false` (or
+`FOX_AGENT_MEDIA_WEBP=0`) when an endpoint rejects `image/webp`.
+
 ## `write`
 
 Creates parent directories and writes the file. Two things follow from "the edit

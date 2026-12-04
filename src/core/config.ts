@@ -174,6 +174,19 @@ export interface Config {
    */
   searchHidden: boolean;
   /**
+   * Re-encode PNG/JPEG attachments to WebP for the provider request (default
+   * true). The stored blob keeps its original bytes, resolution and codec —
+   * only the copy that goes on the wire is shrunk (see core/image.ts).
+   *
+   * Off restores the old behaviour byte-for-byte. Set it when the endpoint does
+   * not accept `image/webp`: every built-in provider does, but an
+   * `openai-compatible` gateway is whatever the vendor made it.
+   *
+   * Optional so a hand-built Config (an embedder, tests) keeps compiling; only
+   * an explicit `false` opts out (mirrors `mcpSharedPool`).
+   */
+  mediaWebp?: boolean;
+  /**
    * Stop WAITING on a tool call after this many ms (default 3000, 0 = never).
    *
    * The call keeps running and still appends its result row when it finishes —
@@ -316,6 +329,7 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   readCap: 50_000,
   searchLimit: 500,
   searchHidden: false,
+  mediaWebp: true, // DEFAULTS still fills it; the field is optional only for hand-built Configs
   autoBackgroundMs: 3_000,
   toolPresentationCap: 60_000,
   sessionListLimit: 0,
@@ -417,6 +431,7 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
   if (Number.isFinite(searchLimit) && searchLimit >= 1) cfg.searchLimit = Math.floor(searchLimit);
   const searchHidden = env.FOX_AGENT_SEARCH_HIDDEN;
   if (searchHidden !== undefined) cfg.searchHidden = /^(1|true|yes|on)$/i.test(searchHidden);
+  if (env.FOX_AGENT_MEDIA_WEBP !== undefined) cfg.mediaWebp = !/^(0|false|no|off)$/i.test(env.FOX_AGENT_MEDIA_WEBP.trim());
 }
 
 /**
@@ -438,7 +453,7 @@ const KNOWN_KEYS = new Set([
   "compaction", "compactKeepTurns", "compactModel",
   "requestTimeoutMs", "diagnostics", "mcpServers", "mcpSharedPool", "agents", "lsp", "plugins", "skills",
   "providers", "disabledPlugins", "toolOutputCap", "readCap", "toolPresentationCap", "sessionListLimit",
-  "searchLimit", "searchHidden", "autoBackgroundMs",
+  "searchLimit", "searchHidden", "autoBackgroundMs", "mediaWebp",
   "tuiCollapsedChars", "tuiKeptChars", "tuiScrollbar", "tuiScrollStep", "statusBar", "tuiFrameMs", "theme", "contextMarkers", "acpHistory",
   "reasoningEffort",
 ]);
@@ -522,6 +537,7 @@ function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "glob
   if (typeof t.readCap === "number" && t.readCap >= 1000) cfg.readCap = Math.floor(t.readCap);
   if (typeof t.searchLimit === "number" && t.searchLimit >= 1) cfg.searchLimit = Math.floor(t.searchLimit);
   if (typeof t.searchHidden === "boolean") cfg.searchHidden = t.searchHidden;
+  if (typeof t.mediaWebp === "boolean") cfg.mediaWebp = t.mediaWebp;
   if (typeof t.autoBackgroundMs === "number" && t.autoBackgroundMs >= 0) cfg.autoBackgroundMs = Math.floor(t.autoBackgroundMs);
   // 0 is meaningful here (no presentation truncation), so it must pass
   if (typeof t.toolPresentationCap === "number" && t.toolPresentationCap >= 0)
@@ -966,6 +982,13 @@ export const SETTINGS: SettingSpec[] = [
     def: "false",
     validate: bool,
     fmt: (v) => (v === undefined ? "false" : String(v)),
+  },
+  {
+    key: "mediaWebp",
+    desc: "re-encode PNG/JPEG attachments to WebP on the wire (stored originals stay intact)",
+    def: "true",
+    validate: bool,
+    fmt: (v) => (v === undefined ? "true" : String(v)),
   },
   {
     key: "sessionListLimit",

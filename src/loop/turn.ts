@@ -1,5 +1,5 @@
 import { appendMessage, appendOps, getRef, getSession, kvDelete, kvGet, kvSet, recordUsage, type MessageRow } from "../store/db.ts";
-import { externalizeMedia, hydrateMessagesMedia } from "../store/media.ts";
+import { externalizeMedia, prepareMessagesMedia } from "../store/media.ts";
 import { estimateTokens } from "../providers/models.ts";
 import type { ProviderConfig, ChatMessage, ToolDef, ToolCall, ChatFn } from "../providers/types.ts";
 import { resolveChat } from "../providers/index.ts";
@@ -870,7 +870,13 @@ async function* turnBody(
     // step, refs become bytes just before the request is built — and the
     // hydrated copies die with the step. `beforeLLMCall` hooks see the same
     // hydrated request they did when media was stored inline.
-    const hydratedMessages = hydrateMessagesMedia(sessionId, messages);
+    //
+    // It also SHRINKS those bytes for the wire (see core/image.ts): the request
+    // body is base64 JSON, so a screenshot-heavy session overruns the
+    // endpoint's body cap and the turn dies with `HTTP 413` — measured 69.1 MB
+    // of base64 against a 64 MiB cap in one real session. PNG goes lossless
+    // WebP, JPEG goes q90, and the stored blob keeps the original.
+    const hydratedMessages = await prepareMessagesMedia(sessionId, messages, effCfg.mediaWebp !== false);
 
     // `beforeLLMCall`: additive only. The patch appends to the system message
     // rather than replacing the array, so `renderContext`'s invariant — every

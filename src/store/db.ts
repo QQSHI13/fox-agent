@@ -199,9 +199,20 @@ const SESSION_SCHEMA = `
     bytes INTEGER NOT NULL,
     data BLOB NOT NULL
   );
+  -- Derived, disposable: the wire-sized copy of a blob (see store/media.ts).
+  -- Persisted because the encode is expensive (~300ms/img, 32s for a
+  -- screenshot-heavy session) and a module-level cache would pay it again on
+  -- every restart — every fox process would stall before its first request.
+  CREATE TABLE IF NOT EXISTS media_wire (
+    key TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  );
 `;
 
-const USER_VERSION = 4;
+const USER_VERSION = 5;
 
 let _index: Database | null = null;
 /** Insertion-ordered, so the first key is the least recently opened. */

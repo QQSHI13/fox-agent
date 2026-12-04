@@ -246,6 +246,17 @@ const DIAGNOSES: { test: RegExp; cause: string; fix: string }[] = [
   { test: /endpoint is unavailable|service unavailable|overloaded|502|503|504/i, cause: "the provider is down or overloaded", fix: "retry, or switch profile with /model" },
   { test: /fetch failed|ENOTFOUND|ECONNREFUSED|network|socket|dns/i, cause: "the endpoint could not be reached", fix: "check the base URL and the network (a proxy or VPN may be needed)" },
   { test: /timed? ?out|timeout/i, cause: "the provider went quiet before answering", fix: "raise request-timeout-ms, or use a faster model" },
+  // The body cap, not the context window. Base64 JSON is 4/3 of the raw file,
+  // so a session that accumulates screenshots overruns an endpoint's request
+  // limit while its TOKEN budget still reads comfortable — the two are
+  // different units and only one of them was being measured. Naming the fix
+  // matters because "reduce the length of the messages" invites deleting the
+  // wrong thing: the text is not what is heavy, the attachments are.
+  {
+    test: /413|request (body|entity) too large|body.{0,20}too large|payload too large|content.length exceeded/i,
+    cause: "the request body is over the endpoint's size cap — almost always accumulated image attachments, since every one rides as base64 (4/3 of its file size)",
+    fix: "`ctx delete` the image-heavy tool results, or set mediaWebp=false on an endpoint that does not accept WebP; the attachments stay in the session either way",
+  },
   { test: /stream.*(closed|ended)|connection closed|premature/i, cause: "the provider closed the stream mid-answer", fix: "usually transient — the turn is retried; if it repeats, try another profile" },
   { test: /content.?filter|content.?policy|content_policy|safety|refusal/i, cause: "the request was refused by the provider's safety filter", fix: "rephrase, or use a model without that filter" },
   // BEFORE the generic tool-schema pattern below, which also matches the word

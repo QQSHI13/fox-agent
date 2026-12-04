@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import { sessionDb } from "./db.ts";
 import type { ChatMessage, MediaPart } from "../providers/types.ts";
+import { shrinkImage } from "../core/image.ts";
 
 /** Move each part's inline base64 into `media_blobs`, returning ref-only parts. */
 export function externalizeMedia(sessionId: string, media: MediaPart[]): MediaPart[] {
@@ -97,5 +98,120 @@ export function hydrateMessagesMedia(sessionId: string, messages: ChatMessage[])
   if (!messages.some((m) => m.media?.some((p) => p.data === undefined && p.ref !== undefined))) return messages;
   return messages.map((m) =>
     m.media?.length ? { ...m, media: hydrateMediaParts(sessionId, m.media) } : m,
+  );
+}
+
+/**
+ * Wire-shrunk copies, keyed by blob ref (or by the base64 of an inline
+ * pre-offload part, which shares the same content-addressed idea).
+ *
+ * Two layers, for two different costs. In memory a Promise is cached, so
+ * concurrent callers in one step share one encode; ACROSS PROCESSES the result
+ * is cached in the session db, because the encode is the expensive part
+ * (measured ~300ms per screenshot, 32s for a 106-image session) and a restart
+ * must not pay it again — every `fox` would otherwise stall before its first
+ * request. A failed encode resolves to the original part and is remembered, so
+ * an unreadable image is not retried on every turn.
+ *
+ * The db copy is derived data: deleting `media_wire` costs time, never
+ * information.
+ */
+const wireCache = new Map<string, Promise<MediaPart>>();
+let wireBytes = 0;
+/** Bounded like the hydration cache: the db is the real store, so an eviction
+ *  only costs one query. */
+const WIRE_CACHE_MAX_BYTES = 128 * 1024 * 1024;
+
+/**
+ * Identity of a wire copy: the transform version, the source type and the
+ * source's content address. Exported so a test can seed the cache and prove the
+ * read path does not re-encode; bump `WIRE_VERSION` when `shrinkImage`'s
+ * output changes, or stale copies will be served forever.
+ */
+export function wireBlobKey(mimeType: string, ref: string): string {
+  return `${WIRE_VERSION}|${mimeType}|${ref}`;
+}
+const WIRE_VERSION = "w1";
+
+function partKey(p: MediaPart): string {
+  if (p.ref) return wireBlobKey(p.mimeType, p.ref);
+  return wireBlobKey(p.mimeType, createHash("sha256").update(p.data ?? "").digest("hex"));
+}
+
+function rememberWire(key: string, job: Promise<MediaPart>): void {
+  wireCache.set(key, job);
+  void job
+    .then((part) => {
+      wireBytes += part.data?.length ?? 0;
+      while (wireBytes > WIRE_CACHE_MAX_BYTES && wireCache.size > 1) {
+        const oldest = wireCache.keys().next().value!;
+        const evicted = wireCache.get(oldest);
+        wireCache.delete(oldest);
+        if (evicted) void evicted.then((q) => void (wireBytes = Math.max(0, wireBytes - (q.data?.length ?? 0))));
+      }
+    })
+    .catch(() => {});
+}
+
+/** Shrink one part for the request, falling back to the part itself. */
+function wirePart(sessionId: string, p: MediaPart): Promise<MediaPart> {
+  // Nothing to shrink: not an image, or already WebP (see core/image.ts for
+  // why GIF is excluded — it may be animated, and re-encoding would drop it).
+  if (p.mimeType !== "image/png" && p.mimeType !== "image/jpeg") return Promise.resolve(p);
+  const key = partKey(p);
+  const hit = wireCache.get(key);
+  if (hit) return hit;
+  const job = (async (): Promise<MediaPart> => {
+    const data = p.data ?? "";
+    if (!data) return p;
+    try {
+      const d = sessionDb(sessionId);
+      const row = d.prepare("SELECT mime, data FROM media_wire WHERE key = ?").get(key) as
+        | { mime: string; data: Uint8Array }
+        | undefined;
+      // A cache hit is a hit: the stored copy is exactly what this encode
+      // would have produced (the key names the transform version).
+      if (row) return { ...p, mimeType: row.mime, data: Buffer.from(row.data).toString("base64") };
+      const shrunk = await shrinkImage(Buffer.from(data, "base64"), p.mimeType);
+      if (!shrunk) return p;
+      const raw = Buffer.from(shrunk.data, "base64");
+      d.prepare(
+        "INSERT OR REPLACE INTO media_wire (key, mime, bytes, data, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(key, shrunk.mimeType, raw.byteLength, raw, Date.now());
+      // The stored part keeps its own mimeType and bytes — only this copy says
+      // WebP.
+      return { ...p, mimeType: shrunk.mimeType, data: shrunk.data };
+    } catch {
+      // A cache or db failure must never cost the request: send the original.
+      return p;
+    }
+  })();
+  rememberWire(key, job);
+  return job;
+}
+
+/**
+ * Hydrate AND shrink one request's media, in place of `hydrateMessagesMedia` at
+ * the provider boundary. Lets a long screenshot-heavy session stay under the
+ * endpoint's request-body cap instead of dying with a 413.
+ *
+ * `enabled` false is the escape hatch (`mediaWebp = false` in config) for an
+ * endpoint that does not accept `image/webp`: it falls back to plain hydration,
+ * i.e. the pre-existing behaviour, so the switch can only ever add the
+ * transcode, never lose it.
+ */
+export async function prepareMessagesMedia(
+  sessionId: string,
+  messages: ChatMessage[],
+  enabled: boolean,
+): Promise<ChatMessage[]> {
+  const withMedia = hydrateMessagesMedia(sessionId, messages);
+  if (!enabled) return withMedia;
+  const need = withMedia.some((m) => m.media?.some((p) => p.mimeType === "image/png" || p.mimeType === "image/jpeg"));
+  if (!need) return withMedia;
+  return await Promise.all(
+    withMedia.map(async (m) =>
+      m.media?.length ? { ...m, media: await Promise.all(m.media.map((p) => wirePart(sessionId, p))) } : m,
+    ),
   );
 }

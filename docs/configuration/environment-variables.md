@@ -36,6 +36,7 @@ These are also honored as **fallbacks** when the `FOX_AGENT_*` form is unset:
 | `FOX_AGENT_READ_CAP` | `read`'s ceiling before it refuses and asks for `offset`/`limit` (default `50000`, minimum `1000`) |
 | `FOX_AGENT_SEARCH_LIMIT` | Default `glob`/`grep` result cap (default `500`) |
 | `FOX_AGENT_SEARCH_HIDDEN` | `1`/`true`/`yes`/`on` makes `glob`/`grep` include dotfiles |
+| `FOX_AGENT_MEDIA_WEBP` | `0`/`false`/`no`/`off` stops attachments being re-encoded to WebP for the request (default on) |
 | `FOX_AGENT_DELEGATION_DEPTH` | Carried across the process boundary so nesting stops at 3. Set by the harness, not by you |
 
 ## Behaviour and state
