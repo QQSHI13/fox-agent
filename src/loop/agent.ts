@@ -31,8 +31,8 @@ export async function* runTurn(
     ui,
     // pass the whole config so MCP servers merge into the registry
     config,
-    // set when core's steering layer starts this turn to answer a backgrounded
-    // tool result that already landed (see loop/steer.ts notifyTurn)
+    // set when core's steering layer starts this turn to answer a durable
+    // message that landed and needs a turn (see loop/steer.ts notifyTurn)
     ...(continuationParentId ? { continuationParentId } : {}),
   });
 }

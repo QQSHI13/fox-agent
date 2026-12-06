@@ -46,7 +46,6 @@ import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { UiBridge } from "../core/ui.ts";
 import type { ProviderConfig, ChatFn } from "../providers/types.ts";
-import { listBackground, killSessionBackground, setBackgroundSettledHook } from "./background.ts";
 import { runTurnCore } from "./turn.ts";
 
 const pending = new Map<string, string[]>();
@@ -273,24 +272,10 @@ export function abortTurn(sessionId: string, reason = "cancelled"): boolean {
   return true;
 }
 
-// ---- background work -----------------------------------------------------
-//
-// A session is not finished while a tool call is still running detached: its
-// result will arrive as a message, which is what the agent still has to read.
-//
-// The count is READ from the background registry rather than mirrored here.
-// It used to be a counter that tools incremented themselves — which existed
-// only for the repl tool's manual jobs, and went stale the moment those were
-// removed. One source of truth, and it cannot drift: if a job is registered it
-// is running, and `settleBackground`/`killBackground` are the only exits.
-export function backgroundCount(sessionId: string): number {
-  return listBackground(sessionId).length;
-}
-
 // ---- quiescence ----------------------------------------------------------
 
 /**
- * Nothing left to do: no turn, no queued steer, no live background job.
+ * Nothing left to do: no turn, no queued steer.
  *
  * One-shot surfaces wait for this before finishing. `fox -p`, an ACP prompt and
  * an ACP prompt all want the same semantics — "answer, and keep going
@@ -298,18 +283,10 @@ export function backgroundCount(sessionId: string): number {
  * predicate, so it cannot drift between them.
  */
 export function isQuiescent(sessionId: string): boolean {
-  return !turnRunning(sessionId) && !hasPending(sessionId) && backgroundCount(sessionId) === 0 && !dispatching.has(sessionId);
+  return !turnRunning(sessionId) && !hasPending(sessionId) && !dispatching.has(sessionId);
 }
 
 const quiesceWaiters = new Map<string, Array<() => void>>();
-
-/**
- * A background job left the registry: re-check whether the session is idle now.
- *
- * Registered here rather than imported by `background.ts`, which this module
- * already imports for `backgroundCount` — the reverse import would be a cycle.
- */
-setBackgroundSettledHook((sessionId) => checkQuiescent(sessionId));
 
 /** Resolve once the session is quiescent (immediately if it already is). */
 export function waitQuiescent(sessionId: string): Promise<void> {
@@ -341,9 +318,6 @@ export function releaseSteer(sessionId: string): string[] {
   dispatching.delete(sessionId);
   blocked.delete(sessionId);
   wakes.delete(sessionId);
-  // session teardown aborts whatever is still running: a detached call whose
-  // session is gone has nowhere to write its result.
-  killSessionBackground(sessionId);
   const waiters = quiesceWaiters.get(sessionId);
   quiesceWaiters.delete(sessionId);
   for (const resolve of waiters ?? []) resolve();

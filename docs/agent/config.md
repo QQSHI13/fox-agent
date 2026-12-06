@@ -42,7 +42,6 @@ compactCtxOnlyAt = 0.9                 # every tool except ctx disabled at this 
 toolOutputCap = 30000                  # per-tool-result character cap
 readCap = 50000                        # `read` ceiling before it demands offset/limit
 toolPresentationCap = 60000            # chars of a result the VIEW shows (0 = never)
-autoBackgroundMs = 3000                # stop WAITING on a slow call after this; 0 = always wait
 searchLimit = 500                      # default glob/grep result cap (a call's own limit wins)
 searchHidden = false                   # include dotfiles in glob/grep
 sessionListLimit = 0                   # rows `fox ls` / the picker list (0 = all)

@@ -63,7 +63,6 @@ Model, theme and reasoning effort have their own commands (`/model`, `/theme`,
 | `toolOutputCap` | `30000` | Per-tool-result character cap |
 | `readCap` | `50000` | `read` ceiling before it refuses and asks for `offset`/`limit` |
 | `toolPresentationCap` | `60000` | Chars of one tool result the **view** shows; `0` = never truncate. The stored row is always whole — exceeding this appends a reversible `replace` op carrying a head+tail excerpt |
-| `autoBackgroundMs` | `3000` | How long a step waits on one tool call before it stops waiting for it and lets the rest of the step continue. The call keeps running and its result still lands in the transcript. `0` = always wait. See [slow calls](../tools/index.md#slow-calls) |
 | `searchLimit` | `500` | Default result cap for `glob` and `grep` when the call does not pass `limit` |
 | `searchHidden` | `false` | Include dotfiles in `glob`/`grep` results |
 | `mediaWebp` | `true` | Re-encode PNG/JPEG attachments to WebP **for the provider request only** — PNG losslessly, JPEG at q90 capped to a 1568 px long edge. The stored blob keeps its original bytes, resolution and codec, so `/undo`, share pages and the TUI are unaffected. This is what keeps a screenshot-heavy session under an endpoint's request-body cap; set `false` when the endpoint rejects `image/webp`. See [attachments](../tools/files.md#attachments) |

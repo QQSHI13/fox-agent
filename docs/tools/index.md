@@ -57,27 +57,13 @@ the session's cwd. Absolute paths are for paths genuinely outside the project.
 
 ## Slow calls
 
-A step runs its tool calls in parallel and waits for all of them. One slow call —
-a 30-second build, a `read` of something on a cold network mount — therefore used
-to hold the *whole* step, and the model saw nothing until it finished.
+A step runs its tool calls in parallel and waits for all of them to finish, so
+one slow call — a 30-second build, a `read` of something on a cold network
+mount — holds the step until it completes. The model sees every result together
+once the slowest call is done; nothing is detached or backgrounded.
 
-`autoBackgroundMs` (default `3000`) bounds that wait. A call still running when
-the window expires stops being waited on: the step continues, the rest of the
-results reach the model, and the slow call keeps running in the background. When
-it finishes, its own result row and `tool_end` event land normally, so the
-transcript shows the real output and a later step reads it without anyone
-polling.
-
-Three consequences worth knowing:
-
-- The model is **not told** a call detached, and does not need to poll — the
-  result arrives on its own. It is the difference between "the agent waits three
-  minutes for a test suite" and "the agent does something else and reads the
-  result next step".
-- `autoBackgroundMs = 0` disables detaching entirely: every call is waited on, as
-  before.
-- Only the *wait* is bounded. A tool that honours `ctx.signal` still stops
-  properly on interrupt; a detached call is not orphaned, it is unobserved.
+The *wait* is unbounded, but the tool is not: a tool that honours `ctx.signal`
+still stops properly on interrupt (esc).
 
 ## Caps
 

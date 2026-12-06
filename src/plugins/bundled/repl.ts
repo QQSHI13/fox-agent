@@ -13,10 +13,10 @@
  * data into context. Direct calls bypass the turn loop's beforeTool/afterTool
  * hooks (documented in the def) — they are invocations, not steps.
  *
- * FOREGROUND ONLY. There is no `background` flag, no job id, and no polling: a
- * call not waited on past `autoBackgroundMs` is taken over by the turn loop,
- * which owns the placeholder row, the kill switch and the delivery of the
- * result. One mechanism for every tool beats a special one for this tool.
+ * FOREGROUND ONLY. There is no `background` flag, no job id, and no polling:
+ * the turn loop waits for every call to finish (an eval runs until it returns
+ * or hits its own `timeout_ms`). One mechanism for every tool beats a special
+ * one for this tool.
  */
 import vm from "node:vm";
 import { safeDelay, setLongTimeout, type LongTimeout } from "../../core/timers.ts";
@@ -28,7 +28,7 @@ import { fail, ok, validateArgs } from "../../core/tool.ts";
 export const replDef: ToolDef = {
   name: "repl",
   description:
-    "In-process JavaScript environment (no shell, no subprocess — works in the compiled binary with no bun on PATH). Full environment: `process`, timers, `fetch`, and dynamic `import()` all work. State persists across calls in this session: assign once (`rows = ...`), reuse for twenty turns. `return` (or a trailing expression) becomes the result; `console.log` lines are captured alongside it. Reach your tools from code as `await tools.call(name, args)` (shell included: `await tools.call(\"exec\", {cmd})`); `tools.list()` and `tools.search(\"...\")` discover them. Direct tool calls bypass the turn loop's beforeTool/afterTool hooks. There is NO default timeout: an eval runs as long as it needs, so pass `timeout_ms` when you want a bound (omit it, or 0, for none). There is no background flag: a call that runs past the harness's auto-background threshold is taken over by the turn loop — its result arrives as its own message and the harness tells you how to stop it, so you never poll and never manage a job id.",
+    "In-process JavaScript environment (no shell, no subprocess — works in the compiled binary with no bun on PATH). Full environment: `process`, timers, `fetch`, and dynamic `import()` all work. State persists across calls in this session: assign once (`rows = ...`), reuse for twenty turns. `return` (or a trailing expression) becomes the result; `console.log` lines are captured alongside it. Reach your tools from code as `await tools.call(name, args)` (shell included: `await tools.call(\"exec\", {cmd})`); `tools.list()` and `tools.search(\"...\")` discover them. Direct tool calls bypass the turn loop's beforeTool/afterTool hooks. There is NO default timeout: an eval runs as long as it needs, so pass `timeout_ms` when you want a bound (omit it, or 0, for none). There is no background flag: the harness waits for each eval to finish (bounded only by `timeout_ms` if you set one), so you never poll and never manage a job id.",
 
   parameters: {
     type: "object",
@@ -95,9 +95,8 @@ function sessionState(sessionId: string): ReplSession {
   return s;
 }
 
-// No background machinery lives here: a call the loop stops waiting on is
-// adopted by the turn loop (src/loop/background.ts), which owns the placeholder,
-// the kill switch and the delivery of the result. One mechanism, every tool.
+// No background machinery lives here: the turn loop waits for every call, so
+// there is no placeholder, no job id and nothing to poll. One mechanism, every tool.
 
 /** Session end: drop the scratchpad for this session. */
 export function cleanupRepl(sessionId: string): void {
@@ -209,16 +208,9 @@ export async function replRun(
   /**
    * The `tools` bridge for ONE eval, closing over the signal its calls run under.
    *
-   * This is per call, not per session, because of what an inherited signal
-   * means: every background job was handed the bridge built for the turn that
-   * STARTED it (and, before that, a module-global bridge that the newest call
-   * overwrote), so esc — which aborts the TURN — killed the job's subprocesses
-   * too. Measured: a job whose code awaited 300ms and then ran
-   * `tools.call("exec", …)` died with `exit 143 (interrupted)` the moment the
-   * turn was interrupted, and a job started with `signal: "kill"` left its own
-   * exec child running. A job's lifetime is the session's: it takes the JOB's
-   * signal, which only `signal: "kill"` (or session end) aborts. A foreground
-   * eval takes the turn's, exactly as the caller asked.
+   * Per call, not per session: each eval's tool calls take that eval's own
+   * signal (the turn's, for a foreground eval), so esc — which aborts the turn —
+   * stops the eval's subprocesses with it.
    */
   const makeBridge = (signal: AbortSignal | undefined) => ({
     list: () => [...tools.values()].map((t) => ({ name: t.def.name, description: t.def.description })),

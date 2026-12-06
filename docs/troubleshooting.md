@@ -101,16 +101,6 @@ A trailing slash is stripped, so `https://api.example.com/v1/` is fine; a bare
 
 ## Slower or bigger than you expected
 
-### A tool result never showed up — the turn moved on
-
-That is `autoBackgroundMs` (default `3000`). A tool call still running after that
-window stops being waited on, and the step continues; the result lands in the
-transcript when it finishes.
-
-If you want every call waited on, set `autoBackgroundMs = 0`, either in config or
-per run with `/settings autoBackgroundMs=0`. See
-[slow calls](tools/index.md#slow-calls).
-
 ### The context figure jumps and the model starts compacting
 
 Read the runtime header: `compactWarnAt` (default `0.8`) is where the header

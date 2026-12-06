@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { adoptBackground, settleBackground, resetBackground } from "../src/loop/background.ts";
 import {
   attachHost,
-  backgroundCount,
   detachHost,
   drainSteer,
   hasSteer,
@@ -159,33 +157,11 @@ describe("steer: quiescence", () => {
     expect(isQuiescent(SID)).toBe(true);
   });
 
-  test("a queued steer or a live background job is not quiescent", async () => {
+  test("a queued steer is not quiescent", () => {
     steer(SID, "pending");
     expect(isQuiescent(SID)).toBe(false);
     drainSteer(SID);
     expect(isQuiescent(SID)).toBe(true);
-
-    // a live job in the real registry IS the non-quiescent condition
-    adoptBackground(1, SID, "exec", "c1", new AbortController(), () => {});
-    expect(backgroundCount(SID)).toBe(1);
-    expect(isQuiescent(SID)).toBe(false);
-    settleBackground(1);
-    expect(isQuiescent(SID)).toBe(true);
-  });
-
-  test("waitQuiescent resolves when the last background job ends", async () => {
-    adoptBackground(1, SID, "exec", "c1", new AbortController(), () => {});
-    adoptBackground(2, SID, "exec", "c2", new AbortController(), () => {});
-    let done = false;
-    const p = waitQuiescent(SID).then(() => (done = true));
-    await settle();
-    expect(done).toBe(false);
-    settleBackground(1);
-    await settle();
-    expect(done).toBe(false); // one job still live
-    settleBackground(2);
-    await p;
-    expect(done).toBe(true);
   });
 
   test("waitQuiescent resolves immediately when already idle", async () => {

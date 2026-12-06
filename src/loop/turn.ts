@@ -7,9 +7,8 @@ import { classifyProviderError, diagnoseProviderError, FoxError, isTimeout, isTr
 import type { AgentEvent } from "../core/events.ts";
 import type { Tool, ToolContext, ToolResult, PtyState } from "../core/tool.ts";
 import { validateArgs } from "../core/tool.ts";
-import { drainSteer, drainWakes, hasPending, notifyTurn, requeueWakes, turnEnded, turnStarted, steer } from "./steer.ts";
+import { drainSteer, drainWakes, hasPending, requeueWakes, turnEnded, turnStarted, steer } from "./steer.ts";
 import { acquireTurnLock, releaseTurnLock, foreignLock } from "../store/lock.ts";
-import { adoptBackground, settleBackground } from "./background.ts";
 import { VERSION } from "../core/version.ts";
 import type { Config } from "../core/config.ts";
 import { defaultConfig, effectiveConfigPath } from "../core/config.ts";
@@ -1043,48 +1042,17 @@ async function* turnBody(
     }
 
     const liveEvents = new EventQueue();
-    /**
-     * Calls whose result we stopped WAITING for (see `autoBackgroundMs`).
-     *
-     * The promise keeps running: when it settles it appends its row exactly as
-     * a waited-on call does, so the transcript shows the real output whenever
-     * it lands. This turn does not block on it — that is the whole point (a
-     * slow build should not cost a turn of wall-clock) — but landing the row
-     * is not the end of the story: without a notification the agent never read
-     * it ("the result arrived but nobody answered"). `notifyTurn` hands the
-     * landed row to the steering layer, which drains it at this turn's next
-     * step boundary or starts a continuation turn after this one ends.
-     */
-    const autoBgMs = effCfg.autoBackgroundMs ?? 0;
 
     const settled = Promise.all(
       prepared.map(async ({ call, veto }) => {
         /**
-         * The kill switch for THIS call, created before the work starts.
-         *
-         * The turn's abort is FORWARDED into it rather than composed with it
-         * (`AbortSignal.any`), because composition cannot be undone: a call that
-         * outlives its turn must stop being tied to it at the moment it detaches.
-         * `AbortSignal.any` kept killing the detached work the instant the turn
-         * ended — measured: a `sleep 20` backgrounded at 3 s left no process and
-         * wrote nothing, because the turn's signal had taken it down.
+         * The kill switch for THIS call: the turn's abort is forwarded into it,
+         * so esc takes the running tool down with the turn.
          */
         const ac = new AbortController();
         const onTurnAbort = () => ac.abort();
         signal?.addEventListener("abort", onTurnAbort, { once: true });
         if (signal?.aborted) ac.abort();
-        /** Cut the tie to the turn. Called the instant this call detaches. */
-        const unlinkFromTurn = () => signal?.removeEventListener("abort", onTurnAbort);
-        /**
-         * Set the instant this call detaches, read by the in-flight `runOne`
-         * continuation after its await.
-         *
-         * Without it, BOTH paths append a result for one `tool_call_id` — the
-         * placeholder here and the tool's own row when it finishes. The provider
-         * rejects the duplicate with a 400 naming an unrelated call id, which is
-         * exactly the failure that made a real session unrecoverable.
-         */
-        const detached = { on: false };
         const runOne = async (): Promise<{ call: typeof call; node: MessageRow | null; res: ToolResult }> => {
         let res: ToolResult | undefined = veto;
         res ??= await execToolCall(call, tools, {
@@ -1146,16 +1114,6 @@ async function* turnBody(
           if (typeof patch?.output === "string") res.output = patch.output;
         }
 
-        /**
-         * The result row.
-         *
-         * SKIPPED entirely when this call detached while the tool was running:
-         * the placeholder already answered this `tool_call_id`, and a second row
-         * for the same id is what the provider rejects as "tool call id ... is
-         * not found". The caller appends the late output as its own message.
-         */
-        if (detached.on) return { call, node: null, res };
-
         const node = appendMessage(sessionId, {
           parent_id: asstNode.id,
           role: "tool",
@@ -1215,105 +1173,7 @@ async function* turnBody(
         return { call, node, res };
         };
 
-        const work = runOne();
-        if (!autoBgMs) return work;
-        // Stop WAITING, not stop working: `work` keeps running and still writes
-        // its result, so the transcript shows the real output when it lands.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const expiry = new Promise<null>((r) => {
-          timer = setTimeout(() => r(null), autoBgMs);
-          timer.unref?.();
-        });
-        try {
-          const winner = await Promise.race([work, expiry]);
-          if (winner !== null) return winner;
-
-          // ---- the call detached -------------------------------------------
-          //
-          // A provider rejects an assistant message whose tool_calls have no
-          // matching results, so a row must answer this call NOW — the next
-          // step's request is built before the work can finish.
-          //
-          // The real output cannot REPLACE this row later: rewriting a node
-          // invalidates the provider's cached prefix from that point on and
-          // re-bills the whole history behind it. So the placeholder stays as
-          // the paired result, and the output arrives as a NEW message at the
-          // end of the log when the work lands.
-          //
-          // `detached.on` is set synchronously here, before any await, so the
-          // in-flight `runOne` continuation sees it and skips its own append.
-          // Without that check one call gets TWO tool rows with the same
-          // tool_call_id — which the provider rejects with a 400 that names an
-          // unrelated call id.
-          detached.on = true;
-          // Cut the tie to the turn BEFORE anything else: from here the work
-          // belongs to the job registry, and esc must no longer take it down.
-          unlinkFromTurn();
-          // The node id is NOT named here: it does not exist until the row is
-          // appended, and writing it afterwards would be the rewrite this design
-          // avoids. `jobs({list:true})` already reports every running job with
-          // its node, so the agent has a way to find it without being told a
-          // number in advance.
-          const placeholder = appendMessage(sessionId, {
-            parent_id: asstNode.id,
-            role: "tool",
-            content:
-              `[background] still running after ${autoBgMs}ms — this call was NOT waited for.\n` +
-              `Its real output will arrive as a separate message when it finishes; nothing is lost and you do not need to poll.\n` +
-              `jobs({list:true}) shows what is running (each with its node number); jobs({id:N}) stops one.`,
-            tool_call_id: call.id,
-            tokens: estTok("[background] still running"),
-            error: null,
-          });
-          adoptBackground(placeholder.seq, sessionId, call.name, call.id, ac, () => {});
-          liveEvents.push({
-            type: "tool_end",
-            id: call.id,
-            seq: placeholder.seq,
-            name: call.name,
-            args: eventArgs(call.arguments),
-            output: placeholder.content,
-            ok: true,
-          });
-          // APPEND the outcome, never rewrite the placeholder: a rewrite
-          // would invalidate the cached prefix behind it. Then tell the
-          // steering layer a durable message landed (see `notifyTurn`) —
-          // appending alone left the result unread forever. The job deregisters
-          // LAST: quiescence is only checked on settle, and by then the wake
-          // must already be queued or a one-shot client could observe "idle"
-          // and exit before the continuation turn is scheduled.
-          void work
-            .then((r) => {
-              // a tool that THREW is a failed ToolResult, not a rejected promise
-              // (execToolCall converts), so the ok flag — not the branch — decides
-              // the wording: the agent must be able to tell a dead job from output.
-              const body = truncateToolResult(call.name, r.res.output, presentationCap)?.text ?? r.res.output;
-              const content = r.res.ok
-                ? `Result of the backgrounded ${call.name} call (node ${placeholder.seq}):\n\n${body}`
-                : `The backgrounded ${call.name} call (node ${placeholder.seq}) failed: ${body}`;
-              const node = appendMessage(sessionId, {
-                parent_id: placeholder.id,
-                role: "user",
-                content,
-                tokens: estTok(body),
-              });
-              notifyTurn(sessionId, node.id);
-              settleBackground(placeholder.seq);
-            })
-            .catch((e) => {
-              const node = appendMessage(sessionId, {
-                parent_id: placeholder.id,
-                role: "user",
-                content: `The backgrounded ${call.name} call (node ${placeholder.seq}) failed: ${(e as Error)?.message ?? e}`,
-                tokens: 20,
-              });
-              notifyTurn(sessionId, node.id);
-              settleBackground(placeholder.seq);
-            });
-          return null;
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+        return runOne();
       }),
     );
 

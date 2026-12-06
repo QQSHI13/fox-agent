@@ -187,21 +187,6 @@ export interface Config {
    */
   mediaWebp?: boolean;
   /**
-   * Stop WAITING on a tool call after this many ms (default 3000, 0 = never).
-   *
-   * The call keeps running and still appends its result row when it finishes —
-   * `tool_end` fires then, so the transcript shows the real output. What changes
-   * is that the turn stops blocking on it: the next step begins without it, and
-   * when the result lands the steering layer schedules the turn that reads it
-   * (a step boundary if the turn still runs, a continuation turn if it ended),
-   * so the placeholder's promise — "the real output will arrive as a separate
-   * message" — is kept without the agent polling.
-   *
-   * This is deliberately NOT the `repl` background feature: that one is explicit,
-   * returns a job id, and can be polled. This is just "stop waiting".
-   */
-  autoBackgroundMs: number;
-  /**
    * How much of one tool result the VIEW shows, in chars (default 60000,
    * 0 = no truncation). The stored row is always whole: exceeding this cap
    * appends a `replace` view op carrying a head+tail excerpt, which `/undo` and
@@ -330,7 +315,6 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   searchLimit: 500,
   searchHidden: false,
   mediaWebp: true, // DEFAULTS still fills it; the field is optional only for hand-built Configs
-  autoBackgroundMs: 3_000,
   toolPresentationCap: 60_000,
   sessionListLimit: 0,
   tuiCollapsedChars: 240,
@@ -453,7 +437,7 @@ const KNOWN_KEYS = new Set([
   "compaction", "compactKeepTurns", "compactModel",
   "requestTimeoutMs", "diagnostics", "mcpServers", "mcpSharedPool", "agents", "lsp", "plugins", "skills",
   "providers", "disabledPlugins", "toolOutputCap", "readCap", "toolPresentationCap", "sessionListLimit",
-  "searchLimit", "searchHidden", "autoBackgroundMs", "mediaWebp",
+  "searchLimit", "searchHidden", "mediaWebp",
   "tuiCollapsedChars", "tuiKeptChars", "tuiScrollbar", "tuiScrollStep", "statusBar", "tuiFrameMs", "theme", "contextMarkers", "acpHistory",
   "reasoningEffort",
 ]);
@@ -538,7 +522,6 @@ function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "glob
   if (typeof t.searchLimit === "number" && t.searchLimit >= 1) cfg.searchLimit = Math.floor(t.searchLimit);
   if (typeof t.searchHidden === "boolean") cfg.searchHidden = t.searchHidden;
   if (typeof t.mediaWebp === "boolean") cfg.mediaWebp = t.mediaWebp;
-  if (typeof t.autoBackgroundMs === "number" && t.autoBackgroundMs >= 0) cfg.autoBackgroundMs = Math.floor(t.autoBackgroundMs);
   // 0 is meaningful here (no presentation truncation), so it must pass
   if (typeof t.toolPresentationCap === "number" && t.toolPresentationCap >= 0)
     cfg.toolPresentationCap = Math.floor(t.toolPresentationCap);
