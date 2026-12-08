@@ -12,10 +12,10 @@ import { dirname, join } from "node:path";
  * how AGENTS.md and SKILL.md ended up with two independent walk-up walkers.
  */
 
-/** Read a text file, capped and trimmed; "" on any error (missing, unreadable). */
-export function readTextFile(path: string, cap = 8192): string {
+/** Read a text file, trimmed; "" on any error (missing, unreadable). */
+export function readTextFile(path: string): string {
   try {
-    return readFileSync(path, "utf8").slice(0, cap).trim();
+    return readFileSync(path, "utf8").trim();
   } catch {
     return "";
   }
