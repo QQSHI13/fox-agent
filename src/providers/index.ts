@@ -5,6 +5,7 @@
 import type { ChatFn, ProviderConfig } from "./types.ts";
 import { lookupModel } from "./models.ts";
 import { FoxError } from "../core/errors.ts";
+import { VERSION } from "../core/version.ts";
 import { BUNDLED_PROVIDER_NAMES, bundledProviderFns, isAnthropic } from "./bundled.ts";
 import { REASONING_EFFORTS, THINKING_BUDGET, isReasoningEffort, type ReasoningEffort } from "../core/reasoning.ts";
 
@@ -264,3 +265,34 @@ export const resolveChat: ChatFn = async function* (cfg, messages, tools, signal
   }
   yield* fn(cfg, messages, tools, signal);
 };
+
+/**
+ * The one router every outgoing LLM request passes through, whoever places it —
+ * the turn loop, a plugin's summary call, anything. It stamps the request's
+ * identity so a gateway or cache treats every call in a session alike:
+ *
+ *   - `x-opencode-session` — gateways (opencode's among them) route and cache
+ *     on it;
+ *   - `x-title` + `http-referer` — OpenRouter's token rankings attribute volume
+ *     to an app only when both are present;
+ *   - `sessionId` — carried explicitly (not just as a header) because
+ *     OpenAI-shaped providers take it as a BODY field, `prompt_cache_key`, for
+ *     prompt-cache affinity.
+ *
+ * The user's own `[providers.*]` headers win over all of these. Keeping this in
+ * one place is the point: a call that skips it (as the compaction summary once
+ * did) silently loses session affinity and app attribution.
+ */
+export function routeConfig(cfg: ProviderConfig, sessionId: string): ProviderConfig {
+  return {
+    ...cfg,
+    sessionId,
+    headers: {
+      "user-agent": `fox-agent/${VERSION}`,
+      "x-opencode-session": sessionId,
+      "x-title": "fox-agent",
+      "http-referer": "https://github.com/QQSHI13/fox-agent",
+      ...cfg.headers,
+    },
+  };
+}

@@ -45,7 +45,8 @@ import type { ViewOp } from "../store/db.ts";
 export interface PluginCommandContext {
   sessionId: string;
   cwd: string;
-  /** the session's resolved provider, so a command can make its own LLM call */
+  /** the session's provider, already routed (routeConfig: session headers + cache
+   *  affinity applied), so a command's own LLM call is a first-class request */
   provider: ProviderConfig;
   /** the chat function — dispatches on `provider.provider` (bundled + plugin providers) */
   chat: ChatFn;
@@ -177,7 +178,9 @@ export interface BeforeContextContext {
   };
   /** the visible transcript, oldest first — read to decide what to compact */
   nodes: readonly { seq: number; role: string; content: string; tokens: number }[];
-  /** the session's resolved provider, so the hook can make its own LLM call (e.g. a summary) */
+  /** the session's provider, already routed (routeConfig: session headers + cache
+   *  affinity applied), so the hook's own LLM call (e.g. a summary) is a
+   *  first-class request identical to the turn's own */
   provider: ProviderConfig;
   /** the chat function — dispatches on `provider.provider` (bundled + plugin providers) */
   chat: ChatFn;

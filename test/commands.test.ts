@@ -48,8 +48,11 @@ describe("slash commands", () => {
     // for runSlashCommand to dispatch to it.
     setActivePlugins(bundledPlugins());
     // A mock summary provider registered under a non-bundled name; resolveChat
-    // dispatches to it so the /compact summary call needs no network.
-    const mock = (async function* () {
+    // dispatches to it so the /compact summary call needs no network. It records
+    // the config it was handed so we can prove the call went through the router.
+    let seenCfg: import("../src/providers/types.ts").ProviderConfig | undefined;
+    const mock = (async function* (cfg: import("../src/providers/types.ts").ProviderConfig) {
+      seenCfg = cfg;
       yield { type: "text", delta: "SUMMARY" };
       yield { type: "done" };
     }) as never;
@@ -81,6 +84,11 @@ describe("slash commands", () => {
       expect(msg).toContain("compacted 3 turn(s)");
       const visible = projectView(s.id).filter((n: { deleted: boolean }) => !n.deleted);
       expect(visible.some((n: { content: string }) => n.content.includes("SUMMARY"))).toBe(true);
+      // The summary call went through the SAME router as a normal turn: it
+      // carries the session identity a gateway/cache routes on, not a bare config.
+      expect(seenCfg?.sessionId).toBe(s.id);
+      expect(seenCfg?.headers?.["x-opencode-session"]).toBe(s.id);
+      expect(seenCfg?.headers?.["user-agent"]).toContain("fox-agent/");
     } finally {
       setCustomProviders(new Map());
       setActivePlugins([]);

@@ -2,14 +2,13 @@ import { appendMessage, appendOps, getRef, getSession, kvDelete, kvGet, kvSet, r
 import { externalizeMedia, prepareMessagesMedia } from "../store/media.ts";
 import { estimateTokens } from "../providers/models.ts";
 import type { ProviderConfig, ChatMessage, ToolDef, ToolCall, ChatFn } from "../providers/types.ts";
-import { resolveChat } from "../providers/index.ts";
+import { resolveChat, routeConfig } from "../providers/index.ts";
 import { classifyProviderError, diagnoseProviderError, FoxError, isTimeout, isTruncated } from "../core/errors.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Tool, ToolContext, ToolResult, PtyState } from "../core/tool.ts";
 import { validateArgs } from "../core/tool.ts";
 import { backgroundEnded, backgroundStarted, drainSteer, drainWakes, hasPending, requeueWakes, turnEnded, turnStarted, steer } from "./steer.ts";
 import { acquireTurnLock, releaseTurnLock, foreignLock } from "../store/lock.ts";
-import { VERSION } from "../core/version.ts";
 import type { Config } from "../core/config.ts";
 import { defaultConfig, effectiveConfigPath } from "../core/config.ts";
 import type { FoxPlugin } from "../plugins/types.ts";
@@ -630,24 +629,10 @@ async function* turnBody(
     ctxOnlyAt: opts.compactCtxOnlyAt ?? effCfg.compactCtxOnlyAt,
   };
 
-  // Every provider request identifies itself and its conversation: gateways
-  // (opencode's among them) route and cache on these. OpenRouter's token
-  // rankings attribute volume to an app via `X-Title` + `HTTP-Referer`, so a
-  // fox-agent session only counts toward the rank when both are present. The
-  // user's own [providers.*] headers win over all of these.
-  const reqCfg: ProviderConfig = {
-    ...cfg,
-    // carried explicitly (not just as a header) because OpenAI-shaped providers
-    // take it as a BODY field, `prompt_cache_key`, for prompt-cache affinity
-    sessionId,
-    headers: {
-      "user-agent": `fox-agent/${VERSION}`,
-      "x-opencode-session": sessionId,
-      "x-title": "fox-agent",
-      "http-referer": "https://github.com/QQSHI13/fox-agent",
-      ...cfg.headers,
-    },
-  };
+  // Every provider request identifies itself and its conversation through the
+  // one router (see routeConfig) — the same one a plugin's summary call uses,
+  // so a gateway/cache sees this turn and a compaction fold as one session.
+  const reqCfg = routeConfig(cfg, sessionId);
 
   // surface MCP, plugin and config warnings once, at the top of the turn
   if (!quiet) for (const w of setupWarnings) yield { type: "warn", message: w };
@@ -807,7 +792,7 @@ async function* turnBody(
               content: n.content,
               tokens: n.msg.tokens,
             })),
-            provider: cfg,
+            provider: reqCfg,
             chat,
             config: effCfg,
           }),

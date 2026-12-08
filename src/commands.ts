@@ -24,7 +24,7 @@ import type { ProviderConfig } from "./providers/types.ts";
 import { getTodos, renderTodosMd } from "./plugins/bundled/todo.ts";
 import { resolveProfile, resolveValue, saveGlobalConfig, saveProviderProfile, type Config, type ModelConfig } from "./core/config.ts";
 import { setTheme, themeName, themeNames } from "./tui/themes.ts";
-import { availableProviders, resolveChat } from "./providers/index.ts";
+import { availableProviders, resolveChat, routeConfig } from "./providers/index.ts";
 import { ensureFreshCatalog, presetById, providerPresets } from "./providers/modelsdev.ts";
 import { endpointModels, ensureEndpointModels } from "./providers/endpointmodels.ts";
 import { setActiveEndpoint } from "./providers/models.ts";
@@ -2289,7 +2289,10 @@ Verify what you write: run the commands you document (at least the build/test en
       const hit = pluginCommands().find((c) => c.name.toLowerCase() === word.toLowerCase());
       if (hit) {
         try {
-          return hit.run(arg, { sessionId: state.sessionId, cwd: state.cwd, provider: state.provider, chat: resolveChat, config: state.config });
+          // route the provider through the same request-identity router the turn
+          // loop uses, so a plugin's own LLM call (e.g. /compact's summary)
+          // carries the session headers + cache affinity, not a bare config
+          return hit.run(arg, { sessionId: state.sessionId, cwd: state.cwd, provider: routeConfig(state.provider, state.sessionId), chat: resolveChat, config: state.config });
         } catch (e) {
           return { handled: true, output: `${word} failed: ${(e as Error).message}` };
         }
