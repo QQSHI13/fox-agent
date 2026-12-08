@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   attachHost,
+  backgroundCount,
+  backgroundEnded,
+  backgroundStarted,
   detachHost,
   drainSteer,
   hasSteer,
@@ -162,6 +165,30 @@ describe("steer: quiescence", () => {
     expect(isQuiescent(SID)).toBe(false);
     drainSteer(SID);
     expect(isQuiescent(SID)).toBe(true);
+  });
+
+  test("a live background job is not quiescent until it ends", async () => {
+    backgroundStarted(SID);
+    expect(backgroundCount(SID)).toBe(1);
+    expect(isQuiescent(SID)).toBe(false);
+    backgroundEnded(SID);
+    expect(backgroundCount(SID)).toBe(0);
+    expect(isQuiescent(SID)).toBe(true);
+  });
+
+  test("waitQuiescent resolves when the last background job ends", async () => {
+    backgroundStarted(SID);
+    backgroundStarted(SID);
+    let done = false;
+    const p = waitQuiescent(SID).then(() => (done = true));
+    await settle();
+    expect(done).toBe(false);
+    backgroundEnded(SID);
+    await settle();
+    expect(done).toBe(false); // one job still live
+    backgroundEnded(SID);
+    await p;
+    expect(done).toBe(true);
   });
 
   test("waitQuiescent resolves immediately when already idle", async () => {

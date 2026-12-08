@@ -81,21 +81,22 @@ knowing if you are debugging a hook that seems not to fire.
 `background: true` runs the eval detached and returns a job id immediately.
 
 ```jsonc
-{ "code": "...", "background": true, "label": "long build" }   // → job id
-{ "job": "j1" }                                                // poll: new output + status
-{ "job": "j1", "signal": "kill" }                              // stop it
+{ "code": "...", "background": true, "label": "long build" }   // → job r1
+{ "job": "r1" }                                               // poll: new output + status
+{ "job": "r1", "signal": "kill" }                             // stop it
 ```
 
-Poll instead of re-running. You are notified when a job finishes; the job is
+Poll instead of re-running, but do not poll out of impatience: you are notified
+when a job finishes, and a mid-work poll mostly burns steps. A settled job is
 reaped after a grace window.
 
 A job's lifetime is the session's, not the turn's. Interrupting a turn (esc /
 ctrl+c) does not touch running jobs, and a job's own `tools.call("exec", …)`
 keeps its subprocess: only `signal: "kill"` or the session ending stops one.
 
-A hanging foreground eval is killed at `timeout_ms` (default 30 000). You set
-that budget yourself: there is no upper bound (anything positive is honoured),
-and `timeout_ms: 0` disables the timeout entirely so an eval runs until it
-finishes. Negative values are rejected. Nesting
+A foreground eval is unbounded by default: `timeout_ms` is optional and there is
+no upper bound when you pass one. `timeout_ms: 0` disables the timeout entirely
+so an eval runs until it finishes; negative values are rejected. A background job
+ignores `timeout_ms` entirely — it runs until it exits or is killed. Nesting
 `repl` inside `repl` is capped at 3 deep — unbounded nesting is a hang with extra
 steps.

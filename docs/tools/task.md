@@ -64,7 +64,7 @@ name from `[agents.*]` or gets fox-agent itself.
 ## Background jobs
 
 `task` is foreground-only: it returns the child's final report. For work you want
-to keep running while you do something else, use the `repl` tool's `jobs` API —
+to keep running while you do something else, use the `repl` tool —
 `background: true` returns a job id immediately and notifies you on completion.
 
 ## Related

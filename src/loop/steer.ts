@@ -272,10 +272,37 @@ export function abortTurn(sessionId: string, reason = "cancelled"): boolean {
   return true;
 }
 
+// ---- background work -----------------------------------------------------
+//
+// A session is not finished while a detached eval is still running: the job
+// will steer on completion, which is what wakes the agent up. The count lives
+// here (not in the repl tool) so quiescence is one predicate, and so the repl
+// can report its own lifecycle without this module importing it.
+
+const background = new Map<string, number>();
+
+/** A detached eval started: the session is not idle until it ends. */
+export function backgroundStarted(sessionId: string): void {
+  background.set(sessionId, (background.get(sessionId) ?? 0) + 1);
+}
+
+/** Pair to `backgroundStarted`. Re-checks quiescence: this may be the last one. */
+export function backgroundEnded(sessionId: string): void {
+  const n = (background.get(sessionId) ?? 0) - 1;
+  if (n > 0) background.set(sessionId, n);
+  else background.delete(sessionId);
+  checkQuiescent(sessionId);
+}
+
+/** Live detached evals for this session. */
+export function backgroundCount(sessionId: string): number {
+  return background.get(sessionId) ?? 0;
+}
+
 // ---- quiescence ----------------------------------------------------------
 
 /**
- * Nothing left to do: no turn, no queued steer.
+ * Nothing left to do: no turn, no queued steer, no live background job.
  *
  * One-shot surfaces wait for this before finishing. `fox -p`, an ACP prompt and
  * an ACP prompt all want the same semantics — "answer, and keep going
@@ -283,7 +310,7 @@ export function abortTurn(sessionId: string, reason = "cancelled"): boolean {
  * predicate, so it cannot drift between them.
  */
 export function isQuiescent(sessionId: string): boolean {
-  return !turnRunning(sessionId) && !hasPending(sessionId) && !dispatching.has(sessionId);
+  return !turnRunning(sessionId) && !hasPending(sessionId) && !dispatching.has(sessionId) && backgroundCount(sessionId) === 0;
 }
 
 const quiesceWaiters = new Map<string, Array<() => void>>();
@@ -318,6 +345,7 @@ export function releaseSteer(sessionId: string): string[] {
   dispatching.delete(sessionId);
   blocked.delete(sessionId);
   wakes.delete(sessionId);
+  background.delete(sessionId);
   const waiters = quiesceWaiters.get(sessionId);
   quiesceWaiters.delete(sessionId);
   for (const resolve of waiters ?? []) resolve();

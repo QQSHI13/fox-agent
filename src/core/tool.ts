@@ -99,6 +99,14 @@ export interface ToolContext {
    */
   steer?: (text: string) => void;
   /**
+   * Mark the session as having live background work. While any caller has
+   * started without ending, `waitQuiescent` blocks — a session is not idle
+   * while a detached eval can still produce output.
+   */
+  backgroundStarted?: () => void;
+  /** Pair to `backgroundStarted`: the background work is done. */
+  backgroundEnded?: () => void;
+  /**
    * Session-scoped persistent state, namespaced to THIS tool.
    *
    * A tool that needs to remember something across turns (a todo list, a
