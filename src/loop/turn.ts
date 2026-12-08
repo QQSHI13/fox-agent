@@ -20,8 +20,7 @@ import { buildSystemPrompt, buildRuntimeHeader } from "./prompt.ts";
 import { renderContext, stripEchoedMarkers, dropRenderCache } from "../context/render.ts";
 import { projectView, visibleNodes, retainModelView, releaseModelView } from "../context/view.ts";
 import { truncateToolResult, resolvePresentationCap } from "../context/truncate.ts";
-import { checkBudget, sessionContextTokens, modelBudget, type BudgetThresholds } from "../context/budget.ts";
-import { maybeCompact, DEFAULT_COMPACTION } from "../context/compaction.ts";
+import { checkBudget, sessionContextTokens, type BudgetThresholds } from "../context/budget.ts";
 import { cutHead, cutTail } from "../core/text.ts";
 
 export interface TurnOptions {
@@ -751,40 +750,13 @@ async function* turnBody(
     // re-walking the view here would compute the same number twice.
     if (!quiet) yield { type: "step", n: step };
 
-    // Automatic compaction: fold the older turns into one reversible summary
-    // before the window fills, so the agent is not left shaving <1% off with
-    // `ctx` at the rail. Runs on the live view estimate (the provider report
-    // lags a compaction by a step), and is a no-op below the reactive threshold.
-    const compactionPolicy = {
-      ...DEFAULT_COMPACTION,
-      enabled: effCfg.compaction,
-      reactiveAt: thresholds.warnAt,
-      hardAt: thresholds.ctxOnlyAt,
-      keepTurns: effCfg.compactKeepTurns,
-      summaryModel: effCfg.compactModel,
-    };
-    const compaction = await maybeCompact({
-      sessionId,
-      cfg,
-      chat,
-      policy: compactionPolicy,
-      contextWindow: modelBudget(cfg.model).contextWindow,
-      signal,
-    });
-    if (compaction.compacted && !quiet) {
-      yield {
-        type: "compacted",
-        turns: compaction.turns,
-        beforeTokens: compaction.beforeTokens,
-        afterTokens: compaction.afterTokens,
-        stage: compaction.stage === "hard" ? "hard" : "reactive",
-      };
-    }
-
-    // After a compaction the fresh estimate is the truth; otherwise the shared
-    // measure (report ∪ estimate). This is the number the header shows and the
-    // ctx-only rail reads, so a successful compaction lifts the rail this step.
-    const ctxTokens = compaction.compacted ? compaction.afterTokens : sessionContextTokens(sessionId);
+    // The context measure for the header and the ctx-only rail. Auto-compaction
+    // now lives in the bundled compaction plugin's `beforeContext` hook (below),
+    // which folds older turns and applies its ops before renderContext, so the
+    // request that goes out is already compacted. This is the pre-fold measure
+    // the stage is decided on; a fold lifts the rail the NEXT step, once the
+    // provider report catches up to the smaller view.
+    const ctxTokens = sessionContextTokens(sessionId);
 
     // Past the warn threshold the header says so; past the ctx-only threshold the
     // tool list is cut to `ctx` alone. With compaction on this rail is the rare
@@ -835,6 +807,9 @@ async function* turnBody(
               content: n.content,
               tokens: n.msg.tokens,
             })),
+            provider: cfg,
+            chat,
+            config: effCfg,
           }),
         hookWarn,
       );

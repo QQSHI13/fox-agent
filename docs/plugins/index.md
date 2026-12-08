@@ -256,8 +256,8 @@ wrong trade, since the model will pick whichever name it likes.
 
 ## Bundled plugins
 
-`pty`, `todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `cost`, `gateway` ship
-as plugins, as does each API format (`bundled:openai-compatible`,
+`pty`, `todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `cost`, `compaction`,
+`gateway` ship as plugins, as does each API format (`bundled:openai-compatible`,
 `bundled:openai-responses`, `bundled:anthropic`, `bundled:google`), the MCP bridge
 (`bundled:mcp`) and the provider set (`bundled:providers`) — same `FoxPlugin`
 shape, same merge path.

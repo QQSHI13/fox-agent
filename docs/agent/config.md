@@ -39,6 +39,9 @@ retryLimit = 3                         # 429/5xx retries
 requestTimeoutMs = 120000              # time WITHOUT progress, re-armed per chunk
 compactWarnAt = 0.8                    # header tells the agent to compact at this fraction
 compactCtxOnlyAt = 0.9                 # every tool except ctx disabled at this fraction
+compaction = true                      # bundled plugin: auto-fold older turns into a reversible summary at the warn line
+compactKeepTurns = 10                  # recent turns kept verbatim when compaction folds the rest
+# compactModel = "..."                 # model for the summary call (defaults to the session model)
 toolOutputCap = 30000                  # per-tool-result character cap
 readCap = 50000                        # `read` ceiling before it demands offset/limit
 toolPresentationCap = 60000            # chars of a result the VIEW shows (0 = never)

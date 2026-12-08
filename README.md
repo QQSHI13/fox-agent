@@ -114,7 +114,7 @@ by default; press `a` there to widen to all directories.
 - **TUI on a custom ANSI renderer**: streaming markdown, inline `[N]` message markers, slash commands, `!` shell mode, esc interrupt, mouse selection, themes.
 - **Headless**: `-p`, `fox json`, stdin piping, `fox mini`, plus a library API (`createAgent`).
 - **SQLite event-sourced sessions**: one database per session; append-only log + view ops + refs, so reverts and forks are queries rather than rewrites.
-- **Production turn loop**: step caps, retry/backoff on 429/5xx, parallel tool execution, abort-safe partial persistence. **No silent compaction** -- past `compactWarnAt` the runtime header tells the agent to shrink its own window; past `compactCtxOnlyAt` every tool except `ctx` is disabled, because the agent's one useful move is context surgery, not another call.
+- **Production turn loop**: step caps, retry/backoff on 429/5xx, parallel tool execution, abort-safe partial persistence. **Reversible auto-compaction** ships as a bundled plugin: past `compactWarnAt` it folds older turns into one summary node (`/undo` restores the originals); past `compactCtxOnlyAt` every tool except `ctx` is disabled as a fallback, because the agent's one useful move then is context surgery, not another call.
 
 ---
 
@@ -332,13 +332,13 @@ Run it in a container or VM for anything you don't trust.
 src/
   core/       config cascade (TOML), on-disk paths, errors, event vocabulary
   store/      per-session sqlite (messages/ops/refs/kv), session index, forks, prune
-  context/    view projection + pairing repair, rendering, budgets, compaction
+  context/    view projection + pairing repair, rendering, budgets
   loop/       turn manager (retries, parallel tools, step caps), system prompt
   providers/  openai-compatible/responses + anthropic + google, models.dev catalog
   acp/        ACP server, ACP client, event mapping
   lsp/        language server pool, frame codec, diagnostic formatting
   tools/      builtins + MCP bridge + registry
-  plugins/    plugin loader + public FoxPlugin/PluginHooks types
+  plugins/    plugin loader + FoxPlugin types + bundled plugins (pty, todo, fetch, repl, task, compaction, …)
   tui/        ANSI renderer + app
   sdk.ts      library entry (createAgent)
 test/         bun test suites

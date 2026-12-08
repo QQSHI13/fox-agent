@@ -645,6 +645,7 @@ describe("plugin tools in the registry", () => {
       "bundled:question",
       "bundled:lsp",
       "bundled:cost",
+      "bundled:compaction",
       "bundled:openai-compatible",
       "bundled:openai-responses",
       "bundled:anthropic",

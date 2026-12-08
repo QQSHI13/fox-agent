@@ -38,8 +38,6 @@ export type AgentEvent =
   | { type: "assistant"; seq: number; thinkSeq: number }
   /** user text injected mid-turn (ctrl+s), delivered at a step boundary */
   | { type: "steered"; text: string }
-  /** the harness compacted older turns into a summary to free context (reversible) */
-  | { type: "compacted"; turns: number; beforeTokens: number; afterTokens: number; stage: "reactive" | "hard" }
   | { type: "done"; reason: string };
 
 /**

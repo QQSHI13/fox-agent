@@ -32,8 +32,8 @@
  */
 import type { Tool } from "../core/tool.ts";
 import type { Style } from "../core/style.ts";
-import type { ChatFn, ChatMessage, ToolDef } from "../providers/types.ts";
-import type { ExternalAgentConfig, McpServerConfig } from "../core/config.ts";
+import type { ChatFn, ChatMessage, ToolDef, ProviderConfig } from "../providers/types.ts";
+import type { Config, ExternalAgentConfig, McpServerConfig } from "../core/config.ts";
 // Type-only: store/ sits below plugins/ in the layer order, and a type import
 // is erased at build time, so this adds a vocabulary dependency without a
 // runtime one. `ViewOp` is the context-surgery primitive `beforeContext` hands
@@ -45,6 +45,12 @@ import type { ViewOp } from "../store/db.ts";
 export interface PluginCommandContext {
   sessionId: string;
   cwd: string;
+  /** the session's resolved provider, so a command can make its own LLM call */
+  provider: ProviderConfig;
+  /** the chat function — dispatches on `provider.provider` (bundled + plugin providers) */
+  chat: ChatFn;
+  /** the active config, for a command that reads feature settings (may be absent in tests) */
+  config?: Config;
 }
 
 /**
@@ -171,6 +177,12 @@ export interface BeforeContextContext {
   };
   /** the visible transcript, oldest first — read to decide what to compact */
   nodes: readonly { seq: number; role: string; content: string; tokens: number }[];
+  /** the session's resolved provider, so the hook can make its own LLM call (e.g. a summary) */
+  provider: ProviderConfig;
+  /** the chat function — dispatches on `provider.provider` (bundled + plugin providers) */
+  chat: ChatFn;
+  /** the active config, for a hook that reads feature settings */
+  config: Config;
 }
 
 export interface BeforeContextPatch {

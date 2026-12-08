@@ -24,7 +24,7 @@ import type { ProviderConfig } from "./providers/types.ts";
 import { getTodos, renderTodosMd } from "./plugins/bundled/todo.ts";
 import { resolveProfile, resolveValue, saveGlobalConfig, saveProviderProfile, type Config, type ModelConfig } from "./core/config.ts";
 import { setTheme, themeName, themeNames } from "./tui/themes.ts";
-import { availableProviders } from "./providers/index.ts";
+import { availableProviders, resolveChat } from "./providers/index.ts";
 import { ensureFreshCatalog, presetById, providerPresets } from "./providers/modelsdev.ts";
 import { endpointModels, ensureEndpointModels } from "./providers/endpointmodels.ts";
 import { setActiveEndpoint } from "./providers/models.ts";
@@ -342,14 +342,6 @@ export const COMMANDS: CommandSpec[] = [
   },
   { name: "/undo", desc: "undo the last context edit (stacks, like an editor)" },
   { name: "/redo", desc: "redo a context edit you undid" },
-  {
-    name: "/compact",
-    desc: "summarize older turns into one now to free context (/undo restores)",
-    usage: "[keepTurns]",
-    arg: true,
-    mutates: true,
-    help: "folds everything older than the last N turns into a single summary, right now — no need to wait for the window to fill. N defaults to compactKeepTurns (10); pass a smaller N (e.g. /compact 2) to fold a short session. Reversible: the originals stay in the log and /undo brings them back.",
-  },
   {
     name: "/prune",
     desc: "reclaim disk from hidden context",
@@ -1612,7 +1604,7 @@ export function runSlashCommand(input: string, state: HarnessState): CommandResu
   // A pending TUI session has no row yet; commands that read or mutate the
   // current session's data have nothing to work on until the first message.
   if (!state.sessionId && spec) {
-    const needsSession = ["/undo", "/redo", "/compact", "/prune", "/ops", "/view", "/todo", "/usage"].includes(spec.name);
+    const needsSession = ["/undo", "/redo", "/prune", "/ops", "/view", "/todo", "/usage"].includes(spec.name);
     const forkNeedsSession = spec.name === "/fork" && (!arg || /^m?\d+$/.test(arg)); // /fork <id> works sessionless
     if (needsSession || forkNeedsSession) {
       return { handled: true, output: "no session yet — send a message first" };
@@ -1766,52 +1758,6 @@ Verify what you write: run the commands you document (at least the build/test en
       const msg = redoOp(state.sessionId);
       if (msg) void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
       return { handled: true, output: msg ? `redid: ${msg}` : "nothing to redo", storeChanged: !!msg };
-    }
-
-    case "/compact": {
-      // Manual trigger: force the reactive fold regardless of how full the
-      // window is (reactiveAt 0). Keeps the last `keepTurns` turns — the arg
-      // overrides the config default, so `/compact 2` folds aggressively on a
-      // short session where the default 10 would fold nothing. Escalates to the
-      // hard fold only if the window is genuinely past the ctx-only line. Runs on
-      // the `task` seam because the summary is an LLM round-trip.
-      const keepArg = /^\d+$/.test(arg) ? Math.max(1, parseInt(arg, 10)) : undefined;
-      return {
-        handled: true,
-        storeChanged: true,
-        task: async () => {
-          const [{ maybeCompact, DEFAULT_COMPACTION }, { modelBudget }, { resolveChat }] = await Promise.all([
-            import("./context/compaction.ts"),
-            import("./context/budget.ts"),
-            import("./providers/index.ts"),
-          ]);
-          const cfg = state.config;
-          const keepTurns = keepArg ?? cfg?.compactKeepTurns ?? DEFAULT_COMPACTION.keepTurns;
-          const policy = {
-            ...DEFAULT_COMPACTION,
-            enabled: true,
-            reactiveAt: 0,
-            hardAt: cfg?.compactCtxOnlyAt ?? DEFAULT_COMPACTION.hardAt,
-            keepTurns,
-            summaryModel: cfg?.compactModel,
-          };
-          const out = await maybeCompact({
-            sessionId: state.sessionId,
-            cfg: state.provider,
-            chat: resolveChat,
-            policy,
-            contextWindow: modelBudget(state.provider.model).contextWindow,
-          });
-          if (!out.compacted) {
-            // Surface the specific cause. When it is just "not enough turns for
-            // this keep count", point at the arg that would fold anyway.
-            const hint = out.code === "not-enough-turns" ? ` — keep fewer: /compact ${Math.max(1, keepTurns - 1)} (or fewer)` : "";
-            return `nothing to compact — ${out.reason ?? "no change"}${hint}`;
-          }
-          void import("./context/view.ts").then((m) => m.dropViewCache(state.sessionId)).catch(() => {});
-          return `compacted ${out.turns} earlier turn(s) into a summary (${out.beforeTokens}→${out.afterTokens} tokens) — /undo restores`;
-        },
-      };
     }
 
     case "/export": {
@@ -2343,7 +2289,7 @@ Verify what you write: run the commands you document (at least the build/test en
       const hit = pluginCommands().find((c) => c.name.toLowerCase() === word.toLowerCase());
       if (hit) {
         try {
-          return hit.run(arg, { sessionId: state.sessionId, cwd: state.cwd });
+          return hit.run(arg, { sessionId: state.sessionId, cwd: state.cwd, provider: state.provider, chat: resolveChat, config: state.config });
         } catch (e) {
           return { handled: true, output: `${word} failed: ${(e as Error).message}` };
         }

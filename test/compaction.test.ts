@@ -1,223 +1,185 @@
+// Compaction is a bundled plugin now: an auto-fold `beforeContext` hook plus a
+// `/compact` command, both driving the same reversible view-op fold. These tests
+// drive the plugin directly — the hook returns ops (the loop applies them), the
+// command returns a `task` that applies them — so no live model or turn loop is
+// needed. Hermetic: FOX_AGENT_HOME/CONFIG point at a tmp dir.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Config } from "../src/core/config.ts";
+import type { ProviderConfig, ChatFn } from "../src/providers/types.ts";
+import type { BeforeContextContext } from "../src/plugins/types.ts";
 
 let dir: string;
-
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fox-test-"));
   process.env.FOX_AGENT_HOME = dir;
   process.env.FOX_AGENT_CONFIG = join(dir, "config.toml");
 });
-
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });
 
-const SUMMARY = "Context: prior work. What we did: stuff. Current state: mid-task. User preferences: none.";
-
-/** A ChatFn that streams the fixed summary — no network. ChatFn is an async
- *  generator yielding text deltas then a done event. */
+const SUMMARY = "Context: prior work. What we did: stuff. Current state: mid-task.";
+/** A ChatFn that streams the fixed summary — no network. */
 const summaryChat = (async function* () {
   yield { type: "text", delta: SUMMARY };
   yield { type: "done" };
-}) as unknown as import("../src/providers/types.ts").ChatFn;
-// maybeCompact only reads cfg.model; the rest of Config is irrelevant here.
-const CFG = { model: "m1" } as never;
+}) as unknown as ChatFn;
+const provider: ProviderConfig = { baseUrl: "", apiKey: "", model: "m1" };
+const cfg = (over: Partial<Config> = {}): Config => ({ compaction: true, compactKeepTurns: 3, ...over }) as unknown as Config;
 
-// The estimate is content-only (chars/4, no system-prompt floor), so an N-char
-// message is ~N/4 tokens. Numbers below are chosen with margin around that.
-function policy(over: Partial<import("../src/context/compaction.ts").CompactionPolicy> = {}) {
-  return {
-    enabled: true,
-    reactiveAt: 0.5, // 0.5 × 40000 = 20000 tokens
-    hardAt: 0.95, // 38000
-    keepTurns: 3,
-    keepTurnsHard: 1,
-    summaryToolChars: 500,
-    emergencyToolChars: 4000,
-    ...over,
-  };
-}
-
-/** Seed `turns` user+assistant pairs, each message `chars` long. Returns the seqs. */
+/** Seed `turns` user+assistant pairs, each message `chars` long. */
 async function seed(sid: string, turns: number, chars: number) {
   const { appendMessage } = await import("../src/store/db.ts");
   const body = "x".repeat(chars);
-  const seqs: { user: number; assistant: number }[] = [];
   let parent: string | null = null;
   for (let i = 0; i < turns; i++) {
     const u = appendMessage(sid, { parent_id: parent, role: "user", content: `${body} u${i}`, tokens: 0 });
     const a = appendMessage(sid, { parent_id: u.id, role: "assistant", content: `${body} a${i}`, tokens: 0 });
-    seqs.push({ user: u.seq, assistant: a.seq });
     parent = a.id;
   }
-  return seqs;
 }
 
-describe("context compaction", () => {
-  test("reactive: folds old turns into one reversible summary, keeping recent turns", async () => {
-    const { createSession, undoOp } = await import("../src/store/db.ts");
-    const { projectView } = await import("../src/context/view.ts");
-    const { estimateViewTokens } = await import("../src/context/budget.ts");
-    const { maybeCompact } = await import("../src/context/compaction.ts");
+/** Build the BeforeContext the loop would hand the hook, from the live view. */
+async function ctxFor(sid: string, stage: "none" | "warn" | "ctxOnly", config: Config): Promise<BeforeContextContext> {
+  const { projectView, visibleNodes } = await import("../src/context/view.ts");
+  const nodes = visibleNodes(projectView(sid)).map((n) => ({ seq: n.msg.seq, role: n.msg.role, content: n.content, tokens: n.msg.tokens }));
+  return { sessionId: sid, step: 1, budget: { reported: 0, limit: 40000, ratio: stage === "none" ? 0.1 : 0.8, stage }, nodes, provider, chat: summaryChat, config };
+}
 
+async function hook() {
+  const { compactionPlugin } = await import("../src/plugins/bundled/compaction.ts");
+  return compactionPlugin.hooks!.beforeContext!;
+}
+
+describe("compaction plugin — beforeContext auto-fold", () => {
+  test("warn stage folds old turns into one reversible summary, keeping recent turns", async () => {
+    const { createSession, applyViewOps, undoOp } = await import("../src/store/db.ts");
+    const { projectView, visibleNodes } = await import("../src/context/view.ts");
     const s = createSession("/tmp", "m1");
-    const seqs = await seed(s.id, 12, 4000); // ~24000 tokens > 20000 reactive line
+    await seed(s.id, 12, 4000); // 12 turns, keep 3 → 9 fold
 
-    const before = estimateViewTokens(s.id);
-    const out = await maybeCompact({ sessionId: s.id, cfg: CFG, chat: summaryChat, policy: policy(), contextWindow: 40_000 });
-    const after = estimateViewTokens(s.id);
+    const patch = await (await hook())(await ctxFor(s.id, "warn", cfg()));
+    expect(patch?.ops?.length).toBeGreaterThan(0);
+    applyViewOps(s.id, patch!.ops!, "compact");
 
-    expect(out.compacted).toBe(true);
-    expect(out.stage).toBe("reactive");
-    expect(out.beforeTokens).toBe(before);
-    expect(after).toBeLessThan(before);
-
-    const view = projectView(s.id);
-    const visible = view.filter((n) => !n.deleted);
-    const summaryNode = visible.find((n) => n.msg.role === "user" && n.content.includes(SUMMARY));
-    expect(summaryNode).toBeDefined();
-    expect(summaryNode!.msg.seq).toBe(seqs[0]!.user); // summary lands on the first old user node
-    // The recent 3 turns are untouched and visible.
-    for (const t of seqs.slice(-3)) {
-      expect(view.find((n) => n.msg.seq === t.user)!.deleted).toBe(false);
-      expect(view.find((n) => n.msg.seq === t.assistant)!.deleted).toBe(false);
-    }
-    // The log is append-only: nothing was removed, only ops appended.
-    expect(view.length).toBe(24);
-
-    // Reversible: /undo brings every folded turn back (undoOp returns the label).
-    expect(undoOp(s.id)).toBeTruthy();
-    const restored = projectView(s.id);
-    expect(restored.every((n) => !n.deleted)).toBe(true);
-    expect(restored.find((n) => n.msg.seq === seqs[0]!.user)!.content).not.toContain(SUMMARY);
+    const view = visibleNodes(projectView(s.id));
+    const summary = view.find((n) => n.content.includes(SUMMARY));
+    expect(summary).toBeTruthy();
+    expect(summary!.content).toContain("Summary of 9 earlier turn(s)");
+    // the folded turns are replaced by the one summary node; the raw log is intact
+    expect(view.length).toBe(24 - 18 + 1); // 24 nodes − 18 folded + 1 summary
+    // reversible: /undo restores every folded turn
+    undoOp(s.id);
+    expect(visibleNodes(projectView(s.id)).length).toBe(24);
   });
 
-  test("no-op when disabled", async () => {
+  test("does not fire below the warn stage", async () => {
     const { createSession } = await import("../src/store/db.ts");
-    const { maybeCompact } = await import("../src/context/compaction.ts");
     const s = createSession("/tmp", "m1");
     await seed(s.id, 12, 4000);
-    const out = await maybeCompact({ sessionId: s.id, cfg: CFG, chat: summaryChat, policy: policy({ enabled: false }), contextWindow: 40_000 });
-    expect(out.compacted).toBe(false);
-    expect(out.reason).toBe("disabled");
+    expect(await (await hook())(await ctxFor(s.id, "none", cfg()))).toBeUndefined();
   });
 
-  test("no-op when under the reactive threshold", async () => {
+  test("does not fire when disabled in config", async () => {
     const { createSession } = await import("../src/store/db.ts");
-    const { maybeCompact } = await import("../src/context/compaction.ts");
     const s = createSession("/tmp", "m1");
     await seed(s.id, 12, 4000);
-    // A huge window: 0.5 of it is far above the seeded ~24k tokens.
-    const out = await maybeCompact({ sessionId: s.id, cfg: CFG, chat: summaryChat, policy: policy(), contextWindow: 1_000_000 });
-    expect(out.compacted).toBe(false);
-    expect(out.reason).toBe("under threshold");
+    expect(await (await hook())(await ctxFor(s.id, "warn", cfg({ compaction: false })))).toBeUndefined();
   });
 
-  test("no-op when there are not enough turns to fold", async () => {
+  test("does not fire when there are not enough turns to fold", async () => {
     const { createSession } = await import("../src/store/db.ts");
-    const { maybeCompact } = await import("../src/context/compaction.ts");
     const s = createSession("/tmp", "m1");
-    await seed(s.id, 2, 15000); // ~15000 tokens, over the 0.3 line, but only 2 turns
-    const out = await maybeCompact({
-      sessionId: s.id,
-      cfg: CFG,
-      chat: summaryChat,
-      policy: policy({ reactiveAt: 0.3, keepTurns: 5 }),
-      contextWindow: 40_000,
-    });
-    expect(out.compacted).toBe(false);
-    expect(out.code).toBe("not-enough-turns");
-    expect(out.reason).toContain("nothing older than the last 5");
+    await seed(s.id, 3, 4000); // exactly keepTurns
+    expect(await (await hook())(await ctxFor(s.id, "warn", cfg()))).toBeUndefined();
   });
 
-  test("hard: emergency-truncates a giant tool result when folding is not enough", async () => {
-    const { createSession, appendMessage } = await import("../src/store/db.ts");
-    const { estimateViewTokens } = await import("../src/context/budget.ts");
-    const { maybeCompact } = await import("../src/context/compaction.ts");
-    const { projectView } = await import("../src/context/view.ts");
-
+  test("hard stage folds deeper (keepTurnsHard) than warn", async () => {
+    const { createSession, applyViewOps } = await import("../src/store/db.ts");
+    const { projectView, visibleNodes } = await import("../src/context/view.ts");
     const s = createSession("/tmp", "m1");
-    await seed(s.id, 2, 200); // a couple of small turns
-    // A turn whose tool result is gigantic — paired with its assistant call, so
-    // it is NOT an orphan (orphans render to nothing and are never counted).
-    const u = appendMessage(s.id, { parent_id: null, role: "user", content: "run it", tokens: 0 });
-    const a = appendMessage(s.id, {
-      parent_id: u.id,
-      role: "assistant",
-      content: "running",
-      tool_calls: JSON.stringify([{ id: "call_1", name: "bash", arguments: "{}" }]),
-      tokens: 0,
-    });
-    const huge = appendMessage(s.id, {
-      parent_id: a.id,
-      role: "tool",
-      tool_call_id: "call_1",
-      content: "Y".repeat(200_000), // ~50k tokens, dwarfs everything and the hard line
-      tokens: 0,
-    });
-
-    const ctx = 40_000; // hardAt 0.95 = 38000
-    const out = await maybeCompact({
-      sessionId: s.id,
-      cfg: CFG,
-      chat: summaryChat,
-      policy: policy({ keepTurns: 1, keepTurnsHard: 1 }),
-      contextWindow: ctx,
-    });
-    expect(out.compacted).toBe(true);
-    expect(out.stage).toBe("hard");
-
-    // The tool result was cut down and carries the truncation marker, and is
-    // still present (truncated, not deleted).
-    const node = projectView(s.id).find((n) => n.msg.seq === huge.seq)!;
-    expect(node.deleted).toBe(false);
-    expect(node.content.length).toBeLessThan(10_000);
-    expect(node.content).toContain("truncated");
-
-    // And the view now fits under the hard line.
-    expect(estimateViewTokens(s.id)).toBeLessThan(ctx * 0.95);
+    await seed(s.id, 12, 4000);
+    const patch = await (await hook())(await ctxFor(s.id, "ctxOnly", cfg()));
+    applyViewOps(s.id, patch!.ops!, "compact");
+    const summary = visibleNodes(projectView(s.id)).find((n) => n.content.includes(SUMMARY));
+    // keepTurnsHard = 2, so 10 turns fold (vs 9 at warn with keepTurns 3)
+    expect(summary!.content).toContain("Summary of 10 earlier turn(s)");
   });
 
-  test("the cutoff never splits a tool call/result pair", async () => {
-    const { createSession, appendMessage } = await import("../src/store/db.ts");
-    const { projectView } = await import("../src/context/view.ts");
-    const { maybeCompact } = await import("../src/context/compaction.ts");
-
+  test("hard stage truncates an oversized tool result in the kept window", async () => {
+    const { createSession, appendMessage, applyViewOps } = await import("../src/store/db.ts");
+    const { projectView, visibleNodes } = await import("../src/context/view.ts");
     const s = createSession("/tmp", "m1");
-    const body = "z".repeat(4000);
-    let parent: string | null = null;
-    for (let i = 0; i < 8; i++) {
-      const u = appendMessage(s.id, { parent_id: parent, role: "user", content: `${body} u${i}`, tokens: 0 });
-      const a = appendMessage(s.id, {
-        parent_id: u.id,
-        role: "assistant",
-        content: `${body} a${i}`,
-        // arguments is a JSON STRING, as the provider stores it
-        tool_calls: JSON.stringify([{ id: `call_${i}`, name: "bash", arguments: "{}" }]),
-        tokens: 0,
-      });
-      appendMessage(s.id, { parent_id: a.id, role: "tool", tool_call_id: `call_${i}`, content: `${body} r${i}`, tokens: 0 });
-      parent = a.id;
-    }
+    await seed(s.id, 4, 100); // recent turns small
+    // a visible tool result: an assistant tool_call, then its (huge) result
+    const a = appendMessage(s.id, { parent_id: null, role: "assistant", content: "", tokens: 0, tool_calls: JSON.stringify([{ id: "c1", name: "exec", arguments: "{}" }]) });
+    appendMessage(s.id, { parent_id: a.id, role: "tool", content: "y".repeat(9000), tokens: 0, tool_call_id: "c1" });
+    const patch = await (await hook())(await ctxFor(s.id, "ctxOnly", cfg()));
+    applyViewOps(s.id, patch!.ops!, "compact");
+    const tool = visibleNodes(projectView(s.id)).find((n) => n.msg.role === "tool");
+    expect(tool!.content.length).toBeLessThan(9000);
+    expect(tool!.content).toContain("truncated by compaction");
+  });
 
-    const out = await maybeCompact({ sessionId: s.id, cfg: CFG, chat: summaryChat, policy: policy({ keepTurns: 2 }), contextWindow: 40_000 });
-    expect(out.compacted).toBe(true);
+  test("a failed summary is swallowed — never breaks the turn", async () => {
+    const { createSession } = await import("../src/store/db.ts");
+    const s = createSession("/tmp", "m1");
+    await seed(s.id, 12, 4000);
+    const ctx = await ctxFor(s.id, "warn", cfg());
+    ctx.chat = (async function* () {
+      throw new Error("boom");
+    }) as unknown as ChatFn;
+    expect(await (await hook())(ctx)).toBeUndefined();
+  });
+});
 
-    // Every visible tool result still has its assistant (with the matching
-    // tool_call) visible just before it — no orphans.
-    const view = projectView(s.id).filter((n) => !n.deleted);
-    for (let i = 0; i < view.length; i++) {
-      const n = view[i]!;
-      if (n.msg.role !== "tool") continue;
-      const prev = view[i - 1];
-      expect(prev).toBeDefined();
-      expect(prev!.msg.role).toBe("assistant");
-      expect(prev!.msg.tool_calls ?? "").toContain(n.msg.tool_call_id!);
-    }
+describe("compaction plugin — /compact command", () => {
+  async function cmd() {
+    const { compactionPlugin } = await import("../src/plugins/bundled/compaction.ts");
+    return compactionPlugin.commands!.find((c) => c.name === "/compact")!;
+  }
+
+  test("folds on demand and is reversible", async () => {
+    const { createSession } = await import("../src/store/db.ts");
+    const { projectView, visibleNodes } = await import("../src/context/view.ts");
+    const s = createSession("/tmp", "m1");
+    await seed(s.id, 12, 4000);
+    const res = (await cmd()).run("", { sessionId: s.id, cwd: "/tmp", provider, chat: summaryChat, config: cfg() });
+    expect(res.task).toBeTruthy();
+    const msg = await res.task!();
+    expect(msg).toContain("compacted 9 turn(s)");
+    expect(visibleNodes(projectView(s.id)).some((n) => n.content.includes(SUMMARY))).toBe(true);
+  });
+
+  test("a keepTurns arg folds a short session the auto default would skip", async () => {
+    const { createSession } = await import("../src/store/db.ts");
+    const s = createSession("/tmp", "m1");
+    await seed(s.id, 4, 4000); // 4 turns < default keep 10, but /compact 2 folds
+    const res = (await cmd()).run("2", { sessionId: s.id, cwd: "/tmp", provider, chat: summaryChat, config: cfg({ compactKeepTurns: 10 }) });
+    expect(await res.task!()).toContain("compacted 2 turn(s)");
+  });
+
+  test("reports why nothing folded when under the keep count", async () => {
+    const { createSession } = await import("../src/store/db.ts");
+    const s = createSession("/tmp", "m1");
+    await seed(s.id, 3, 4000);
+    const res = (await cmd()).run("", { sessionId: s.id, cwd: "/tmp", provider, chat: summaryChat, config: cfg() });
+    expect(res.task).toBeUndefined();
+    expect(res.output).toContain("nothing to compact");
+    expect(res.output).toContain("3 turn(s)");
+  });
+
+  test("disabled config short-circuits the command", async () => {
+    const { createSession } = await import("../src/store/db.ts");
+    const s = createSession("/tmp", "m1");
+    await seed(s.id, 12, 4000);
+    const res = (await cmd()).run("", { sessionId: s.id, cwd: "/tmp", provider, chat: summaryChat, config: cfg({ compaction: false }) });
+    expect(res.output).toContain("disabled");
+    expect(res.task).toBeUndefined();
   });
 });

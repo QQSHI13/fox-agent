@@ -38,15 +38,15 @@ describe("slash commands", () => {
     expect(bare.output).toContain("no MCP servers configured");
   });
 
-  test("/compact: registered, needs a session, and forces a reversible fold now", async () => {
+  test("/compact: needs a session, and forces a reversible fold now", async () => {
     const t = await setup();
-    expect(t.COMMANDS.some((c: { name: string }) => c.name === "/compact")).toBe(true);
-    // Sessionless: refused like the other session-scoped commands.
-    const noSess = t.runSlashCommand("/compact", { cwd: "/w", provider: { model: "m1" } } as never)!;
-    expect(noSess.output).toContain("no session yet");
-
+    const { setActivePlugins } = await import("../src/plugins/load.ts");
+    const { bundledPlugins } = await import("../src/plugins/bundled.ts");
     const { setCustomProviders } = await import("../src/providers/index.ts");
     const { projectView } = await import("../src/context/view.ts");
+    // /compact is a bundled plugin command now, so the registry must be active
+    // for runSlashCommand to dispatch to it.
+    setActivePlugins(bundledPlugins());
     // A mock summary provider registered under a non-bundled name; resolveChat
     // dispatches to it so the /compact summary call needs no network.
     const mock = (async function* () {
@@ -55,6 +55,10 @@ describe("slash commands", () => {
     }) as never;
     setCustomProviders(new Map([["mockcompact", mock]]));
     try {
+      // Sessionless: the plugin command refuses (no session row to fold).
+      const noSess = t.runSlashCommand("/compact", { cwd: "/w", provider: { model: "m1" } } as never)!;
+      expect(noSess.output).toContain("no active session");
+
       const s = t.createSession("/tmp", "m1");
       let parent: string | null = null;
       const body = "x".repeat(500);
@@ -74,17 +78,21 @@ describe("slash commands", () => {
       expect(res.storeChanged).toBe(true);
       const msg = await res.task!();
       // 5 turns, keep 2 -> 3 folded, regardless of how empty the window is.
-      expect(msg).toContain("compacted 3 earlier turn(s)");
+      expect(msg).toContain("compacted 3 turn(s)");
       const visible = projectView(s.id).filter((n: { deleted: boolean }) => !n.deleted);
       expect(visible.some((n: { content: string }) => n.content.includes("SUMMARY"))).toBe(true);
     } finally {
       setCustomProviders(new Map());
+      setActivePlugins([]);
     }
   });
 
   test("/compact: explains when nothing folds and honors a keep-count arg", async () => {
     const t = await setup();
+    const { setActivePlugins } = await import("../src/plugins/load.ts");
+    const { bundledPlugins } = await import("../src/plugins/bundled.ts");
     const { setCustomProviders } = await import("../src/providers/index.ts");
+    setActivePlugins(bundledPlugins());
     const mock = (async function* () {
       yield { type: "text", delta: "S" };
       yield { type: "done" };
@@ -104,17 +112,19 @@ describe("slash commands", () => {
         provider: { provider: "mockcompact2", model: "m1", baseUrl: "", apiKey: "" },
         config: { compactKeepTurns: 10, compactCtxOnlyAt: 0.9 },
       };
-      // Default keep 10 but only 3 turns: nothing folds, and the message says why
-      // and points at the arg that would work.
-      const m1 = await t.runSlashCommand("/compact", state as never)!.task!();
-      expect(m1).toContain("nothing to compact");
-      expect(m1).toContain("nothing older than the last 10");
-      expect(m1).toContain("/compact 9");
+      // Default keep 10 but only 3 turns: nothing folds, so it answers inline
+      // (no task) with why and the arg that would work.
+      const r1 = t.runSlashCommand("/compact", state as never)!;
+      expect(r1.task).toBeUndefined();
+      expect(r1.output).toContain("nothing to compact");
+      expect(r1.output).toContain("keeps the last 10");
+      expect(r1.output).toContain("/compact 2");
       // A keep-count arg forces the fold anyway: keep 1, fold the other 2.
       const m2 = await t.runSlashCommand("/compact 1", state as never)!.task!();
-      expect(m2).toContain("compacted 2 earlier turn(s)");
+      expect(m2).toContain("compacted 2 turn(s)");
     } finally {
       setCustomProviders(new Map());
+      setActivePlugins([]);
     }
   });
 

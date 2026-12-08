@@ -169,8 +169,6 @@ export function toSessionUpdate(ev: AgentEvent, opts: MapOptions): SessionUpdate
       // ACP has a vocabulary for harness chatter that is not the model speaking,
       // but only a client that advertised `notices` may receive it
       return opts.notices ? noticeUpdate(ev.message) : null;
-    case "compacted":
-      return opts.notices ? noticeUpdate(`compacted ${ev.turns} earlier turn(s) to free context`) : null;
     case "step":
     case "retry":
     case "user": // the client sent the prompt; echoing its seq back adds nothing

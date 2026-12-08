@@ -6,6 +6,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+// A plugin command now receives provider/chat/config in its context. /cost reads
+// none of them, so a minimal stub satisfies the type without a live provider.
+const stubProvider = { baseUrl: "", apiKey: "", model: "m" };
+const stubChat: import("../src/providers/types.ts").ChatFn = async function* () {};
+
 let home = "";
 
 beforeEach(() => {
@@ -83,7 +88,7 @@ describe("bundled:cost", () => {
     expect(cost.sessionCost(s.id, "free-1")).toBeNull();
     const plugin = cost.default;
     const cmd = plugin.commands!.find((c) => c.name === "/cost")!;
-    const res = cmd.run("free-1", { sessionId: s.id, cwd: home });
+    const res = cmd.run("free-1", { sessionId: s.id, cwd: home, provider: stubProvider, chat: stubChat });
     expect(res.output).toContain("no catalog rate");
     expect(res.output).toContain("tokens this session");
   });
@@ -97,7 +102,7 @@ describe("bundled:cost", () => {
     const cmd = cost.default.commands!.find((c) => c.name === "/cost")!;
     // arg-less: no turn has run, so the model is unknown — but an explicit
     // arg prices it
-    const res2 = cmd.run("priced-1", { sessionId: s.id, cwd: home });
+    const res2 = cmd.run("priced-1", { sessionId: s.id, cwd: home, provider: stubProvider, chat: stubChat });
     expect(res2.output).toContain("$1/Mtok");
     // 0.5M in x $1 + 0.25M out x $2 = $1.00
     expect(res2.output).toContain("$1.00");
