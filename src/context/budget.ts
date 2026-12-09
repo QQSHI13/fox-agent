@@ -1,6 +1,6 @@
 import { lookupModel, type ModelInfo } from "../providers/models.ts";
 import { lastPromptTokens } from "../store/db.ts";
-import { projectView, visibleNodes, parseToolCalls, pairedCallIds, type ViewNode } from "./view.ts";
+import { projectView, visibleNodes, parseToolCalls, pairedCallIds, viewStamp, type ViewNode } from "./view.ts";
 import { nodeTokenEstimate } from "./render.ts";
 
 export function modelBudget(model: string): ModelInfo {
@@ -24,6 +24,32 @@ export function nodeRendersToNothing(n: ViewNode, visibleToolIds: Set<string>): 
 }
 
 /**
+ * Per-session memo of the whole-view estimate, keyed on the view watermark.
+ *
+ * The estimate is a pure function of the visible view, and the view is a pure
+ * function of `viewStamp` (both logs are append-only and every mutation of an
+ * old node is an op — see viewStamp's own note). So an unchanged stamp must
+ * produce an unchanged total, and asking twice is redundant work.
+ *
+ * That redundancy is the whole complaint it fixes: the status bar's repaint
+ * asks for this on every streamed token AND on the spinner's 140 ms tick. With
+ * the per-node memo in place a repeat already costs a few ms; this makes it a
+ * map lookup, so the spinner can animate at any rate without touching history.
+ *
+ * A miss is always safe: the worst case is recomputing from the view. Bounded
+ * like the projections it mirrors — an unvisited session's entry is dead weight,
+ * and dropping it costs one recompute, never a wrong number.
+ */
+const viewEstimates = new Map<string, { stamp: string; total: number }>();
+const MAX_VIEW_ESTIMATES = 8;
+
+/** Test hook: drop the estimate memo (a miss is always a safe recompute). */
+export function dropViewEstimateCache(sessionId?: string): void {
+  if (sessionId) viewEstimates.delete(sessionId);
+  else viewEstimates.clear();
+}
+
+/**
  * The estimate half of {@link sessionContextTokens}: the sum of what the
  * current visible view renders, ignoring the provider's last report. A node's
  * cost is counted only if it actually renders (see nodeRendersToNothing — the
@@ -33,7 +59,17 @@ export function nodeRendersToNothing(n: ViewNode, visibleToolIds: Set<string>): 
  * to decide how much to cut and to verify the cut worked.
  */
 export function estimateViewTokens(sessionId: string): number {
+  // Project FIRST: a resident projection's cached stamp does not move when rows
+  // land, it moves when they are replayed. Reading the stamp before this would
+  // serve a total for history the view has not consumed yet.
   const vis = visibleNodes(projectView(sessionId));
+  const stamp = viewStamp(sessionId);
+  const hit = viewEstimates.get(sessionId);
+  if (hit && hit.stamp === stamp) {
+    viewEstimates.delete(sessionId);
+    viewEstimates.set(sessionId, hit); // LRU: keep the live session resident
+    return hit.total;
+  }
   const paired = pairedCallIds(vis);
   const visibleToolIds = new Set(
     vis
@@ -44,6 +80,13 @@ export function estimateViewTokens(sessionId: string): number {
   for (const n of vis) {
     if (nodeRendersToNothing(n, visibleToolIds)) continue;
     estimated += nodeTokenEstimate(n);
+  }
+  viewEstimates.delete(sessionId);
+  viewEstimates.set(sessionId, { stamp, total: estimated });
+  while (viewEstimates.size > MAX_VIEW_ESTIMATES) {
+    const oldest = viewEstimates.keys().next().value;
+    if (oldest === undefined) break;
+    viewEstimates.delete(oldest);
   }
   return estimated;
 }

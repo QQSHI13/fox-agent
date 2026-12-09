@@ -260,14 +260,63 @@ export function viewTokenEstimate(nodes: ViewNode[]): number {
   return total;
 }
 
+/**
+ * Per-node token estimate memo.
+ *
+ * `estimateTokens` walks every character of a body, and `nodeTokenEstimate` is
+ * reached from the status bar's repaint path — which a streamed token pushes on
+ * every delta and the spinner's 140 ms tick pushes again. On a 450-node session
+ * that was 154 ms per walk, tens of times a second: the UI froze while a turn
+ * ran, on transcripts of any size (measured 2026-12-08 on a 2820-message
+ * session; a 29 KB session was equally slow because the driver is the turn, not
+ * the history).
+ *
+ * The inputs are the node's view-level `content`, whether it carries media, and
+ * its raw `tool_calls` — everything else in the formula is derived from `seq`
+ * and `role`. All three are stable until an op rewrites them, so the entry is
+ * valid while they agree. That comparison is a reference check (the view hands
+ * back the same string objects), not a re-scan: `content` is the same object
+ * for an untouched node, and a replace installs a new one, which misses.
+ *
+ * Keyed by message id, which is unique per session, so a stale entry from an
+ * evicted session can never collide with a live node — same contract as
+ * `callCache`. Ids are never reused, so eviction is memory management only.
+ */
+const tokenEstimates = new Map<string, { content: string; media: boolean; calls: string; tokens: number }>();
+const TOKEN_ESTIMATE_MAX = 50_000;
+
+/** Drop the oldest batch once over the cap. Same sawtooth-avoiding rule as
+ *  `evictRendered`: a full clear would empty the map the very next node reads. */
+function evictTokenEstimates(): void {
+  if (tokenEstimates.size <= TOKEN_ESTIMATE_MAX) return;
+  const drop = tokenEstimates.size - TOKEN_ESTIMATE_MAX + Math.floor(TOKEN_ESTIMATE_MAX * 0.1);
+  let n = 0;
+  for (const k of tokenEstimates.keys()) {
+    if (n++ >= drop) break;
+    tokenEstimates.delete(k);
+  }
+}
+
 /** Estimated tokens a single node costs to send: content, its [N] marker,
  *  per-message framing, attachments, and any tool-call arguments. */
 export function nodeTokenEstimate(n: ViewNode): number {
+  const media = !!n.msg.media;
+  const calls = n.msg.role === "assistant" ? (n.msg.tool_calls ?? "") : "";
+  const hit = tokenEstimates.get(n.msg.id);
+  if (hit && hit.content === n.content && hit.media === media && hit.calls === calls) {
+    // LRU touch: the eviction above walks insertion order, so a hit has to move
+    // behind everything it outranks or a live tail gets dropped for cold history
+    tokenEstimates.delete(n.msg.id);
+    tokenEstimates.set(n.msg.id, hit);
+    return hit.tokens;
+  }
   let total = estimateTokens(n.content) + estimateTokens(marker(n.msg.seq)) + 4;
   // flat per-attachment estimate, matching what turn.ts bills at append time
-  if (n.msg.media) total += 1500;
+  if (media) total += 1500;
   if (n.msg.role === "assistant" && n.msg.tool_calls) {
     for (const c of parseToolCalls(n.msg)) total += estimateTokens(c.arguments);
   }
+  tokenEstimates.set(n.msg.id, { content: n.content, media, calls, tokens: total });
+  evictTokenEstimates();
   return total;
 }
