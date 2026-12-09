@@ -28,7 +28,7 @@ const KEEP_TURNS_HARD = 2;
 /** Cap on the generated summary: a fold must always shrink the window, but a
  *  long-running session's record needs room for the durable detail (goal,
  *  decisions, facts, open items) — not a 300-word sketch. */
-const SUMMARY_MAX_CHARS = 6000;
+const SUMMARY_MAX_CHARS = 10000;
 /** Cap on the transcript fed to the summarizer. When a fold's history is bigger
  *  than this it is truncated from the tail, keeping the EARLIEST turns — the
  *  mission and first decisions — which is exactly the part a rolling fold would
