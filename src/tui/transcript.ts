@@ -286,8 +286,16 @@ export class VirtualTranscript implements TranscriptSource<Item> {
   renderAt(index: number, width: number): Row[] {
     const slot = this.slots[index];
     if (!slot) return this.deps.buildRows(MISSING, width).visible;
-    // Same width-bound rule as countAt: five widths means a resize.
-    if (this.renderCache.size > 4 && !this.renderCache.has(width)) this.renderCache.clear();
+    // Bound the widths in play. LRU, NOT a whole-map clear: a window drag walks
+    // through dozens of widths, and wiping every width on the fifth made a
+    // return to an already-counted width a full cold rebuild (measured 260 ms
+    // on a 2820-message session).
+    if (this.renderCache.size > 4 && !this.renderCache.has(width)) {
+      for (const k of this.renderCache.keys()) {
+        if (this.renderCache.size <= 4) break;
+        this.renderCache.delete(k);
+      }
+    }
     const signature = this.countSignature(slot);
     const pw = this.renderCache.get(width);
     const hit = pw?.get(slot.key);
@@ -324,9 +332,13 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     const slot = this.slots[index];
     if (!slot) return this.deps.countRows(MISSING, width);
     // Bound width entries to the widths in play (the frame's W and the
-    // scrollbar's W-2), the same rule layout uses: five or more widths means a
-    // resize, and the oldest width can never come back.
-    if (this.countCache.size > 4 && !this.countCache.has(width)) this.countCache.clear();
+    // scrollbar's W-2). LRU, not a whole-map clear — see renderAt.
+    if (this.countCache.size > 4 && !this.countCache.has(width)) {
+      for (const k of this.countCache.keys()) {
+        if (this.countCache.size <= 4) break;
+        this.countCache.delete(k);
+      }
+    }
     const signature = this.countSignature(slot);
     const hit = this.countCache.get(width)?.get(slot.key);
     // A hit neither calls deps.countRows nor materializes: the signature names

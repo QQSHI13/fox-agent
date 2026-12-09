@@ -138,6 +138,8 @@ export class Screen {
   }
 
   resize(w: number, h: number) {
+    const oldW = this.w;
+    const oldH = this.h;
     this.w = w;
     this.h = h;
     this.chars = new Array(w * h).fill(undefined);
@@ -146,7 +148,7 @@ export class Screen {
     // everything on screen is new after a resize
     this.dirtyRows = new Uint8Array(h).fill(1);
     this.lastHref = "";
-    for (const p of this.planes.values()) p.realloc();
+    for (const p of this.planes.values()) p.realloc(oldW, oldH);
   }
 
   /**
@@ -725,12 +727,38 @@ export class Plane {
     return this.clip ? Math.min(this.scr.h, this.clip[3]) : this.scr.h;
   }
 
-  /** screen dimensions changed — drop content; buffer sizes follow */
-  realloc(): void {
-    this.chars = new Array(this.scr.w * this.scr.h).fill(undefined);
-    this.sty = new Uint16Array(this.scr.w * this.scr.h).fill(this.scr.defaultStyle());
-    // The reallocated buffer is blank, so nothing is left to clear.
-    this.touched = new Uint8Array(this.scr.h);
+  /** screen dimensions changed — buffer sizes follow, CONTENT is preserved */
+  realloc(oldW: number, oldH: number): void {
+    // Copy the old cells into the new buffer instead of blanking it. The
+    // transcript region repaints through an ASYNC derive (screen.pushFrame
+    // awaits a macrotask before computing), so on the resize frame this plane
+    // is the only thing there is to paint — and blanking it made the whole
+    // transcript flash black for as long as that derive took (hundreds of ms
+    // on a long session: the "black, then normal after a few seconds" report).
+    // Content at the old width is stale-wrapped, but stale beats blank: the
+    // next derive overwrites it, and the alternative is showing nothing.
+    const oldChars = this.chars;
+    const oldSty = this.sty;
+    const oldTouched = this.touched;
+    const w = this.scr.w;
+    const h = this.scr.h;
+    this.chars = new Array(w * h).fill(undefined);
+    this.sty = new Uint16Array(w * h).fill(this.scr.defaultStyle());
+    const copyH = Math.min(h, oldH);
+    const copyW = Math.min(w, oldW);
+    for (let y = 0; y < copyH; y++) {
+      const from = y * oldW;
+      const to = y * w;
+      for (let x = 0; x < copyW; x++) {
+        this.chars[to + x] = oldChars[from + x];
+        this.sty[to + x] = oldSty[from + x];
+      }
+    }
+    // Mark only the rows that actually held content. Marking every preserved
+    // row would make the next clearRows/composite redo the whole frame and
+    // throw away the damage tracking that keeps a redraw cheap.
+    this.touched = new Uint8Array(h).fill(0);
+    for (let y = 0; y < copyH; y++) if (oldTouched[y]) this.touched[y] = 1;
   }
 
   clear(): void {

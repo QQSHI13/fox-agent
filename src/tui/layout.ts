@@ -359,9 +359,16 @@ function countRows(inp: FrameInput, w: number, src: TranscriptSource): CountSnap
     total = end;
   }
   if (cache) {
-    // Bound the memo to the widths actually in play (W and W-2); anything else
-    // is a resize and its entry is dead the moment the width moves again.
-    if (cache.at.size > 4 && !cache.at.has(w)) cache.at.clear();
+    // Bound the memo to the widths actually in play (W and W-2). LRU per width,
+    // not a whole-map clear: a window drag walks through dozens of widths and
+    // wiping all of them made every drag step (and every return to a width
+    // already counted) a full cold recount.
+    if (cache.at.size > 4 && !cache.at.has(w)) {
+      for (const k of cache.at.keys()) {
+        if (cache.at.size <= 4) break;
+        cache.at.delete(k);
+      }
+    }
     cache.at.set(w, { version, windowIndex, hasBlank, itemTotal: total });
   }
   const tail = inp.streamText !== null ? inp.countStream(inp.streamText, w) : 0;

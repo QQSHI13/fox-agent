@@ -311,15 +311,21 @@ describe("planes", () => {
     }
   });
 
-  test("resize reallocates planes (stale content dropped, not shifted)", async () => {
+  test("resize preserves plane content (the transcript must not flash black)", async () => {
+    // The transcript region repaints through an ASYNC derive, so on the resize
+    // frame the preserved cells are the only thing there is to paint. Blanking
+    // them flashed the whole transcript black for as long as the derive took —
+    // hundreds of ms on a long session. Stale-wrapped content beats blank: the
+    // next derive overwrites it one frame later.
     const { Screen } = await import("../src/tui/screen.ts");
     const scr = new Screen({ write: () => {} } as any);
     scr.resize(10, 2);
     const st = scr.sgr({});
     const p = scr.createPlane("p", 0);
     p.text(0, 0, "hello", st);
+
     scr.resize(10, 2); // same dims, but resize must still reset prevHash
-    expect((p.chars as (string | undefined)[]).every((c) => c === undefined)).toBe(true);
+    expect((p.chars as (string | undefined)[]).slice(0, 5).join("")).toBe("hello");
   });
 });
 
@@ -593,7 +599,7 @@ describe("plane touched-row clearing", () => {
     expect(marked).toEqual([4]);
   });
 
-  test("plane resize resets touched bits because the buffer starts blank", async () => {
+  test("plane resize carries preserved content into the damage map", async () => {
     const { Screen } = await import("../src/tui/screen.ts");
     const scr = new Screen({ write: () => {} } as any);
     scr.resize(10, 4);
@@ -601,15 +607,16 @@ describe("plane touched-row clearing", () => {
     const p = scr.createPlane("p", 0);
     p.text(0, 0, "hello", st);
 
-    scr.resize(10, 4); // same dims, still reallocates plane buffers
+    scr.resize(10, 4); // same dims, but the buffer still reallocates
+    // preserved rows are marked written, so composite() + clearRows still see them
     const marked = markSpy(scr);
     p.clearRows(0, 4);
-    expect(marked).toEqual([]); // nothing survives the realloc to clear
+    expect(marked).toEqual([0]);
     expect((p.chars as (string | undefined)[]).every((c) => c === undefined)).toBe(true);
 
     // and a write after the resize still re-arms the damage map
     p.fillRow(2, 0, 10, st);
-    expect(marked).toEqual([2]);
+    expect(marked).toEqual([0, 2]);
   });
 });
 

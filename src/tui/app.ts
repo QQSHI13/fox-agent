@@ -4867,15 +4867,22 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   function doResize(w: number, h: number) {
     if (w < 5 || h < 3) return;
     if (w === tui.W && h === tui.H) return;
+    // Everything below `widthChanged` is keyed by WIDTH. A height-only drag
+    // (the common case: pulling the window's bottom edge) moves no row break,
+    // so dropping those caches made a vertical drag re-wrap the entire history
+    // for nothing — 1470 renders and ~190 ms per step on a 2820-message session.
+    const widthChanged = Math.max(20, w) !== tui.W;
     tui.W = Math.max(20, w);
     tui.H = Math.max(8, h);
     screen.resize(tui.W, tui.H); // zeroes the grid; forceRepaintAll makes flush re-emit every row
-    initStyles();
-    tui.paintedTheme = themeName();
-    lineCache.clear();
-    tui.inputMod.invalidate(); // the input wrap is width-keyed — a stale wrap kept
-    // the dock at the old width's row breaks until the next edit
-    streamKernels.clear(); // stream rows are width-keyed too
+    if (widthChanged) {
+      initStyles();
+      tui.paintedTheme = themeName();
+      lineCache.clear();
+      tui.inputMod.invalidate(); // the input wrap is width-keyed — a stale wrap kept
+      // the dock at the old width's row breaks until the next edit
+      streamKernels.clear(); // stream rows are width-keyed too
+    }
     screen.forceRepaintAll();
     bumpAll(); // re-push every region at the new geometry
   }
