@@ -694,8 +694,26 @@ export function appendMessage(
   return m;
 }
 
+/**
+ * One message by seq, WITHOUT its media column.
+ *
+ * `media` holds base64 attachments — tens of MB across a real session — and
+ * every caller of this function reads only text: the transcript's row reader,
+ * the undo paths, the ctx existence checks. `SELECT *` dragged those blobs
+ * through SQLite on all of them; the resume path does ~3 reads per slot, so a
+ * media-heavy session paid the whole payload repeatedly (measured: 2165 ms vs
+ * 5 ms for the same session with the column excluded).
+ *
+ * The provider boundary needs media, and it reads through `allMessages` /
+ * `renderContext`, not this. A caller that genuinely needs the bytes must go
+ * through the media store (store/media.ts) anyway, which is the only place that
+ * hydrates refs.
+ */
 export function getMessage(sessionId: string, seq: number): MessageRow | null {
-  return prep(sessionDb(sessionId), "SELECT * FROM messages WHERE session_id = ? AND seq = ?").get(sessionId, seq) as MessageRow | null;
+  return prep(
+    sessionDb(sessionId),
+    "SELECT id, seq, session_id, parent_id, role, content, tool_calls, tool_call_id, NULL AS media, tokens, error, created_at FROM messages WHERE session_id = ? AND seq = ?",
+  ).get(sessionId, seq) as MessageRow | null;
 }
 
 export function allMessages(sessionId: string): MessageRow[] {
