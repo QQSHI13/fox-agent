@@ -25,12 +25,55 @@ const COMPACTION_VERSION = 1;
 const DEFAULT_KEEP_TURNS = 10;
 /** Hard stage folds deeper — keep only the last couple of turns. */
 const KEEP_TURNS_HARD = 2;
-/** Cap on the generated summary, so a huge history can't fold into a huge node. */
-const SUMMARY_MAX_CHARS = 4000;
+/** Cap on the generated summary: a fold must always shrink the window, but a
+ *  long-running session's record needs room for the durable detail (goal,
+ *  decisions, facts, open items) — not a 300-word sketch. */
+const SUMMARY_MAX_CHARS = 6000;
+/** Cap on the transcript fed to the summarizer. When a fold's history is bigger
+ *  than this it is truncated from the tail, keeping the EARLIEST turns — the
+ *  mission and first decisions — which is exactly the part a rolling fold would
+ *  otherwise never re-see. The recent turns stay verbatim outside the fold. */
+const SUMMARY_INPUT_CHARS = 24000;
 /** In the hard stage, a single tool result larger than this is truncated so the rail lifts. */
 const EMERGENCY_TOOL_CHARS = 4000;
 
-const SUMMARY_SYSTEM = `You are compacting an AI coding agent's conversation to save context. Write a concise summary (under 300 words) of the transcript you are given, preserving: the user's goals and explicit instructions, decisions made and their reasons, important file paths and code facts, and the current state of any task in progress. Drop pleasantries and verbose tool output. Use terse bullet points. Output only the summary.`;
+/**
+ * Written for a long-running, multi-domain session, not a single coding task.
+ * The reader is a FUTURE instance of the assistant with zero memory: this summary
+ * is its only record of everything that came before, and it has to resume work —
+ * possibly hours or sessions later — as if it never lost the thread.
+ */
+const SUMMARY_SYSTEM = `You are condensing an assistant's conversation history into a handoff record. The reader is a FUTURE instance of the same assistant resuming this work. It has NO memory of the conversation — this summary is its entire record — so it must be able to pick up exactly where things left off, possibly long after, on a task that may be large and of any kind (coding, research, writing, planning, operations, debugging...), not just code.
+
+Optimize for that future reader, not for brevity:
+- Prefer CONCRETE SPECIFICS over general statements: names, file paths, URLs, identifiers, versions, exact values, commands run, error messages, and numbers that would change what the assistant does next. If a detail would alter a future decision, keep it.
+- Completeness matters more than being short. A long session deserves a full record; only omit what is truly irrelevant.
+- If the transcript below is truncated, it shows the EARLIEST turns. Focus on the durable record — the mission, the decisions, the facts — not the tail.
+
+Organize the summary under exactly these headings. Keep each tight but information-dense; omit a heading only if there is genuinely nothing for it:
+
+## Goal
+The overarching objective — what the user ultimately wants from this work, beyond the most recent request.
+
+## Progress
+What has been accomplished so far, in rough order. Milestones, and what made each easy or hard.
+
+## Current state
+Exactly where things stand right now: the last action taken and its outcome, and the live state of anything in flight.
+
+## Key decisions
+Decisions made and WHY — the reasoning, alternatives considered, and anything tried and rejected, with the cause.
+
+## Facts & artifacts
+The concrete references the assistant will need: files and paths, symbols, URLs, ids, configs, datasets, commands and their notable outputs, and any values that matter. (Reference credentials by name/location, never by value.)
+
+## Open items
+What remains: pending tasks, unresolved questions, blockers, dead ends worth not re-walking, and the single most likely next step.
+
+## Preferences & constraints
+Standing user instructions: style, format, tools to prefer or avoid, hard constraints, and mistakes the user already corrected once (do not repeat them).
+
+Output ONLY the summary, with these headings. No preamble and no commentary about the summarizing itself.`;
 
 /** The projection shape the fold works on — the hook's nodes and the command's are the same. */
 interface Node {
@@ -47,10 +90,12 @@ async function summarize(chat: ChatFn, provider: ProviderConfig, model: string, 
   // serialize compactly; the point is to spend few tokens deciding what to keep
   const lines = nodes.map((n) => `${n.role}: ${(n.content ?? "").trim() || "(no text)"}`);
   let block = lines.join("\n");
-  if (block.length > SUMMARY_MAX_CHARS * 3) block = block.slice(0, SUMMARY_MAX_CHARS * 3) + "\n…(truncated)";
+  // a bigger history is cut from the tail, keeping the earliest turns (mission,
+  // first decisions) — the recent turns stay verbatim outside the fold
+  if (block.length > SUMMARY_INPUT_CHARS) block = block.slice(0, SUMMARY_INPUT_CHARS) + "\n…(earlier turns omitted; the most recent are kept verbatim separately)";
   const msgs: ChatMessage[] = [
     { role: "system", content: SUMMARY_SYSTEM },
-    { role: "user", content: `Summarize the earlier conversation:\n\n${block}` },
+    { role: "user", content: `Here is the conversation to condense:\n\n${block}` },
   ];
   let text = "";
   // the summary model rides on the provider config (ChatFn takes no per-call model)

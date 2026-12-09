@@ -899,6 +899,19 @@ async function* turnBody(
 
     if (outcome.finish.startsWith("error")) outcome.calls = []; // never execute calls from a broken stream
 
+    // `afterLLMCall`: observe-only. Echoed markers are stripped and a broken
+    // stream's calls dropped, so this is exactly what the loop persists and runs
+    // this step — a plugin sees the settled response, not a draft of it.
+    for (const p of hooked) {
+      if (!p.hooks?.afterLLMCall) continue;
+      await runHook(
+        p,
+        "afterLLMCall",
+        () => p.hooks!.afterLLMCall!({ sessionId, step, model: cfg.model, text: outcome.text, calls: outcome.calls, usage: outcome.usage, finish: outcome.finish, reasoning: outcome.reasoning }),
+        hookWarn,
+      );
+    }
+
     let thinkSeq = 0;
     if (outcome.reasoning.trim()) {
       // Stage 3: capture the think node's seq — the assistant event carries it

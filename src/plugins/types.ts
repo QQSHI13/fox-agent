@@ -32,7 +32,7 @@
  */
 import type { Tool } from "../core/tool.ts";
 import type { Style } from "../core/style.ts";
-import type { ChatFn, ChatMessage, ToolDef, ProviderConfig } from "../providers/types.ts";
+import type { ChatFn, ChatMessage, ToolDef, ToolCall, ProviderConfig } from "../providers/types.ts";
 import type { Config, ExternalAgentConfig, McpServerConfig } from "../core/config.ts";
 // Type-only: store/ sits below plugins/ in the layer order, and a type import
 // is erased at build time, so this adds a vocabulary dependency without a
@@ -134,6 +134,29 @@ export interface BeforeLLMCallContext {
 export interface BeforeLLMCallPatch {
   /** appended to the system prompt for this request only */
   appendSystem?: string;
+}
+
+/**
+ * The settled result of one step's model call — what the loop will act on for
+ * this step. `beforeLLMCall` observes the request; this observes the response.
+ * Echoed markers are already stripped and calls from a broken stream already
+ * dropped, so it matches exactly what is persisted and run.
+ */
+export interface AfterLLMCallContext {
+  sessionId: string;
+  /** 1-based step within the turn */
+  step: number;
+  model: string;
+  /** the assistant's reply for this step ("" when the model only made tool calls) */
+  text: string;
+  /** tool calls the model requested this step */
+  calls: readonly ToolCall[];
+  /** token counts the provider reported for the request, if any */
+  usage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number } | null;
+  /** finish reason: "stop" | "length" | "aborted" | "error …" */
+  finish: string;
+  /** reasoning/think content the model produced this step, if any */
+  reasoning: string;
 }
 
 /**
@@ -277,6 +300,14 @@ export interface PluginHooks {
    */
   beforeContext?(c: BeforeContextContext): BeforeContextPatch | void | Promise<BeforeContextPatch | void>;
   beforeLLMCall?(c: BeforeLLMCallContext): BeforeLLMCallPatch | void | Promise<BeforeLLMCallPatch | void>;
+  /**
+   * After the model responds for a step — observe-only, with the settled
+   * outcome (reply text, requested tool calls, usage, finish reason, reasoning).
+   * The response-side counterpart of `beforeLLMCall`: use it to react to or
+   * record what the model produced (memory, logging, spend tracking). It cannot
+   * change the step.
+   */
+  afterLLMCall?(c: AfterLLMCallContext): void | Promise<void>;
   afterTool?(c: AfterToolContext): AfterToolPatch | void | Promise<AfterToolPatch | void>;
   /** once per turn, after the user message is stored, before the first request */
   onTurnStart?(c: TurnStartContext): void | Promise<void>;

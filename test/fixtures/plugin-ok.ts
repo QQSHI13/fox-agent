@@ -65,6 +65,9 @@ const plugin: FoxPlugin = {
       note(`beforeLLMCall:step=${c.step}:messages=${c.messages.length}:tools=${c.tools.length}`);
       return { appendSystem: APPENDED_SYSTEM };
     },
+    afterLLMCall(c) {
+      note(`afterLLMCall:step=${c.step}:text=${c.text}:calls=${c.calls.length}:finish=${c.finish}`);
+    },
     afterTool(c) {
       note(`afterTool:${c.name}:ok=${c.ok}`);
       // rewrites rather than appends, so a test can tell the patched output from

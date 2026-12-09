@@ -744,6 +744,23 @@ describe("lifecycle hooks in a real turn", () => {
     expect(n(calls[1])).toBeGreaterThan(n(calls[0]));
   }, 30_000);
 
+  test("afterLLMCall observes the settled outcome for every step", async () => {
+    const { chat } = scripted([{ tool: "ping" }, { text: "done" }]);
+    await runTurn("go", { chat, config: await cfgWith([FIX_OK]) });
+    const calls = hookLog().filter((l) => l.startsWith("afterLLMCall"));
+    expect(calls).toHaveLength(2);
+    // step 1 settled as a tool call — no reply text, one requested call
+    expect(calls[0]).toContain("step=1");
+    expect(calls[0]).toContain("text=");
+    expect(calls[0]).toContain("calls=1");
+    expect(calls[0]).toContain("finish=tool_calls");
+    // step 2 settled as the final text reply
+    expect(calls[1]).toContain("step=2");
+    expect(calls[1]).toContain("text=done");
+    expect(calls[1]).toContain("calls=0");
+    expect(calls[1]).toContain("finish=stop");
+  }, 30_000);
+
   test("afterTool's patch is what gets stored, shown, and reported", async () => {
     const { createSession, allMessages } = await import("../src/store/db.ts");
     const sessionId = createSession(work, "test-model").id;

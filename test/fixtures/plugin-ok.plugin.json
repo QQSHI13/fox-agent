@@ -6,6 +6,6 @@
   "contributes": {
     "tools": ["ping"],
     "providers": ["fixture-echo"],
-    "hooks": ["onSessionStart", "beforeLLMCall", "afterTool"]
+    "hooks": ["onSessionStart", "beforeLLMCall", "afterLLMCall", "afterTool"]
   }
 }
