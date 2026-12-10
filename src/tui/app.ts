@@ -1658,6 +1658,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   /**
+   * Drop the status bar's "retrying in Ns" label.
+   *
+   * The retry event sets it, and only the NEXT real output proves the wait
+   * ended. Without this the label stayed up for the rest of the turn: the
+   * status bar kept reading "retrying in 60s" while the answer streamed
+   * normally underneath it.
+   */
+  function clearRetryLabel() {
+    if (tui.busyMsg === null || !tui.busyMsg.startsWith("retrying in ")) return;
+    tui.busyMsg = null;
+    bumpBusy();
+  }
+
+  /**
    * One clean error line in the transcript.
    *
    * Raw provider bodies must never land on the grid verbatim — a 401 from a
@@ -1666,6 +1680,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * the raw body is dropped.
    */
   function reportError(summary: string, _detail?: unknown) {
+    clearRetryLabel();
     // A provider error gets its diagnosis: the likely cause AND the fix. "HTTP
     // 400: Invalid max_tokens value" names a field; "the request asked for more
     // output tokens than this endpoint allows; lower sampling.maxOutputTokens"
@@ -1793,9 +1808,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, []);
           }
         } else if (ev.type === "reasoning") {
+          clearRetryLabel();
           appendToLastThink(ev.delta);
           publishLive(); // think deltas markDirty anyway; piggyback the status
         } else if (ev.type === "text") {
+          clearRetryLabel();
           md += ev.delta;
           if (tui.streamText !== md) {
             tui.streamText = md;
@@ -1972,6 +1989,18 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             tui.streamText = null;
           }
           push("user", `❯ ${ev.text}`);
+        } else if (ev.type === "retry") {
+          // A retry with no visible trace reads as a hang: the spinner keeps
+          // turning and the elapsed clock keeps climbing while nothing happens.
+          // The status bar carries the wait; a long quota wait also lands as a
+          // `warn` line from the loop, which is the part worth keeping on screen.
+          tui.busyMsg = `retrying in ${Math.max(1, Math.round(ev.delay_ms / 1000))}s`;
+          bumpBusy();
+        } else if (ev.type === "warn") {
+          // Harness chatter (a plugin hook that threw, a limit being waited out).
+          // Never fatal, always informative — the non-TUI frontends already print
+          // these; the TUI used to drop them on the floor.
+          push("info", ev.message);
         } else if (ev.type === "done") {
           // turn.ts already persisted the full error to the session log; the
           // transcript gets the one diagnosed line
