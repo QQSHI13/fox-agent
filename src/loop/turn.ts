@@ -166,6 +166,30 @@ const RESUME_PROMPT =
   "Do not repeat, rephrase, or summarize what you already wrote, and do not mention the interruption.)";
 
 /**
+ * A wait longer than this is a metered window ("resets in 2h 48m"), not a hiccup.
+ * Backoffs top out at 60s, so anything past the floor came from the provider's
+ * own Retry-After / reset time and deserves to be announced.
+ */
+const QUOTA_WAIT_FLOOR_MS = 2 * 60_000;
+/**
+ * Ceiling on any single wait. A reset time is trusted, not obeyed blindly: a
+ * mis-parsed duration ("resets in 1s" on a clock skew, a body quoting a
+ * different unit) must not park a turn for hours. Five hours covers the longest
+ * rolling window the providers in use actually have.
+ */
+const MAX_WAIT_MS = 5 * 3_600_000;
+
+/** `2h 48m`, `45s`, `1h` — a wait big enough that the user is owed a number. */
+function formatWait(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m${s % 60 ? ` ${s % 60}s` : ""}`;
+  const h = Math.floor(m / 60);
+  return `${h}h${m % 60 ? ` ${m % 60}m` : ""}`;
+}
+
+/**
  * Drain one model step, streaming text/reasoning through to the consumer,
  * accumulating everything, and retrying retriable provider errors.
  *
@@ -201,6 +225,17 @@ async function* drainStep(
   let attemptMessages: ChatMessage[] = messages;
   /** the current attempt continues `acc` rather than replacing it */
   let continuing = false;
+  /**
+   * A metered window is waited out at most ONCE per step.
+   *
+   * `retryLimit` counts attempts, and a quota reset can consume far more time
+   * than every other failure combined: three retries against a 2h48m window
+   * would park the turn for over eight hours. The window reopening is the fix,
+   * so one wait is right and a second is pointless — if the endpoint still
+   * refuses after its own reset it is not going to fix itself by waiting again,
+   * and the user needs the error rather than a longer silence.
+   */
+  let waitedQuota = false;
 
   const attempt = async function* (): AsyncGenerator<AgentEvent> {
     for await (const ev of chat(cfg, attemptMessages, toolDefs, signal)) {
@@ -278,13 +313,32 @@ async function* drainStep(
       // way: a socket that just dropped may need a moment before the endpoint
       // will take the connection again.
       const backoff = Math.min(60_000, 1_000 * 2 ** n) + Math.floor(Math.random() * 500);
-      const delay = pe.retryAfterMs ?? backoff;
+      // A metered window ("resets in 2h 48m") legitimately wants a wait far past
+      // any backoff ceiling, and retrying early just burns an attempt on a
+      // request the endpoint will refuse again. Honor the reset ONCE, and cap it
+      // so a mis-parsed duration cannot park the turn for a day.
+      const asked = pe.retryAfterMs;
+      const quota = asked !== undefined && asked > QUOTA_WAIT_FLOOR_MS;
+      if (quota && waitedQuota) {
+        // Already waited out one window and the endpoint still refuses: waiting
+        // another full window is not recovery, it is a longer silence.
+        if (emitted) return { ...acc, finish: `error: ${pe.message}` };
+        throw pe;
+      }
+      if (quota) waitedQuota = true;
+      const delay = asked !== undefined ? Math.min(asked, MAX_WAIT_MS) : backoff;
       yield {
         type: "retry",
         attempt: n + 1,
         delay_ms: delay,
         error: resume ? `${pe.message} — resuming the answer from where it stopped` : pe.message,
       };
+      // A long quota wait is not a hiccup: say so in the transcript, because the
+      // status bar's elapsed clock alone reads like a hang. ESC still lands —
+      // the sleep below is abort-aware.
+      if (quota) {
+        yield { type: "warn", message: `waiting ${formatWait(delay)} for the provider's limit to reset — esc cancels` };
+      }
       // abort-aware sleep: ESC during a long backoff (anything up to the 60s
       // ceiling) must not wait the whole delay out before the interrupt lands
       if (signal) {

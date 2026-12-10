@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { classifyProviderError, diagnoseProviderError, isTimeout, ProviderError, ProviderTimeoutError } from "../src/core/errors.ts";
+import { classifyProviderError, diagnoseProviderError, isTimeout, ProviderError, ProviderTimeoutError, resetWaitMs } from "../src/core/errors.ts";
 
 describe("classifyProviderError", () => {
   test("passes ProviderError through untouched", () => {
@@ -221,5 +221,67 @@ describe("status prefix", () => {
   test("not doubled when the message already carries it", () => {
     const e = Object.assign(new Error("429 too many requests"), { status: 429 });
     expect(classifyProviderError(e).message).toBe("429 too many requests");
+  });
+});
+
+/**
+ * A metered window that reopens on its own.
+ *
+ * The reported failure: "Failed after 3 attempts. Last error: AI_APICallError:
+ * OpenCode Go usage limit reached (5-hour, resets in 2h 48m)". Two things made
+ * that permanent instead of waited-out:
+ *   1. the SDK marks a quota rejection non-retryable, and with no status code
+ *      the classifier agreed, so the loop threw on attempt 0;
+ *   2. the reset time is prose, not a `Retry-After` header, so even a retried
+ *      failure would have used the ≤60s backoff — three attempts burned inside
+ *      three minutes on a window that needed 168 of them.
+ */
+describe("a quota window with a reset time", () => {
+  const live =
+    "Failed after 3 attempts. Last error: AI_APICallError: OpenCode Go usage limit reached " +
+    "(5-hour, resets in 2h 48m). To keep going now, an owner or admin can turn on Use balance at " +
+    "https://opencode.ai/console/wrk_01M02PMKHX0Y33HNTEXKF53PWF/go (it switches back to your Go " +
+    "allowance when the limit resets).";
+
+  const sdkShaped = (msg: string, extra: Record<string, unknown> = {}) => {
+    const e = new Error(msg);
+    e.name = "AI_APICallError";
+    return Object.assign(e, { isRetryable: false, ...extra });
+  };
+
+  test("the reset duration is read out of the message", () => {
+    expect(resetWaitMs(live)).toBe(168 * 60_000); // 2h48m
+    expect(resetWaitMs("resets in 45s")).toBe(45_000);
+    expect(resetWaitMs("resets in 1 hour 5 minutes")).toBe(65 * 60_000);
+    expect(resetWaitMs("available in 30m")).toBe(30 * 60_000);
+    // no duration present: say nothing rather than guess
+    expect(resetWaitMs("usage limit reached")).toBeUndefined();
+    expect(resetWaitMs("resets in a while")).toBeUndefined();
+  });
+
+  test("a reset quota is retriable with that wait, even with no status code", () => {
+    const pe = classifyProviderError(sdkShaped(live));
+    expect(pe.retriable).toBe(true);
+    expect(pe.retryAfterMs).toBe(168 * 60_000);
+  });
+
+  test("a Retry-After header wins over the prose reset time", () => {
+    const pe = classifyProviderError(
+      sdkShaped(live, { statusCode: 429, responseHeaders: { "retry-after": "30" } }),
+    );
+    expect(pe.retryAfterMs).toBe(30_000);
+  });
+
+  test("a HARD quota refusal stays fatal — waiting cannot fix an empty account", () => {
+    // No window to reopen: the user must top up or switch profiles.
+    const pe = classifyProviderError(sdkShaped("insufficient credit: top up your account"));
+    expect(pe.retriable).toBe(false);
+    expect(pe.retryAfterMs).toBeUndefined();
+  });
+
+  test("an ordinary 429 with no reset time keeps the plain retry path", () => {
+    const pe = classifyProviderError(Object.assign(new Error("429 too many requests"), { status: 429 }));
+    expect(pe.retriable).toBe(true);
+    expect(pe.retryAfterMs).toBeUndefined(); // the loop's own backoff applies
   });
 });

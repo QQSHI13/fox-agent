@@ -115,6 +115,42 @@ export function retryAfterMs(headers: unknown): number | undefined {
   return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
 }
 
+/** `2h 48m`, `1 hour 5 minutes`, `90s`, `3d 4h` → milliseconds. */
+function parseDuration(s: string): number | undefined {
+  let total = 0;
+  let found = false;
+  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi)) {
+    const unit = m[2].toLowerCase();
+    const mult = unit.startsWith("d") ? 86_400_000 : unit.startsWith("h") ? 3_600_000 : unit.startsWith("m") ? 60_000 : 1_000;
+    total += Number(m[1]) * mult;
+    found = true;
+  }
+  return found && total > 0 ? Math.round(total) : undefined;
+}
+
+/**
+ * How long a provider said to wait, read out of the message body.
+ *
+ * Endpoints that meter a rolling window ("Go usage limit reached, 5-hour,
+ * resets in 2h 48m") usually send NO `Retry-After` header — the reset time is
+ * prose in the error. Without reading it the loop fell back to its own ≤60s
+ * backoff, spent every attempt inside three minutes, and reported a permanent
+ * failure for a condition that repairs itself. This is the number that turns a
+ * long quota wait into a real wait.
+ */
+export function resetWaitMs(text: string): number | undefined {
+  const m = /\bresets?\s+in\s+([^).;]+)/i.exec(text) ?? /\b(?:available|retry)\s+(?:again\s+)?in\s+([^).;]+)/i.exec(text);
+  return m ? parseDuration(m[1]) : undefined;
+}
+
+/**
+ * A provider that is DONE with this request for a while: a metered window or
+ * quota that reopens on its own. Distinct from a hard refusal (bad key, no
+ * credit at all), which waiting cannot fix.
+ */
+const QUOTA_WINDOW = /usage limit|rate.?limit|too many requests|quota|allowance|credits? (?:exhausted|used)|budget exceeded/i;
+
+
 const RETRIABLE_PATTERNS = [
   /429/,
   /rate.?limit/i,
@@ -219,13 +255,19 @@ export function classifyProviderError(e: unknown): ProviderError {
   }
   const retriable =
     src?.isRetryable === true || (typeof status === "number" ? status === 429 || status >= 500 : networkish);
+  // A metered window that reopens on its own is retriable even when the SDK
+  // marks it non-retryable (the AI SDK sets `isRetryable: false` on a 403-shaped
+  // quota rejection), and its reset time is usually prose rather than a
+  // `Retry-After` header. Reading both is what lets the loop wait it out instead
+  // of burning three attempts in three minutes and reporting a dead end.
+  const quotaWait = QUOTA_WINDOW.test(finalMsg) ? (resetWaitMs(finalMsg) ?? resetWaitMs(rawMsg)) : undefined;
   return new ProviderError(
     finalMsg,
     status,
-    retriable,
+    retriable || quotaWait !== undefined,
     rawMsg.length > finalMsg.length ? clean(rawMsg) : undefined,
     // a gateway that says "wait 60s" should be believed over our own backoff
-    retryAfterMs(src?.responseHeaders),
+    retryAfterMs(src?.responseHeaders) ?? quotaWait,
   );
 }
 
