@@ -3839,10 +3839,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       len: number;
       text: string;
       k: import("./rows.ts").StreamRows;
-      /** memo of the marker pass; see streamRows. Keyed on seq + row count. */
+      /** memo of the marker pass; see streamRows. Keyed on seq + fed char count. */
       marked?: Row[];
       markedSeq?: number;
-      markedLen?: number;
+      markedChars?: number;
     }
   >();
 
@@ -3892,18 +3892,21 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // The streaming tail predicts its eventual seq (see streamSeq) so its [N]
     // marker renders live like every settled item, not just after the turn ends.
     //
-    // Memoized on the kernel's row count: `withMarker` clones EVERY row, and
-    // `assemble` calls `renderStream` once per frame while the tail is open. A
-    // 3000-row streamed answer re-cloned 3000 rows per frame for a label that
-    // only the first row carries (measured 0.64 ms and 9000 allocations per
-    // frame once the count path is included). The count is the validity key
-    // because a row count change is the only thing that can move which row the
-    // chip lands on.
-    if (entry.marked && entry.markedSeq === tui.streamSeq && entry.markedLen === rows.length) return entry.marked;
+    // Memoized on the FED CHARACTER COUNT — not the row count. `allRows()`
+    // rebuilds the tail's Row objects on every call, so text can grow while the
+    // visual row count stays the same (a word growing inside its last line), and
+    // a row-count key would then serve the previous text. `entry.len` is exactly
+    // the kernel's input, so an unchanged value means unchanged rows.
+    //
+    // Why this matters at all: `withMarker` clones EVERY row, and `assemble`
+    // calls `renderStream` once per frame while the tail is open. A 1500-row
+    // streamed answer re-cloned 1500 rows per frame for a label only row 0
+    // carries (measured 0.48 ms/frame and 4500 allocations -> 0.002 ms and 0).
+    if (entry.marked && entry.markedSeq === tui.streamSeq && entry.markedChars === entry.len) return entry.marked;
     const marked = withMarker(rows, tui.streamSeq);
     entry.marked = marked;
     entry.markedSeq = tui.streamSeq;
-    entry.markedLen = rows.length;
+    entry.markedChars = entry.len;
     return marked;
   }
 
