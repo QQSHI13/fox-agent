@@ -12,6 +12,7 @@ import { PushCompositor, Plane, charWidth, type Style } from "./screen.ts";
 import { computed, counter, effect, flushNow, setScheduler, signal, type Disposable } from "./reactive.ts";
 import { computeFrame, dockRows, itemEdgeSpan, scrollbarScrollTop, viewportHeight, chipGutter, contentOrigin, contentOriginForChip, contentWidth, scrollPositionLabel, type CountEntry, type Frame, type FrameInput, type Row, type TranscriptSource } from "./layout.ts";
 import { activePlugins, setRepaintHandler } from "../plugins/load.ts";
+import { setRestartHandler } from "../core/restart.ts";
 import type { TuiRegionPlane, TuiWrapOptions } from "../plugins/types.ts";
 import { createDecoder, chordOf, normalizeChord, type Key } from "./keys.ts";
 import { graphemeBack, graphemeForward, type Ch } from "./edit.ts";
@@ -354,7 +355,7 @@ interface TuiState {
  * `sig` maps an item to a render signature; `sigs` is the caller-held map of
  * key -> signature, mutated in place so it stays in sync across rebuilds.
  */
-export async function startTui(state: HarnessState, applyConfig?: () => { warnings: string[] }) {
+export async function startTui(state: HarnessState, applyConfig?: () => { warnings: string[] }): Promise<string | null> {
   const tui: TuiState = {
     pluginRegionsRev: -1,
     pluginRegions: [],
@@ -2191,6 +2192,28 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   
 
   /**
+   * Set by `restartTui()`: the session to resume once the teardown is done.
+   * Consumed at the very end of `gracefulExit`, where an ordinary exit resolves
+   * `tui.finish` instead.
+   */
+  let restartTo: string | null = null;
+
+  /**
+   * `/restart` — come down cleanly, then replace this process with a fresh one.
+   *
+   * Refused while a turn runs: the in-flight reply is not persisted, so
+   * exec'ing mid-turn would silently discard work the user is watching. That is
+   * the one case worth a hard "no" rather than a warning.
+   */
+  function restartTui(sessionId: string): string | null {
+    if (tui.exiting) return null;
+    if (tui.busy) return "a turn is running — esc to interrupt, then /restart";
+    restartTo = sessionId;
+    gracefulExit(0);
+    return null;
+  }
+
+  /**
    * Tear down the terminal and let startTui() return, so the caller's
    * `finally { shutdownTools() }` actually runs. Calling process.exit() here
    * would skip it and leak tmux/MCP children.
@@ -2281,30 +2304,38 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     try {
       tui.restoreOutputRef?.(); // replay anything captured while the grid was up
     } catch {}
-    // The mark on the shell, after the alt screen is gone — it goes into the
-    // scrollback, so it is still there when you scroll back up. Same source as
-    // mini's header (logo.ts), so the two cannot disagree about the letters.
-    try {
-      if (!process.env.FOX_AGENT_NO_RESUME_HINT) {
-        console.error("");
-        for (const line of foxMarkAnsi(2)) console.error(line);
-        console.error("");
-      }
-    } catch {}
-    // leave a resume hint on the shell — the session is one id away. the
-    // numeric index is what `fox -c N` resolves against (same list length,
-    // or the printed number would resume a different session)
-    try {
-      if (state.sessionId && !process.env.FOX_AGENT_NO_RESUME_HINT) {
-        // The short form is a DETERMINISTIC id prefix (unique across the
-        // session set, resolved by the same search-term path /sessions uses),
-        // not a list index — `fox -c 2` breaks the moment any session in the
-        // list is touched, a prefix survives that. Full id stays as the
-        // forever-valid fallback.
-        const short = shortResumeArg(state.sessionId, state.config?.sessionListLimit ?? 0);
-        console.error(`\x1b[90mto resume: fox -c ${short}\x1b[0m (or fox -c ${state.sessionId})`);
-      }
-    } catch {}
+    // A restart comes straight back, so the farewell is noise: the mark, the
+    // resume hint and the blank lines would flash into scrollback for a process
+    // that is about to re-enter the alt screen a moment later.
+    if (!restartTo) {
+      // The mark on the shell, after the alt screen is gone — it goes into the
+      // scrollback, so it is still there when you scroll back up. Same source as
+      // mini's header (logo.ts), so the two cannot disagree about the letters.
+      try {
+        if (!process.env.FOX_AGENT_NO_RESUME_HINT) {
+          console.error("");
+          for (const line of foxMarkAnsi(2)) console.error(line);
+          console.error("");
+        }
+      } catch {}
+      // leave a resume hint on the shell — the session is one id away. the
+      // numeric index is what `fox -c N` resolves against (same list length,
+      // or the printed number would resume a different session)
+      try {
+        if (state.sessionId && !process.env.FOX_AGENT_NO_RESUME_HINT) {
+          // The short form is a DETERMINISTIC id prefix (unique across the
+          // session set, resolved by the same search-term path /sessions uses),
+          // not a list index — `fox -c 2` breaks the moment any session in the
+          // list is touched, a prefix survives that. Full id stays as the
+          // forever-valid fallback.
+          const short = shortResumeArg(state.sessionId, state.config?.sessionListLimit ?? 0);
+          console.error(`\x1b[90mto resume: fox -c ${short}\x1b[0m (or fox -c ${state.sessionId})`);
+        }
+      } catch {}
+    }
+    // Drop the door before the process goes away: a plugin hook firing during
+    // shutdown must not be able to request a restart of a half-dead TUI.
+    setRestartHandler(null);
     tui.finish?.();
   }
 
@@ -4351,6 +4382,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     }
   });
 
+  /**
+   * The restart door, same shape as `setRepaintHandler` above.
+   *
+   * The bundled `restart` plugin contributes the COMMAND; this is the capability
+   * behind it. A plugin cannot dispose paint regions, release the turn lock or
+   * hand the terminal back, and re-deriving that order in plugin code would put
+   * the one dangerous sequence in the tree where it must never be.
+   */
+  setRestartHandler(restartTui);
+
 
   /**
    * The layout split, as a comparable value.
@@ -5472,6 +5513,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         frameArmRef = null;
       }
       if (tui.exitCode) process.exitCode = tui.exitCode;
+      return restartTo;
     } catch (e) {
       try {
         tui.restoreOutputRef?.();
@@ -5481,8 +5523,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         term.end();
       } catch {}
       process.exitCode = 1;
+      return null;
     }
   }
 
-  await run();
+  return await run();
 }

@@ -20,6 +20,7 @@ import { lspPlugin } from "./bundled/lsp.ts";
 import { taskDef, taskRun } from "./bundled/task.ts";
 import costPlugin, { costSegment } from "./bundled/cost.ts";
 import { compactionPlugin } from "./bundled/compaction.ts";
+import { restartPlugin } from "./bundled/restart.ts";
 
 const ptyPlugin: FoxPlugin = {
   name: "bundled:pty",
@@ -52,7 +53,7 @@ const taskPlugin: FoxPlugin = {
 
 /** All bundled plugins. Order matters only for shadowing: user plugins load after. */
 export function bundledPlugins(): FoxPlugin[] {
-  return [ptyPlugin, todoPlugin, fetchPlugin, replPlugin, taskPlugin, questionPlugin, lspPlugin, costPlugin, compactionPlugin];
+  return [ptyPlugin, todoPlugin, fetchPlugin, replPlugin, taskPlugin, questionPlugin, lspPlugin, costPlugin, compactionPlugin, restartPlugin];
 }
 
 /**

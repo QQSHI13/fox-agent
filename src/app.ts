@@ -378,6 +378,8 @@ export async function run(parsed: Parsed): Promise<void> {
 
   // ---- TUI ----
   if (tuiMode) {
+    /** set when `/restart` asks for a re-exec; consumed after tool shutdown */
+    let restartTo: string | null = null;
     try {
       // Plugins must be active BEFORE the first frame, not after the first turn.
       //
@@ -427,7 +429,8 @@ export async function run(parsed: Parsed): Promise<void> {
       // lazy: headless/-p/--acp runs should not pay for the renderer's modules
       const { startTui } = await import("./tui/app.ts");
 
-      await startTui(state, () => {
+      // A non-null return means `/restart`: re-exec onto that session.
+      restartTo = await startTui(state, () => {
         // called at boot, on /new and on /reload — always re-read the files
         applyLoadedConfig(loadConfig(configOverrides));
         state.provider = provider;
@@ -438,6 +441,19 @@ export async function run(parsed: Parsed): Promise<void> {
       });
     } finally {
       await shutdownTools(sessionId);
+    }
+    // AFTER shutdownTools on purpose: exec discards nothing but the current
+    // program image, so MCP children and tmux sessions must already be closed
+    // or they are orphaned with no owner to reap them.
+    if (restartTo) {
+      const { execRestart } = await import("./core/restart.ts");
+      try {
+        execRestart(restartTo);
+      } catch (e) {
+        // The terminal is already restored, so this prints on the shell.
+        console.error(`fox-agent: ${(e as Error).message} — relaunch with: fox -c ${restartTo}`);
+        process.exitCode = 1;
+      }
     }
     return;
   }
