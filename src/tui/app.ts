@@ -3833,7 +3833,18 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   // one kernel per width: computeFrame assembles at W and again at W-2 when
   // the scrollbar shows, so alternating widths would thrash a single kernel
   // into a full rebuild every frame
-  const streamKernels = new Map<number, { len: number; text: string; k: import("./rows.ts").StreamRows }>();
+  const streamKernels = new Map<
+    number,
+    {
+      len: number;
+      text: string;
+      k: import("./rows.ts").StreamRows;
+      /** memo of the marker pass; see streamRows. Keyed on seq + row count. */
+      marked?: Row[];
+      markedSeq?: number;
+      markedLen?: number;
+    }
+  >();
 
   /**
    * Incremental kernels for EXPANDED think bodies, keyed by item key: a
@@ -3875,6 +3886,41 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   function streamRows(text: string, w: number): Row[] {
+    const entry = streamKernel(text, w);
+    const rows = entry.k.rows as Row[];
+    if (tui.streamSeq <= 0) return rows;
+    // The streaming tail predicts its eventual seq (see streamSeq) so its [N]
+    // marker renders live like every settled item, not just after the turn ends.
+    //
+    // Memoized on the kernel's row count: `withMarker` clones EVERY row, and
+    // `assemble` calls `renderStream` once per frame while the tail is open. A
+    // 3000-row streamed answer re-cloned 3000 rows per frame for a label that
+    // only the first row carries (measured 0.64 ms and 9000 allocations per
+    // frame once the count path is included). The count is the validity key
+    // because a row count change is the only thing that can move which row the
+    // chip lands on.
+    if (entry.marked && entry.markedSeq === tui.streamSeq && entry.markedLen === rows.length) return entry.marked;
+    const marked = withMarker(rows, tui.streamSeq);
+    entry.marked = marked;
+    entry.markedSeq = tui.streamSeq;
+    entry.markedLen = rows.length;
+    return marked;
+  }
+
+  /**
+   * Row COUNT of the streaming tail, with no marker pass.
+   *
+   * `withMarker` only annotates existing rows — it never adds or removes one —
+   * so the count is the kernel's own length. Counting through `streamRows` was
+   * cloning the entire tail just to read `.length`, once for the frame's width
+   * and again for the scrollbar's W-2.
+   */
+  function countStreamRows(text: string, w: number): number {
+    return (streamKernel(text, w).k.rows as Row[]).length;
+  }
+
+  /** The kernel for this text at this width, fed up to date. Shared by render and count. */
+  function streamKernel(text: string, w: number) {
     // Only the tail's FIRST row wears the predicted [N] chip; the kernel hangs
     // that one line under the chip's gutter and wraps every continuation line
     // at the full width. Key by the chip-row width (as before), so a seq change
@@ -3895,10 +3941,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       entry.len = text.length;
       entry.text = text;
     }
-    const rows = entry.k.rows as Row[];
-    // the streaming tail predicts its eventual seq (see streamSeq) so its [N]
-    // marker renders live like every settled item, not just after the turn ends
-    return tui.streamSeq > 0 ? withMarker(rows, tui.streamSeq) : rows;
+    return entry;
   }
 
   /** total transcript rows: the painted frame's count, or a one-off compute
@@ -3958,7 +4001,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       source,
       streamText: tui.streamText,
       renderStream: (text, w) => streamRows(text, w),
-      countStream: (text, w) => streamRows(text, w).length,
+      countStream: (text, w) => countStreamRows(text, w),
       inputRows: layout.rows.length,
       caretRow: caret.visRow,
       INPUT_MAX_ROWS,
