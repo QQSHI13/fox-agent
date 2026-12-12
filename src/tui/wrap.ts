@@ -185,23 +185,44 @@ export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: 
           push({ ...raw, t: word });
           break;
         }
-        if (line.length === 0) {
-          // lone oversized word: fill the line then continue
+        // The word does not fit what is left of this line. Two very different
+        // cases, and the old code treated them the same:
+        //
+        //   - it WOULD fit on a fresh line: break before it, so the word stays
+        //     whole (normal word wrap, and the ragged right edge it implies);
+        //   - it is OVERSIZED — longer than a whole line (a path, a URL, a JSON
+        //     blob, an unbroken CJK run). A fresh line does not help it either,
+        //     so breaking first only threw away the rest of the current line.
+        //     Fill that space with the token's first characters instead.
+        //
+        // The second case was the reported bug: prose ending in spaces followed
+        // by a no-space block left the tail of the prose line blank.
+        if (ww > fitNow()) {
+          const room = fitNow() - lineW;
+          if (room <= 0) {
+            newline();
+            continue;
+          }
           let take = "";
           let tw = 0;
           for (const ch of word) {
             const cw = charWidth(ch.codePointAt(0)!);
-            if (tw + cw > fitNow()) break;
+            if (tw + cw > room) break;
             take += ch;
             tw += cw;
           }
-          if (!take) break;
+          if (!take) {
+            // not even one glyph fits (a wide glyph in a one-column gap)
+            newline();
+            continue;
+          }
           push({ ...raw, t: take });
           newline();
           word = word.slice(take.length);
           if (!word) break;
           continue;
         }
+        if (line.length === 0) break; // a whole line is free and it still does not fit: cannot make progress
         newline();
       }
     }

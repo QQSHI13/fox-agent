@@ -181,3 +181,54 @@ describe("input wrap + caret mapping", () => {
     }
   });
 });
+
+describe("an oversized token after prose fills the line instead of wasting it", () => {
+  // Reported: "when you have a block with spaces, then starts a block without
+  // spaces, the rest of the last line with spaces is wasted, blank". A path,
+  // URL or JSON blob longer than a whole line used to break BEFORE itself even
+  // though a fresh line could not hold it either — so the remaining columns of
+  // the prose line went blank for nothing.
+  const fill = (text: string, cols: number) =>
+    wrapText(text, cols).map((l) => l + " ".repeat(Math.max(0, cols - [...l].length)));
+
+  test("a path after prose continues on the same line", () => {
+    const cols = 40;
+    const rows = fill("we call some/very/long/path/without/spaces/anywhere/at/all/ok now", cols);
+    // was: ["we call", "some/very/long/path/without/spaces/anyw", "..."] with a
+    // 31-column hole after "we call"
+    expect(rows.length).toBe(2);
+    expect(rows[0].trimEnd()).toBe("we call some/very/long/path/without/spa");
+  });
+
+  test("no line is left blank when the following token overflows", () => {
+    const cols = 30;
+    const rows = fill("check a/very/long/path/with/no/spaces/in/it/whatsoever/ok.txt please", cols);
+    for (const r of rows) expect(r.trim().length).toBeGreaterThan(0);
+    // every row but the last uses at least half the width: no wasted tail
+    for (const r of rows.slice(0, -1)) expect(r.trimEnd().length).toBeGreaterThan(cols / 2);
+  });
+
+  test("a word that WOULD fit on a fresh line still wraps before itself", () => {
+    // The fix must not turn ordinary word wrap into mid-word splitting: "aaa"
+    // fits on an empty line, so it moves there whole. (The trailing space on a
+    // soft break is pre-existing: the space branch keeps a run that fits, and
+    // nothing trims it. Verified against the wrap before this fix.)
+    const rows = wrapText("1 2 3 4 5 6 7 8 9 aaa", 12);
+    expect(rows).toEqual(["1 2 3 4 5 6 ", "7 8 9 aaa"]);
+  });
+
+  test("a lone oversized word still hard-splits with no data lost", () => {
+    const cols = 10;
+    const rows = wrapText("x".repeat(25), cols);
+    expect(rows.join("")).toBe("x".repeat(25));
+    for (const r of rows) expect(width(r)).toBeLessThanOrEqual(cols);
+  });
+
+  test("wide glyphs that cannot fit a one-column gap move to the next line", () => {
+    // A CJK char is 2 columns; a 1-column remainder cannot take it, and the
+    // loop must still make progress rather than spin.
+    const rows = wrapText("abcdefghi 漢字漢字", 12);
+    expect(rows.join("").replace(/ /g, "")).toBe("abcdefghi漢字漢字");
+    for (const r of rows) expect(width(r)).toBeLessThanOrEqual(12);
+  });
+});
