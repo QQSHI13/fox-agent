@@ -196,6 +196,37 @@ Only now is a browser/service client possible. `Bun.serve` + WebSocket.
 socket's filesystem permissions were doing that job implicitly. A WS listener has no
 such protection.
 
+#### Decision (2026-12-13): the web surface is a SEPARATE PROCESS, same binary
+
+Entry point `fox serve --web` in this codebase, not an HTTP listener bolted onto the
+owner. The reason is privilege, not modularity:
+
+The owner holds the provider API keys, every session's full history, and `exec` with
+full machine access. Today a unix socket authenticates that with **filesystem
+permissions**. Putting a TCP/WS port on that same process means the maximum-privilege
+process has a network listener, and only newly-built auth stands between a stranger and
+`exec`. A separate process can run as another user, in a container, with nothing but a
+socket to the owner; and an HTTP-parsing bug cannot kill the process holding live turns.
+
+Cost is near zero **after Phase 2**, because the owner's client protocol already IS the
+boundary — the web layer is another client yielding `AgentEvent`, exactly like ACP.
+
+#### Open decision: what the wire carries (rows vs semantic content)
+
+Do NOT design around "the browser shares the render kernel." `events.ts` is 53 lines
+with zero imports and `layout.ts` imports only `import type { Seg }`, so the kernel is
+nearly portable — but two things argue against reusing it for the web:
+
+1. `liveTheme` is module-level mutable state (`themes.ts:375` — `let current: Theme`), so
+   two clients sharing one process would fight over the theme.
+2. A DOM renderer gets native selection, real scrolling and proper fonts; a cell grid
+   reproduces the TUI's text fidelity. Sharing `wrapSegs` would give pixel-identical
+   output and throw away what makes a browser worth using.
+
+The TUI must receive rows (its `deps.row()` is synchronous). A browser most likely wants
+semantic content (markdown + metadata) and wraps in CSS. Settle this before Phase 3
+design; it determines whether the browser client shares the kernel or bypasses it.
+
 **macOS caveat (researched):** Bun 1.4.0 has a unix-socket server bug on macOS arm64
 (`Bun.serve({unix})` accepts connections but never responds). Phase 2's transport is
 `node:net` (what `pool.ts` already uses), which is not affected — but the WS listener
