@@ -28,13 +28,31 @@ const SESSION_FLAGS = new Set(["-c", "--continue"]);
  * The argv that relaunches this fox-agent on `sessionId`.
  *
  * Keeps the user's original flags, drops any existing session selector, and
- * appends exactly one `-c <sessionId>`. Compiled and from-source runs are
- * handled by `selfCommand()`, whose `args` also tells us how many leading items
- * of `process.argv` are the PROGRAM rather than its arguments.
+ * appends exactly one `-c <sessionId>`.
+ *
+ * The user's arguments always start at index 2, in BOTH run modes, because
+ * `process.argv[1]` is the program entry either way:
+ *
+ *   compiled  ["bun", "/$bunfs/root/fox", "--foo"]   → ["--foo"]
+ *   source    ["/…/bun", "/…/src/cli.ts", "--foo"]   → ["--foo"]
+ *
+ * This used to slice `1 + self.args.length`, which is right from source (two
+ * program items) and off by one in a compiled binary (`self.args` is empty, so
+ * the virtual `/$bunfs/root/fox` path counted as a user argument). The relaunch
+ * then passed that path positionally and fox reported
+ * `unknown command '/$bunfs/root/fox'`.
  */
 export function restartArgv(sessionId: string): { command: string; args: string[] } {
-  const self = selfCommand();
-  const orig = process.argv.slice(1 + self.args.length);
+  return restartArgvFrom(process.argv, selfCommand(), sessionId);
+}
+
+/** The pure half of {@link restartArgv}, so both run modes are testable. */
+export function restartArgvFrom(
+  argv: readonly string[],
+  self: { command: string; args: string[] },
+  sessionId: string,
+): { command: string; args: string[] } {
+  const orig = argv.slice(2);
   const kept: string[] = [];
   for (let i = 0; i < orig.length; i++) {
     const a = orig[i];

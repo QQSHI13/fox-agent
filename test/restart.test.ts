@@ -11,7 +11,7 @@
  * pinned is the command line it would run.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { restartArgv, canRestart, requestRestart, setRestartHandler } from "../src/core/restart.ts";
+import { restartArgv, restartArgvFrom, canRestart, requestRestart, setRestartHandler } from "../src/core/restart.ts";
 
 afterEach(() => setRestartHandler(null));
 
@@ -77,6 +77,52 @@ describe("restartArgv", () => {
     expect(scriptCount).toBeLessThanOrEqual(1);
   });
 });
+
+/**
+ * The `/$bunfs/` regression.
+ *
+ * A compiled binary's `process.argv` is `["bun", "/$bunfs/root/fox", …args]` and
+ * `selfCommand().args` is EMPTY, while a from-source run is
+ * `["/…/bun", "/…/src/cli.ts", …args]` with `selfCommand().args` holding the
+ * script. Slicing `1 + self.args.length` therefore dropped the right number of
+ * program items from source and ONE TOO FEW when compiled — the virtual
+ * `/$bunfs/root/fox` path survived as a positional argument and fox reported
+ * `unknown command '/$bunfs/root/fox'` after every restart.
+ *
+ * Both shapes are verified against real processes: a compiled probe prints
+ * exactly those two argv layouts, including after re-exec'ing itself. These
+ * tests pin the slicing so it cannot regress to depending on the mode.
+ */
+describe("both run modes slice the program prefix correctly", () => {
+  const COMPILED_ARGV = ["bun", "/$bunfs/root/fox", "--config", "/tmp/x.toml", "-c", "old"];
+  const SOURCE_ARGV = ["/home/u/.bun/bin/bun", "/home/u/fox/src/cli.ts", "--config", "/tmp/x.toml", "-c", "old"];
+
+  test("compiled: the virtual bunfs path never reaches the relaunch", () => {
+    const { command, args } = restartArgvFrom(COMPILED_ARGV, { command: "/usr/local/bin/fox", args: [] }, "sess1");
+    expect(command).toBe("/usr/local/bin/fox");
+    expect(args.join(" ")).not.toContain("$bunfs");
+    // the user's real flags survive, plus exactly one resume selector
+    expect(args).toEqual(["--config", "/tmp/x.toml", "-c", "sess1"]);
+  });
+
+  test("source: the script path leads the args exactly once", () => {
+    const { command, args } = restartArgvFrom(SOURCE_ARGV, { command: "/home/u/.bun/bin/bun", args: ["/home/u/fox/src/cli.ts"] }, "sess1");
+    expect(command).toBe("/home/u/.bun/bin/bun");
+    expect(args).toEqual(["/home/u/fox/src/cli.ts", "--config", "/tmp/x.toml", "-c", "sess1"]);
+    expect(args.filter((a) => a.endsWith("cli.ts"))).toHaveLength(1);
+  });
+
+  test("both modes agree on the user arguments", () => {
+    // The invariant that was violated: whatever the program prefix looks like,
+    // the arguments the user typed are the same list.
+    const compiled = restartArgvFrom(COMPILED_ARGV, { command: "fox", args: [] }, "s");
+    const source = restartArgvFrom(SOURCE_ARGV, { command: "bun", args: ["cli.ts"] }, "s");
+    const compiledUser = compiled.args.slice(0); // no program prefix
+    const sourceUser = source.args.slice(1); // drop the script path
+    expect(compiledUser).toEqual(sourceUser);
+  });
+});
+
 
 describe("the restart door", () => {
   test("no host registered: canRestart is false and the refusal is explainable", () => {
