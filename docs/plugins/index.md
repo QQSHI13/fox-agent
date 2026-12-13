@@ -160,6 +160,26 @@ The types (`FoxPlugin`, `PluginHooks`, `PluginCommand`, `McpServerConfig`,
 from `fox-agent/sdk`, alongside `Tool`, `ToolContext`, `ok`/`fail`, `ChatFn` and
 `UiBridge`/`UiStep`.
 
+### Session and turn machinery
+
+A plugin can also drive whole sessions without importing `src/loop/*`. All of
+these come from `fox-agent/sdk`:
+
+- **Lifecycle:** `createSession`, `getSession`, `listSessions`,
+  `forkSession(sourceId, uptoSeq?)` — clones a session up to a message seq.
+- **Turns:** `runTurnOn(sessionId, prompt, { provider, config, signal, onEvent,
+  turn })` runs a turn on an existing session and resolves with the reply text,
+  finish reason and usage. Turn locks and the turn registry are per-session, so
+  a plugin can run a turn on a fork in the background while the user keeps
+  working in the original session. Pass `ctx.provider` from a command context —
+  it is already routed with session headers.
+- **Busy state & delivery:** `turnRunning(sessionId)`, and
+  `steer(sessionId, text)` to queue text for a session's agent.
+- **View & ops:** `projectView`, `visibleNodes`, `applyViewOps`, `undoOp`,
+  `redoOp` — plugins get typed ops, never a raw SQL handle, so the append-only
+  log + reversible view-op invariants hold.
+- **Providers:** `resolveChat` and `routeConfig` for a plugin's own LLM calls.
+
 ## Hooks are additive by design
 
 `beforeLLMCall` can only **append** to the system prompt, and `afterTool` can only
