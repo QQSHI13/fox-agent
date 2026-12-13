@@ -162,7 +162,41 @@ class Link {
  * second pool, while the 30-45 s MCP handshake happens once, behind the first
  * caller that actually needs it.
  */
+/**
+ * Is a live daemon answering on this socket path?
+ *
+ * Distinguishes "another daemon owns this" from "a socket FILE is left over"
+ * — the two states `existsSync` cannot tell apart. A leftover file (SIGKILL,
+ * a crashed daemon) accepts no connection, so the caller may safely replace it;
+ * a live one answers, and must not be displaced.
+ *
+ * Uses the same `connect()` the clients use, so the answer is exactly "would a
+ * client reach a daemon here". The probe Link is closed immediately: holding it
+ * would count as a connection and keep the daemon from ever going idle.
+ */
+async function daemonAnswers(sockPath: string): Promise<boolean> {
+  if (!existsSync(sockPath)) return false;
+  const link = await connect(sockPath);
+  if (!link) return false;
+  link.sock.destroy();
+  return true;
+}
+
 export async function runPoolDaemon(sockPath: string): Promise<void> {
+  // A daemon that is ALREADY SERVING this path must not be displaced.
+  //
+  // Unlinking first (the old behaviour) let two daemons run at once: the
+  // newcomer deleted the live socket out from under its owner and bound a new
+  // one, so clients connected before the swap stayed on the old daemon and new
+  // ones landed on the new one — two independent pools, each with its own MCP
+  // children, which is exactly the per-instance cost this daemon exists to
+  // remove. The old daemon was also unreachable by path and never exited,
+  // because it still had connections. Verified: two daemons, one socket path.
+  //
+  // Probing first keeps BOTH properties: a live daemon is never stolen from,
+  // and a socket file left behind by a SIGKILL (no listener) still gets
+  // replaced.
+  if (await daemonAnswers(sockPath)) process.exit(0);
   try {
     if (existsSync(sockPath)) rmSync(sockPath, { force: true });
   } catch {}
