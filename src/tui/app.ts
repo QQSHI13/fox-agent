@@ -1262,18 +1262,69 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       for (const k of chromeKeys()) touch(k);
     }
     const doReload = () => {
-      // plugins re-import on the next turn's buildRegistry — /reload exists so
-      // editing a plugin file takes effect without restarting fox-agent
-      void import("../plugins/load.ts").then((m) => m.reloadPlugins()).catch(() => {});
-      // the skill list is cached on the configured directory list, so an edited
-      // SKILL.md under the same `skills` key would otherwise serve the old
-      // description until a restart
-      void import("../skills/load.ts").then((m) => m.resetSkills()).catch(() => {});
-      applyRuntimeConfig();
-      // the "reloaded" state is transient and self-describing — float it in the
-      // command-output plane like /todo so it dies on the next keypress and
-      // never enters the transcript
-      setCmdOut(`reloaded config + plugins — model ${state.provider.model} · theme ${themeName()}`);
+      void (async () => {
+        // ORDER MATTERS. The plugin set comes FROM the config file, so the
+        // config must be re-read (`applyRuntimeConfig` installs the new
+        // `state.config`) before plugins are loaded against it. The old version
+        // cleared the plugin cache and then reloaded config, which meant any
+        // new `plugins = [...]` entry was read by nobody until a turn ran.
+        applyRuntimeConfig();
+        try {
+          // Rebuild the ACTIVE list. `reloadPlugins()` alone only clears the
+          // loader's cache: `activePlugins()` keeps returning the array built at
+          // boot, so a plugin added to config never reached slash dispatch,
+          // regions or status segments — `/reload` reported success while the
+          // new command stayed "unknown command" until the next turn's
+          // `buildRegistry`. Syncing the active set here is what makes /reload
+          // mean what it says.
+          const { reloadPlugins, loadPlugins, setActivePlugins } = await import("../plugins/load.ts");
+          reloadPlugins();
+          const { bundledPlugins, bundledDisabled: isBundledOff } = await import("../plugins/bundled.ts");
+          const { effectiveConfigPath } = await import("../core/config.ts");
+          const { dirname } = await import("node:path");
+          const disabled = state.config?.disabledPlugins ?? [];
+          const cfgPath = effectiveConfigPath(state.configPath);
+          const loaded = await loadPlugins(state.config?.plugins ?? [], dirname(cfgPath), disabled);
+          setActivePlugins([
+            ...bundledPlugins().filter((p) => !isBundledOff(p.name, disabled)),
+            ...loaded.plugins,
+          ]);
+          // Plugin THEMES are registered only from `buildRegistry`, so a theme
+          // added by a reloaded plugin was not selectable until a turn ran.
+          const { registerThemes } = await import("./themes.ts");
+          for (const p of activePlugins()) if (p.themes) registerThemes(p.themes);
+          // Same for plugin-provided PROVIDERS: `registerPluginProviders` is what
+          // makes `provider = "<plugin name>"` resolve, and it only ran from
+          // buildRegistry. A plugin that adds a provider was invisible to /model
+          // and to the login wizard until the next turn.
+          const { registerPluginProviders } = await import("../tools/index.ts");
+          registerPluginProviders(activePlugins());
+          // And MCP: a server added to `[mcpServers]` is dialed by the pool on
+          // first use, so warm it now — otherwise the first tool call after a
+          // reload pays the full 30–45 s handshake.
+          void import("../mcp/pool.ts")
+            .then((m) => m.warmPool(state.config?.mcpServers ?? {}, state.config?.mcpSharedPool))
+            .catch(() => {});
+          for (const w of loaded.warnings) push("info", `! ${w}`);
+        } catch (e) {
+          // A broken plugin file must not take /reload down with it — the rest
+          // of the reload (config, skills, themes) has already applied.
+          push("error", `plugin reload failed: ${(e as Error)?.message ?? e}`);
+        }
+        // the skill list is cached on the configured directory list, so an edited
+        // SKILL.md under the same `skills` key would otherwise serve the old
+        // description until a restart
+        void import("../skills/load.ts").then((m) => m.resetSkills()).catch(() => {});
+        // Regions and the status bar resolve against `statsRev()`: the plugin
+        // list just changed, so this bump is what makes a NEW region appear and
+        // a REMOVED one's plane be disposed without waiting for another event.
+        bumpStats();
+        bumpItems();
+        // the "reloaded" state is transient and self-describing — float it in the
+        // command-output plane like /todo so it dies on the next keypress and
+        // never enters the transcript
+        setCmdOut(`reloaded config + plugins — model ${state.provider.model} · theme ${themeName()}`);
+      })();
     };
     // a result carrying both runs the work first and reloads after: /plugins
     // on/off writes the config file in its task, and reloading before that
