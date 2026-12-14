@@ -117,30 +117,32 @@ const costPlugin: FoxPlugin = {
  * ran `SELECT SUM(...) FROM usage` each time, an O(rows) scan of a table that
  * grows with the session.
  *
- * A NULL total means a pre-migration row that was never backfilled, so the
- * slow path is kept for exactly those and never for a session this build wrote.
+ * The MODEL comes from the hook cache when it has one, and otherwise from the
+ * session row. The cache is set by onStart/onTurnStart, and `onSessionStart`
+ * only fires when a turn's user message is the session's FIRST (`turn.ts:740`),
+ * so a RESUMED session has no cache entry — which left the segment blank on
+ * every session reopened from the picker until a turn ran in that process.
+ * Falling back to `row.model` prices it immediately.
  */
 export function costSegment(sessionId: string): string | null {
-  const model = activeModel.get(sessionId);
+  const row = getSession(sessionId);
+  const model = activeModel.get(sessionId) ?? row?.model;
   if (!model) return null;
-  const usd = sessionCostFast(sessionId, model);
-  return usd == null || usd === 0 ? null : fmt(usd);
-}
-
-/** `sessionCost`, but sourced from the index row when it has totals. */
-function sessionCostFast(sessionId: string, model: string): number | null {
   const r = rateFor(model);
   if (!r) return null;
-  const row = getSession(sessionId);
-  // fall back to the aggregate only for a legacy row (NULL means "never
-  // backfilled", which is different from "zero spent")
-  if (row?.prompt_tokens == null && row?.completion_tokens == null) return sessionCost(sessionId, model);
-  const prompt = row?.prompt_tokens ?? 0;
-  const completion = row?.completion_tokens ?? 0;
-  const cached = Math.min(row?.cached_tokens ?? 0, prompt);
+  // A NULL total means a pre-migration row that was never backfilled, so the
+  // aggregate path is kept for exactly those and never for a row this build wrote.
+  if (row?.prompt_tokens == null && row?.completion_tokens == null) {
+    const legacy = sessionCost(sessionId, model);
+    return legacy == null || legacy === 0 ? null : fmt(legacy);
+  }
+  const prompt = row.prompt_tokens ?? 0;
+  const completion = row.completion_tokens ?? 0;
+  const cached = Math.min(row.cached_tokens ?? 0, prompt);
   const fresh = prompt - cached;
   const cachedRate = r.cacheRead ?? r.input;
-  return (fresh * r.input + cached * cachedRate + completion * r.output) / 1e6;
+  const usd = (fresh * r.input + cached * cachedRate + completion * r.output) / 1e6;
+  return usd === 0 ? null : fmt(usd);
 }
 
 export default costPlugin;
