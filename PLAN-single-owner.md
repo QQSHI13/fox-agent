@@ -188,6 +188,140 @@ in-process `runTurnCore(...)` call with a socket call that yields the same event
 **Done when:** two TUIs on one session both render live, neither can interleave
 writes, `lock.ts` is gone, and ACP still passes `bun scripts/acp-accept.ts`.
 
+## The daemon — detail (2026-12-16)
+
+### Shape
+
+One long-lived process per machine (per `FOX_AGENT_HOME`), always on. It owns:
+
+- sessions (SQLite store), the turn loop, `steer.ts` state
+- MCP children (the existing pool folds into it — same process, no second socket)
+- LSP children
+- plugins that contribute owner-side surfaces
+- the client protocol (unix socket at `agentHome()`), plus any **serving plugins**
+  (TCP / WS / HTTP listeners) as user-added surfaces
+
+Clients (TUI, ACP bridge, web, other devices) connect to it. No PID lock.
+
+Spawn: on demand, same pattern as the MCP pool (`selfCommand()` + socket connect
+race, `daemonAnswers()` probe so a live daemon is never displaced — `d730110`).
+Idle exit: none by default ("always on"); optional `daemonIdleExitMs` later.
+
+### What reloads, and how
+
+The daemon is long-lived, so "new config / new plugin" must not mean "restart".
+Partition everything by where it is read from:
+
+| what | read when | hot reload? |
+|---|---|---|
+| config values (model, retryLimit, compaction thresholds, caps, statusBar, theme) | per turn / per request, off `state.config` | **yes** — replace `state.config`, bump stats |
+| plugin set (tools, hooks, commands, providers, mcpServers, agents, themes) | on reload | **yes** — re-import + rebuild active set (works in TUI today after `a41b982`) |
+| plugin code | module instance | **yes** — `reloadPlugins()` sets `forceFresh`, new module instance on next import |
+| skills (`SKILL.md`) | cached on dir list | **yes** — `resetSkills()` |
+| MCP servers | pool slots | **add/change yes; REMOVE is a bug** — see below |
+| plugin host API (`globalThis.foxHost`) | captured **by value** at boot (`installHostApi`, `host.ts:107-111`) | **no** — bug: never re-installed on reload; must re-install after applying config |
+| serving plugins (listeners) | at plugin load | **yes, if the plugin can stop** — see "Serving plugins" |
+| daemon binary (new code) | at exec | **NO** — this is the only genuine "needs restart" case |
+
+**Rule: the only thing that truly needs a restart is the binary itself.** Config and
+plugins should always hot-apply; any config key that appears to need a restart is
+either a bug (forgot to route it through `state.config`) or belongs to the daemon's own
+boot (socket path, port bindings owned by a listener). Protocol changes are a binary
+change too.
+
+### Restart scheduling (binary changed)
+
+Trigger: the daemon records its own build id at start (`stat(execPath)` → ino-size-mtime,
+30 µs per stat, verified). It compares when:
+
+- a client sends `reload` / `restart` (explicit `/restart` on a client → daemon request)
+- periodically off the idle tick (cheap stat; do it on turn boundaries)
+- `fox upgrade` / the build script drops a `build.json` marker (`{build, at}`) in
+  `agentHome()` — a push instead of a poll
+
+When newer: mark `restartPending`. Do NOT exec mid-turn — a turn's output is unpersisted
+until it settles. Wait for **drain**: all sessions' in-flight turns finished (steer
+`running` map empty). Then:
+
+1. tell clients `restarting` (they show "daemon restarting…", keep UI alive, queue input)
+2. `closeMcp()` + `closeClients` on LSP — explicit: children see EOF on exec, but chrome
+   ignores SIGTERM and would leak (measured earlier: needed SIGKILL). Must close them,
+   not rely on exec.
+3. close the socket, unlink
+4. `execve(self, [self, "--daemon"], env)` — argv builder must not reuse
+   `restartArgv` (that adds `-c <id>`); add `daemonArgv()` in `core/restart.ts`
+5. new daemon binds, `MCP children must be re-dialed` — the only real cost, 30–45 s
+   handshake per server; clients see `mcp: warming` until `catalog` answers
+
+Bound: `daemonRestartDrainMs` (default e.g. 30_000); when exceeded, abort turns (as esc
+does) and exec anyway. A daemon that refuses to restart while a long turn runs is worse
+than an aborted turn; the partial reply is already persisted on abort.
+
+Do NOT wait for clients to disconnect: with always-on TUIs that is never. Drain turns,
+not clients. Clients reconnect with backoff (same as pool's reconnect), and a client
+that cannot reconnect shows "daemon restarting".
+
+### Serving plugins — the daemon serves everything, plugins provide the surfaces
+
+User decision (2026-12-16): the daemon hosts listeners (unix socket for our protocol,
+plus TCP/WS/HTTP a user adds), and **serving belongs in plugins**, not a separate
+process. Trust hardening is deferred; subprocess isolation rejected for perf.
+
+So plugins gain a `servers` contribution (name collides with `mcpServers`; call it
+`listeners` or `serve`):
+
+```ts
+serve?: Record<string, {
+  start(host: ServeHost): void | Promise<void>;   // host.port range, log, host API
+  stop?(): void | Promise<void>;                  // MUST exist for hot reload
+}>
+```
+
+Lifecycle requirements the daemon must meet:
+
+- **Reload = stop old, re-import, start new.** Without `stop`, a reloaded listener hits
+  `EADDRINUSE` and the plugin appears dead. That's the one requirement on plugin authors.
+- **Error containment**: a listener throwing on start/accept logs and is marked failed in
+  `/plugins`; it must not take the daemon (and every session's turns) down. Same
+  containment `runHook` gives hooks.
+- **One port, one owner**: a second listener on the same port gets the clear error, not
+  a silent steal.
+- **The served surface gets only the host API**, not raw store access — but since trust
+  is deferred, this is a convention for now, not an enforced boundary.
+
+This supersedes the earlier "web surface is a SEPARATE PROCESS" decision for now:
+the web UI becomes a serving plugin in the daemon. The privilege risk recorded there is
+**accepted temporarily**; revisit when auth is added (Phase 3).
+
+### Bugs the design must fix (found 2026-12-16)
+
+1. **`installHostApi` captures config/provider by value** (`host.ts:107-111`) and is
+   only called at boot (`app.ts:128`, `:422`). After `/reload` the plugin host API holds
+   the old config. Fix: re-install (or make it read `state.config` through a getter) on
+   every reload.
+2. **`mcpAddServers` has no removal path** (`client.ts:424`): it iterates `incoming`
+   only, so a server deleted from `[mcpServers]` keeps its slot and child process until
+   the daemon exits. In an always-on daemon that is a leak that never ends. Fix: diff the
+   slot set and close slots absent from the new config (only when the caller is the
+   config owner — a client's partial catalog must not drop another session's servers).
+3. **Daemon exec must explicitly close MCP children** before `execve` (they see EOF and
+   exit, but chrome-devtools ignored SIGTERM in the earlier kill).
+4. **`restartArgv` is session-shaped** (`-c <id>`); daemon restart needs `daemonArgv()`.
+5. **No config/plugin file watcher**: after `/reload` a change applies to that process
+   only. In a single daemon there is one place to watch — add `fs.watch` on the config
+   file and plugin files with debounce, since the daemon no longer restarts per session.
+
+### Open questions
+
+- **Daemon ↔ session ownership**: one daemon for all sessions vs one child owner per
+  session (isolation between sessions, per-session resource caps). Default: one daemon.
+- **Wire protocol version negotiation**: generalize the pool's `PROTO` handshake; an old
+  client against a new daemon must be told "restart client", not silently misread.
+- **What happens to a turn when a client disconnects mid-turn**: keep running to
+  completion (the daemon owns it now) — yes, but confirm the parked-steer semantics.
+- **Service installation**: a `fox daemon install` writing a systemd user unit / launchd
+  plist vs on-demand spawn only.
+
 ### Phase 3 — transport swap
 
 Only now is a browser/service client possible. `Bun.serve` + WebSocket.
@@ -195,21 +329,6 @@ Only now is a browser/service client possible. `Bun.serve` + WebSocket.
 **Auth is a prerequisite, not a follow-up.** `gateway/host.ts` has none today; a unix
 socket's filesystem permissions were doing that job implicitly. A WS listener has no
 such protection.
-
-#### Decision (2026-12-13): the web surface is a SEPARATE PROCESS, same binary
-
-Entry point `fox serve --web` in this codebase, not an HTTP listener bolted onto the
-owner. The reason is privilege, not modularity:
-
-The owner holds the provider API keys, every session's full history, and `exec` with
-full machine access. Today a unix socket authenticates that with **filesystem
-permissions**. Putting a TCP/WS port on that same process means the maximum-privilege
-process has a network listener, and only newly-built auth stands between a stranger and
-`exec`. A separate process can run as another user, in a container, with nothing but a
-socket to the owner; and an HTTP-parsing bug cannot kill the process holding live turns.
-
-Cost is near zero **after Phase 2**, because the owner's client protocol already IS the
-boundary — the web layer is another client yielding `AgentEvent`, exactly like ACP.
 
 #### Open decision: what the wire carries (rows vs semantic content)
 
