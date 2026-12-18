@@ -170,6 +170,13 @@ const RETRIABLE_PATTERNS = [
   /socket connection was closed/i,
   /connection closed/i,
   /stream (was )?closed/i,
+  // gateway-side cut: opencode's zen endpoint reports "Streaming response
+  // failed: [upstream_interrupted] upstream stream interrupted before
+  // completion" with no HTTP status, so without these it classified as a
+  // permanent refusal and the turn died on attempt 0 (seen at seq 4465/4467
+  // in session mvmb5q5adc4ac487). Transient by nature: retry / resume.
+  /upstream[\s_-]?interrupt/i,
+  /stream (was )?interrupt/i,
   /other side closed/i,
   /premature close/i,
   /^terminated$/i,
@@ -300,6 +307,7 @@ const DIAGNOSES: { test: RegExp; cause: string; fix: string }[] = [
     fix: "`ctx delete` the image-heavy tool results, or set mediaWebp=false on an endpoint that does not accept WebP; the attachments stay in the session either way",
   },
   { test: /stream.*(closed|ended)|connection closed|premature/i, cause: "the provider closed the stream mid-answer", fix: "usually transient — the turn is retried; if it repeats, try another profile" },
+  { test: /upstream[\s_-]?interrupt|stream (was )?interrupt/i, cause: "the gateway's upstream connection dropped before the answer finished", fix: "usually transient — the turn retries (or resumes a partial answer) automatically; if it repeats, switch profile or model with /model" },
   { test: /content.?filter|content.?policy|content_policy|safety|refusal/i, cause: "the request was refused by the provider's safety filter", fix: "rephrase, or use a model without that filter" },
   // BEFORE the generic tool-schema pattern below, which also matches the word
   // "tool" — this shape is about transcript PAIRING, not tool definitions, and

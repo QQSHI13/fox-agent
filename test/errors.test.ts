@@ -76,6 +76,15 @@ describe("diagnoseProviderError — the cause and the fix", () => {
     expect(diagnoseProviderError("something entirely novel")).toBeNull();
   });
 
+  test("a gateway-side upstream cut is diagnosed, not left raw", () => {
+    const d = diagnoseProviderError(
+      "Streaming response failed: [upstream_interrupted] upstream stream interrupted before completion",
+    );
+    expect(d).not.toBeNull();
+    expect(d!.cause).toContain("upstream connection");
+    expect(d!.fix).toContain("retries");
+  });
+
   test("a tool-pairing rejection is not blamed on MCP schemas", () => {
     // The bug: this message contains the word "tool", so the generic
     // tool-schema pattern claimed it and sent the reader to /mcp — where
@@ -151,6 +160,9 @@ describe("retriable classification", () => {
     "connect ETIMEDOUT",
     "connect EHOSTUNREACH",
     "connect ENETUNREACH",
+    // opencode zen gateway cut the upstream connection mid-answer with no HTTP
+    // status (session mvmb5q5adc4ac487, seq 4465/4467/4479)
+    "Streaming response failed: [upstream_interrupted] upstream stream interrupted before completion",
   ];
   for (const msg of transport) {
     test(`retriable: ${msg.slice(0, 42)}`, () => {
