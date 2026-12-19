@@ -337,6 +337,23 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
   }
 
 
+  /** One turn event -> the client's `session/update` notifications. */
+  async function notifyEvent(
+    sessionId: string,
+    ev: import("../core/events.ts").AgentEvent,
+    client: { notify: (method: string, params: unknown) => Promise<unknown> },
+  ): Promise<void> {
+    const contextWindow = lookupModel(providerFor(sessionId).model).contextWindow;
+    const update = ev.type === "done" ? null : toSessionUpdate(ev, { contextWindow, notices: clientNotices });
+    if (update) await client.notify(acp.methods.client.session.update, { sessionId, update });
+    // the checklist is a SECOND update for one event, and only a successful
+    // `todo` produces it — read the list here rather than on every token
+    if (ev.type === "tool_end" && ev.name === "todo" && ev.ok) {
+      const plan = planForToolEnd(ev, getTodos(sessionId));
+      if (plan) await client.notify(acp.methods.client.session.update, { sessionId, update: plan });
+    }
+  }
+
   /**
    * Run one turn and stream it to the client.
    *
@@ -354,7 +371,6 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     continuationParentId?: string,
   ): AsyncGenerator<import("../core/events.ts").AgentEvent> {
     const turnProvider = providerFor(sessionId);
-    const turnContextWindow = lookupModel(turnProvider.model).contextWindow;
     // Pin the handle for the turn's lifetime, exactly as the TUI does: the
     // client may interleave session/list / session/load / session/fork (each
     // opens other session dbs), and an unpinned handle is the LRU-oldest —
@@ -379,14 +395,7 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
         // backgrounded tool result that already landed (loop/steer.ts)
         ...(continuationParentId ? { continuationParentId } : {}),
       })) {
-        const update = ev.type === "done" ? null : toSessionUpdate(ev, { contextWindow: turnContextWindow, notices: clientNotices });
-        if (update) await client.notify(acp.methods.client.session.update, { sessionId, update });
-        // the checklist is a SECOND update for one event, and only a successful
-        // `todo` produces it — read the list here rather than on every token
-        if (ev.type === "tool_end" && ev.name === "todo" && ev.ok) {
-          const plan = planForToolEnd(ev, getTodos(sessionId));
-          if (plan) await client.notify(acp.methods.client.session.update, { sessionId, update: plan });
-        }
+        await notifyEvent(sessionId, ev, client);
         yield ev;
       }
     } finally {
@@ -411,7 +420,10 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       provider: () => providerFor(sessionId),
       config: () => configFor(sessionId),
       chat,
-      turn: (text, ctl, extra) => turnEvents(sessionId, text, ctl.signal, sessionClients.get(sessionId) ?? client, extra?.continuationParentId),
+      // The turn is driven by core now: events arrive through the sink. It is
+      // async (a notify is a socket write) and startTurn awaits it, so updates
+      // stay in order.
+      sink: (ev) => notifyEvent(sessionId, ev, sessionClients.get(sessionId) ?? client),
     });
   }
 
