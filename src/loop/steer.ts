@@ -184,7 +184,7 @@ export interface SessionHost {
    */
   turn?: (text: string, ctl: AbortController, extra?: { continuationParentId?: string }) => AsyncIterable<AgentEvent>;
   /** Render one turn event (used only when `turn` is omitted). */
-  sink?: (ev: AgentEvent) => void;
+  sink?: (ev: AgentEvent) => void | Promise<void>;
   /** A turn is about to start (the client paints its own busy state). */
   onTurnStart?: (text: string) => void;
   /** A turn finished; `reason` is the `done` event's reason. */
@@ -445,7 +445,9 @@ async function startTurn(sessionId: string): Promise<void> {
       if (ev.type === "done") reason = ev.reason;
       if (!host.sink) continue;
       try {
-        host.sink(ev);
+        // awaited: a sink may be async (ACP notifies over its connection), and
+        // an un-awaited promise would reorder updates against the next event.
+        await host.sink(ev);
       } catch (e) {
         // a broken renderer must not eat the turn's remaining events
       }
