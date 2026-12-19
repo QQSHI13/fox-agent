@@ -169,21 +169,12 @@ export interface SessionHost {
   chat?: ChatFn;
   ui?: UiBridge;
   /**
-   * Drive one turn and yield its events. The client supplies this when it needs
-   * to do its own work around the turn (the TUI renders incrementally and owns
-   * its dock; ACP maps events to protocol notifications). Omit it and core runs
-   * `runTurnCore` directly with `provider`/`config` — which is what a headless
-   * client wants.
+   * Render one turn event. The client decides how a turn LOOKS, never whether
+   * or when one runs: core drives `runTurnCore` and pushes each event here.
    *
-   * Whatever it returns MUST be the same `runTurnCore` event stream: core relies
-   * on `done`/`steered` semantics and on the turn registry inside runTurnCore.
-   *
-   * `extra.continuationParentId` marks the turn as answering a message that
-   * already landed (a backgrounded tool result): runTurnCore must NOT append
-   * another user node, and the step chain starts from that message's id.
+   * May be async — an ACP notify is a socket write — and `startTurn` awaits it,
+   * so a slow sink cannot reorder events against the turn.
    */
-  turn?: (text: string, ctl: AbortController, extra?: { continuationParentId?: string }) => AsyncIterable<AgentEvent>;
-  /** Render one turn event (used only when `turn` is omitted). */
   sink?: (ev: AgentEvent) => void | Promise<void>;
   /** A turn is about to start (the client paints its own busy state). */
   onTurnStart?: (text: string) => void;
@@ -422,25 +413,28 @@ async function startTurn(sessionId: string): Promise<void> {
   const cfg = host.config?.();
   let reason = "stop";
   host.onTurnStart?.(text);
-  // Bracket the WHOLE dispatch, not just runTurnCore: a host may supply its own
-  // `turn` generator (the TUI and ACP do), and a turn nobody registered is a
-  // turn whose session looks idle — the precondition for a second one starting.
+  // Bracket the whole dispatch as well as runTurnCore bracketing itself: a turn
+  // nobody registered is a turn whose session looks idle — the precondition for
+  // a second one starting. Both brackets are depth-counted (turnStarted/
+  // turnEnded), so the nesting is safe.
   turnStarted(sessionId);
   try {
-    const stream =
-      host.turn?.(text, ctl, continuationParentId ? { continuationParentId } : undefined) ??
-      runTurnCore(sessionId, host.provider(), text, ctl.signal, {
-        maxSteps: cfg?.maxSteps,
-        source: "steer",
-        retryLimit: cfg?.retryLimit,
-        compactWarnAt: cfg?.compactWarnAt,
-        compactCtxOnlyAt: cfg?.compactCtxOnlyAt,
-        projectInstructions: cfg?.projectInstructions,
-        config: cfg,
-        chat: host.chat,
-        ui: host.ui,
-        ...(continuationParentId ? { continuationParentId } : {}),
-      });
+    // Core ALWAYS drives the turn. A client supplies a sink (how events look),
+    // not a turn generator — the old `host.turn` escape hatch let frontends run
+    // their own loop inside their renderer, which is what kept the turn, its
+    // ownership and its painting tangled together.
+    const stream = runTurnCore(sessionId, host.provider(), text, ctl.signal, {
+      maxSteps: cfg?.maxSteps,
+      source: "steer",
+      retryLimit: cfg?.retryLimit,
+      compactWarnAt: cfg?.compactWarnAt,
+      compactCtxOnlyAt: cfg?.compactCtxOnlyAt,
+      projectInstructions: cfg?.projectInstructions,
+      config: cfg,
+      chat: host.chat,
+      ui: host.ui,
+      ...(continuationParentId ? { continuationParentId } : {}),
+    });
     for await (const ev of stream) {
       if (ev.type === "done") reason = ev.reason;
       if (!host.sink) continue;
