@@ -109,6 +109,24 @@ bounded by the marker rather than by the handshake.
 Precondition already shipped: `d730110` (never displace a live daemon), which is what
 makes "exactly one daemon owns the socket" true.
 
+**Shipped** (`4afb0d0`, `c1309cb`): `{method:"reload"}` ACKs and drains — `inflight`
+counts catalog/call handlers, `RELOAD_DRAIN_MS` = 30 s bounds the wait — then writes
+the marker, closes MCP children, unlinks the socket and `execve`s itself with the same
+argv (exec keeps the PID). The new life sees its own `starting` marker and flips it to
+`ready`; the catalog answer now carries `build`. `connectOrSpawn` waits up to
+`RELOAD_WAIT_MS` (45 s) while a live `starting` marker exists, polling for the socket
+and breaking out on `failed` or a dead pid. `poolReload()` is the client entry.
+A reload whose on-disk build id equals the booted one is a no-op (`reloaded: false`)
+unless `force: true` — otherwise `/reload` would pay a fresh 30–45 s handshake for a
+binary that did not change.
+
+**Not yet wired:** nothing calls `poolReload()`. The TUI `/reload` still calls only
+`warmPool`; wiring it means reloading the pool only when the binary changed, and
+`/reload` should say so.
+
+Concurrent: `mcpRemoveServers` (`5e5c723`) and live host-api config (`22c6047`) both
+landed on this branch, each with its own test file.
+
 ### Phase 1 — split the turn from its rendering, still in-process
 
 **The finding that reshapes this phase.** The current architecture is already *partly*
