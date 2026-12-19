@@ -21,6 +21,16 @@
  */
 import { selfCommand } from "./selfexec.ts";
 
+/**
+ * The internal argv flag that starts the shared MCP pool daemon.
+ *
+ * Defined HERE rather than in `mcp/pool.ts` because the daemon argv is built
+ * here and `pool.ts` imports this module; the other direction would be a
+ * cycle (restart -> pool -> restart). `pool.ts` re-exports it so its existing
+ * importers are unaffected.
+ */
+export const POOL_FLAG = "--mcp-pool";
+
 /** Flags that select a session. Dropped before the resume selector is added. */
 const SESSION_FLAGS = new Set(["-c", "--continue"]);
 
@@ -44,6 +54,19 @@ const SESSION_FLAGS = new Set(["-c", "--continue"]);
  */
 export function restartArgv(sessionId: string): { command: string; args: string[] } {
   return restartArgvFrom(process.argv, selfCommand(), sessionId);
+}
+
+/**
+ * The argv that relaunches this fox-agent as the shared MCP pool daemon.
+ *
+ * Daemon-shaped, not session-shaped: NO `-c <id>` — the daemon owns no session,
+ * and a session selector would make it resume one (or fail outright). The
+ * socket path is the only argument it takes. Built from `selfCommand()` so both
+ * run modes (compiled binary, from-source bun + cli.ts) work.
+ */
+export function daemonArgv(sockPath: string): { command: string; args: string[] } {
+  const self = selfCommand();
+  return { command: self.command, args: [...self.args, POOL_FLAG, sockPath] };
 }
 
 /** The pure half of {@link restartArgv}, so both run modes are testable. */
