@@ -669,12 +669,30 @@ function buildMcpToolMap(pool: McpPool): Map<string, Tool> {
  * unchanged; it now just overlaps process teardown instead of gating it.
  */
 export function closeMcp(): void {
-  const live = cache?.clients ?? [];
-  cache = null;
+  const live = takeLiveClients();
   if (!live.length) return;
   // fire-and-forget: callers must not await; the SIGKILL fallback in
   // closeClients still reaps a child whose polite close hangs
   void closeClients(live);
+}
+
+/**
+ * The awaited twin of {@link closeMcp}: same snapshot-and-clear, but it does not
+ * return until every child has closed or been SIGKILLed. The pool daemon needs
+ * this before execve — a fire-and-forget close raced the exec, so a child that
+ * ignored the polite close (chrome-devtools) outlived the swap. Bounded by
+ * MCP_CLOSE_TIMEOUT_MS per server, so it adds at most that.
+ */
+export async function closeMcpAwait(): Promise<void> {
+  const live = takeLiveClients();
+  if (live.length) await closeClients(live);
+}
+
+/** Snapshot the live pool and clear the cache, so both close paths agree. */
+function takeLiveClients(): LiveClient[] {
+  const live = cache?.clients ?? [];
+  cache = null;
+  return live;
 }
 
 /** The bounded close + SIGKILL fallback, exposed so tests can pin it.

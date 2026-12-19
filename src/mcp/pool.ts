@@ -35,14 +35,16 @@ import { dirname, join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { childEnv } from "../core/childenv.ts";
 import { canSelfExec, selfCommand } from "../core/selfexec.ts";
+import { daemonArgv, POOL_FLAG } from "../core/restart.ts";
 import { pidAlive } from "../core/proc.ts";
 import type { McpServerConfig } from "../core/config.ts";
 import type { Tool, ToolContext, ToolResult } from "../core/tool.ts";
 import type { McpToolInfo } from "./client.ts";
 import { fail } from "../core/tool.ts";
 
-/** argv flag the daemon entry point (and the spawner) agree on. */
-export const POOL_FLAG = "--mcp-pool";
+/** argv flag the daemon entry point (and the spawner) agree on. Defined in core/restart.ts
+ * (the daemon argv builder lives there; defining it here would be a cycle) and re-exported. */
+export { POOL_FLAG };
 
 /** No connections for this long and the daemon exits: nothing outlives its users forever. */
 const IDLE_EXIT_MS = 10 * 60_000;
@@ -382,8 +384,11 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
     void (async () => {
       const deadline = Date.now() + RELOAD_DRAIN_MS;
       while (inflight > 0 && Date.now() < deadline) await Bun.sleep(25);
-      const { closeMcp } = await import("./client.ts");
-      closeMcp();
+      const { closeMcpAwait } = await import("./client.ts");
+      // AWAIT, not fire-and-forget: execve races a detached close, so a child that
+      // ignores the polite close (chrome-devtools) outlives the swap. Bounded by
+      // MCP_CLOSE_TIMEOUT_MS per server, which still fits in RELOAD_WAIT_MS.
+      await closeMcpAwait();
       try {
         rmSync(sockPath, { force: true });
       } catch {}
@@ -396,11 +401,11 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
         reloading = false;
         return;
       }
-      const { command, args } = selfCommand();
-      // Same argv this process was started with: the daemon flag and the socket
-      // path are internal, so there is no user flag to preserve.
+      const { command, args } = daemonArgv(sockPath);
+      // Daemon-shaped argv (no `-c <sessionId>`): built in core/restart.ts so the
+      // spawner's shape and the reload's cannot drift.
       try {
-        execve.call(process, command, [command, ...args, POOL_FLAG, sockPath], process.env as Record<string, string>);
+        execve.call(process, command, [command, ...args], process.env as Record<string, string>);
       } catch {
         // Bun throws (ENOENT/EACCES/…) rather than returning on failure, so a
         // bare call left an unhandled rejection: the daemon died without ever
@@ -731,6 +736,8 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
       // BOTH halves: from source `command` is bun and `args` is [cli.ts]; dropping
       // either one yielded `exec cli.ts`, which is not executable, and the spawn
       // failed silently into the fallback below.
+      // Same shape as daemonArgv() in core/restart.ts (that module is for the
+      // reload path; the spawner builds its own argv inline).
       cmd: [command, ...args, POOL_FLAG, sockPath],
       stdin: "ignore",
       stdout: "ignore",

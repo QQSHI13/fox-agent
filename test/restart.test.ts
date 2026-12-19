@@ -11,7 +11,7 @@
  * pinned is the command line it would run.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { restartArgv, restartArgvFrom, canRestart, requestRestart, setRestartHandler } from "../src/core/restart.ts";
+import { restartArgv, restartArgvFrom, daemonArgv, POOL_FLAG, canRestart, requestRestart, setRestartHandler } from "../src/core/restart.ts";
 
 afterEach(() => setRestartHandler(null));
 
@@ -75,6 +75,19 @@ describe("restartArgv", () => {
     expect(command).toBe(process.execPath);
     const scriptCount = args.filter((a) => a.endsWith("cli.ts")).length;
     expect(scriptCount).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("daemonArgv", () => {
+  test("is daemon-shaped: the pool flag and socket, never a session selector", () => {
+    // The regression: the pool daemon used to build its reload argv inline, and a
+    // session-shaped restart argv would have appended `-c <id>` — making the
+    // daemon resume a session instead of serving the pool.
+    const { command, args } = daemonArgv("/tmp/pool.sock");
+    expect(command).toBe(process.execPath);
+    expect(args).not.toContain("-c");
+    expect(args).not.toContain("--continue");
+    expect(args.slice(-2)).toEqual([POOL_FLAG, "/tmp/pool.sock"]);
   });
 });
 
