@@ -45,6 +45,10 @@ const note = (msg: string) => console.error(process.stderr.isTTY ? `\x1b[90m${ms
 
 export async function run(parsed: Parsed): Promise<void> {
   if (parsed.flags.get("version")) return console.log(VERSION);
+  // set once the plugin host API is installed (see gateway/host.ts), so a
+  // /reload that swaps the config can push the new values to it. Undefined
+  // before that: the API is not installed earlier than it is today.
+  let pushHostConfig: ((c: Config, p: ProviderConfig) => void) | undefined;
   // installed-binary housekeeping: keep a fox-agent alias beside `fox`
   void import("./core/upgrade.ts").then((m) => m.ensureAlias()).catch(() => {});
 
@@ -124,8 +128,9 @@ export async function run(parsed: Parsed): Promise<void> {
         };
         // publish the host API so an ON-DISK plugin can reach the engine without
         // importing the harness's internals (a compiled binary has no src/ beside it)
-        const { installHostApi } = await import("./gateway/host.ts");
+        const { installHostApi, updateHostApiConfig } = await import("./gateway/host.ts");
         installHostApi(pcfg, provider);
+        pushHostConfig = updateHostApiConfig;
         // A plugin that THROWS must say so: the bare catch used to swallow its
         // failure and report "unknown command", which sent the reader hunting for
         // a command that plainly existed. The plugin's own error is the truth.
@@ -249,6 +254,9 @@ export async function run(parsed: Parsed): Promise<void> {
       requestTimeoutMs: c.requestTimeoutMs,
     };
     setActiveEndpoint(p.baseUrl);
+    // /reload swaps the config and provider above; the published host API reads
+    // them through its module slot, so push the new values when it is installed.
+    pushHostConfig?.(c, provider);
     // Every startup mode (TUI, --acp, -p) lands here, so this is the one
     // place that can start the shared MCP pool before the first turn needs it.
     // Fire-and-forget: the first turn falls back to a local dial if it is not
@@ -418,8 +426,9 @@ export async function run(parsed: Parsed): Promise<void> {
       // and before the first frame so a region can call it immediately.
       if (config) {
         try {
-          const { installHostApi } = await import("./gateway/host.ts");
+          const { installHostApi, updateHostApiConfig } = await import("./gateway/host.ts");
           installHostApi(config, provider);
+          pushHostConfig = updateHostApiConfig;
         } catch {
           /* the API is a convenience; a failure must not stop the TUI opening */
         }

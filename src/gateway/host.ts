@@ -101,14 +101,37 @@ declare global {
 }
 
 /**
+ * The config/provider the published api reads from.
+ *
+ * Held in a module-level slot rather than captured by value: the API is
+ * installed once at boot, but `/reload` swaps the config and provider. Every
+ * read (the `config`/`provider` properties and every closure below) goes
+ * through this slot, so a plugin holding `foxHost` sees the reloaded values.
+ */
+let live: { config: Config; provider: ProviderConfig } | undefined;
+
+/**
+ * Swap the live config/provider the published host API reads from. Called by
+ * the app after `/reload` has applied a new config, when the API is installed.
+ */
+export function updateHostApiConfig(config: Config, provider: ProviderConfig): void {
+  live = { config, provider };
+}
+
+/**
  * Publish the host API. Called once by the CLI before any plugin can run, so
  * an on-disk plugin has the same access a bundled one gets.
  */
 export function installHostApi(config: Config, provider: ProviderConfig): FoxHostApi {
+  live = { config, provider };
   const api: FoxHostApi = {
     version: VERSION,
-    config,
-    provider,
+    get config() {
+      return live!.config;
+    },
+    get provider() {
+      return live!.provider;
+    },
     sessions: {
       list: (limit = 100) =>
         listSessions(limit).map((s) => ({ id: s.id, title: s.title, cwd: s.cwd, model: s.model, updated_at: s.updated_at })),
@@ -127,11 +150,12 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
             }))
           : [],
       create: (cwd) => {
-        const s = createSession(cwd ?? process.cwd(), provider.model);
+        const s = createSession(cwd ?? process.cwd(), live!.provider.model);
         return { id: s.id };
       },
       usage: (id) => {
         if (!getSession(id)) return { prompt: 0, completion: 0, cached: 0, last: 0, window: 0, trigger: 0 };
+        const { config, provider } = live!;
         const u = sessionUsage(id);
         return {
           ...u,
@@ -141,8 +165,9 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
         };
       },
     },
-    turn: (sessionId, prompt, signal) =>
-      runTurnCore(sessionId, provider, prompt, signal, {
+    turn: (sessionId, prompt, signal) => {
+      const { config, provider } = live!;
+      return runTurnCore(sessionId, provider, prompt, signal, {
         maxSteps: config.maxSteps,
         source: "gateway",
         retryLimit: config.retryLimit,
@@ -151,7 +176,8 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
         projectInstructions: config.projectInstructions,
         config,
         chat: resolveChat,
-      }),
+      });
+    },
     commands: {
       list: () => COMMANDS.map((c) => ({ name: c.name, desc: c.desc, usage: c.usage, arg: c.arg, mutates: c.mutates })),
       run: async (sessionId, input) => {
@@ -160,6 +186,7 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
         // /prune, /undo, /ops, /todo, /usage, /view … for free — the same code
         // the TUI runs, not a reimplementation that can drift.
         const s = getSession(sessionId);
+        const { config, provider } = live!;
         const state: HarnessState = {
           sessionId,
           cwd: s?.cwd ?? process.cwd(),
