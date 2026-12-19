@@ -192,6 +192,29 @@ path, the full suite passes, and a real resume → turn → `/undo` → `/restar
 behaves identically. Done badly this is the same class of bug as `d4e1efc` (a
 stale/wrong frame), which took a session to find.
 
+**Shipped** (all on `design/single-owner`, suite green 1539 pass / 4 skip / 0 fail):
+
+| commit | what |
+|---|---|
+| `1493113` | `renderEvent(ev)` extracted out of `turnStream` — pure rendering, one branch per event |
+| `59a45d5` | `SessionHost.sink` may be async and `startTurn` awaits it (so ACP notifies stay ordered) |
+| `2dffcba` | `renderEvent` hoisted to `startTui` scope; `beginTurnRender` / `endTurnRender` bracket a turn; per-turn scratch (`trMd`, `trLabels`, `trArgs`, `trUserItem`) reset per turn |
+| `aec0569` | `ensureSession()` owns session creation + pin + host attach; `turnStream` no longer creates sessions |
+| `a271ada` | ACP `attachSteer` supplies an awaited `sink` (notifyEvent factored out of `turnEvents`) |
+| `b3ddd33` | CLI mini: `attachMiniHost` supplies `sink` + `onTurnStart/End`; SIGINT calls `abortTurn` instead of a local `currentAbort` |
+| `2c693b0` | TUI `attachTuiHost` supplies `sink` + hooks; typed and steered turns share `renderEvent` |
+| `d0dddca` | `SessionHost.turn` deleted; `startTurn` runs `runTurnCore` unconditionally; `steer.test.ts` and `turn-lock.test.ts` migrated off the fake-turn seam |
+
+**Why the fake-turn seam could go:** `startTurn` already passed `host.chat` to
+`runTurnCore`, so the tests now drive a REAL turn with a scripted chat instead of a
+hand-rolled generator — a stronger test (it exercises lock, append, event order).
+
+**Not done in Phase 1* (deliberate):** `pinSession` still lives in the per-frontend
+host/turn code (ACP's `turnEvents` pins; the TUI pins in `ensureSession`) rather than
+moving into `startTurn`; the `runTurn` facade (`loop/agent.ts`) stays for the TUI typed
+path because it pins `lockKind: "tui"`/`source: "tui"` while `startTurn` uses
+`"steer"`; `steer.ts`'s six module Maps are unchanged (that is Phase 2).
+
 ### Phase 2 — make the owner a process
 
 Owner becomes a daemon, reusing the pool's spawn path (`selfCommand()` already handles
