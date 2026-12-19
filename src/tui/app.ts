@@ -1299,6 +1299,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           // and to the login wizard until the next turn.
           const { registerPluginProviders } = await import("../tools/index.ts");
           registerPluginProviders(activePlugins());
+          // `disabledPlugins` also switches bundled PROVIDERS off, and that
+          // state is only recomputed by buildRegistry. Without this,
+          // `/plugins off anthropic` reported success while `/model` still
+          // offered and resolved anthropic until the next turn.
+          const { BUNDLED_PROVIDER_PLUGIN_NAMES } = await import("../providers/bundled.ts");
+          const { setDisabledBundledProviders } = await import("../providers/index.ts");
+          setDisabledBundledProviders(
+            BUNDLED_PROVIDER_PLUGIN_NAMES.filter((n) => isBundledOff(n, disabled)).map((n) => n.replace(/^bundled:/, "")),
+          );
+          // The configured theme may name a theme a plugin registered ABOVE
+          // (applyRuntimeConfig ran before that, so its setTheme silently
+          // failed). Retry now that every theme is registered.
+          const wantTheme = state.config?.theme ?? "default";
+          if (wantTheme !== themeName()) setTheme(wantTheme);
           // And MCP: ask the shared pool daemon to reload itself when a NEW
           // binary is on disk (it no-ops on an unchanged build id, so this is
           // cheap) and warm it for the new config. Without the reload a pool
@@ -1307,7 +1321,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           void import("../mcp/pool.ts")
             .then(async (m) => {
               await m.poolReload().catch(() => false);
-              m.warmPool(state.config?.mcpServers ?? {}, state.config?.mcpSharedPool);
+              // poolTools, not warmPool: it SENDS the declaration, so a server
+              // removed from config is pruned now instead of at the next turn
+              // (which may be hours later), and it warms what remains.
+              if (state.config?.mcpSharedPool !== false) {
+                await m.poolTools(state.config?.mcpServers ?? {}).catch(() => null);
+              }
             })
             .catch(() => {});
           for (const w of loaded.warnings) push("info", `! ${w}`);
