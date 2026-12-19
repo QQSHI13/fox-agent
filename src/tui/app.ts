@@ -1299,11 +1299,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           // and to the login wizard until the next turn.
           const { registerPluginProviders } = await import("../tools/index.ts");
           registerPluginProviders(activePlugins());
-          // And MCP: a server added to `[mcpServers]` is dialed by the pool on
-          // first use, so warm it now — otherwise the first tool call after a
-          // reload pays the full 30–45 s handshake.
+          // And MCP: ask the shared pool daemon to reload itself when a NEW
+          // binary is on disk (it no-ops on an unchanged build id, so this is
+          // cheap) and warm it for the new config. Without the reload a pool
+          // daemon started before a rebuild keeps executing the old code until
+          // it idle-exits, which is the stale-daemon bug this exists to fix.
           void import("../mcp/pool.ts")
-            .then((m) => m.warmPool(state.config?.mcpServers ?? {}, state.config?.mcpSharedPool))
+            .then(async (m) => {
+              await m.poolReload().catch(() => false);
+              m.warmPool(state.config?.mcpServers ?? {}, state.config?.mcpSharedPool);
+            })
             .catch(() => {});
           for (const w of loaded.warnings) push("info", `! ${w}`);
         } catch (e) {

@@ -257,6 +257,43 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
     if (existsSync(sockPath)) rmSync(sockPath, { force: true });
   } catch {}
 
+  // What each live connection last declared. Every request carrying `servers`
+  // states the caller's WHOLE config, not a delta, so the union of these sets
+  // is exactly what the pool is allowed to hold. Without this a server
+  // deleted from a caller's config kept its slot, child and tools until the
+  // daemon exited — `mcpAddServers` only ever grows the pool.
+  const declaredByConn = new Map<Socket, Set<string>>();
+
+  // Slot mutations are serialized: add and remove both rewrite the slot map
+  // and rebuild the tool face, and a remove landing mid-dial would orphan the
+  // child that add just spawned.
+  let mutations: Promise<unknown> = Promise.resolve();
+  const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = mutations.then(fn, fn);
+    mutations = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  };
+
+  /**
+   * Drop pool slots no live connection declares any more.
+   *
+   * Keeps every slot when NO live connection declares anything: that is the
+   * last-caller-disconnected case (or a bare probe), where the pool keeps its
+   * children for reuse and the idle timer is what ends the daemon.
+   */
+  const reconcile = () =>
+    serialize(async () => {
+      const { mcpRemoveServers, mcpStatus } = await import("./client.ts");
+      const live = new Set<string>();
+      for (const names of declaredByConn.values()) for (const n of names) live.add(n);
+      if (!live.size) return;
+      const stale = Object.keys(mcpStatus()).filter((n) => !live.has(n));
+      if (stale.length) await mcpRemoveServers(stale);
+    });
+
   /**
    * Bring the pool up to the union of every config seen so far, then answer
    * from it.
@@ -268,11 +305,15 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
    * new or changed, so a `chrome` bridge already running for one window is not
    * re-dialed because another window mentions postgres.
    */
-  const ensure = async (servers: Record<string, McpServerConfig> | undefined): Promise<void> => {
-    if (!servers || !Object.keys(servers).length) return;
-    const { mcpAddServers } = await import("./client.ts");
-    for (const w of await mcpAddServers(servers)) process.stderr.write(`fox-agent: ${w}\n`);
+  const ensure = (servers: Record<string, McpServerConfig> | undefined): Promise<void> => {
+    if (!servers || !Object.keys(servers).length) return Promise.resolve();
+    return serialize(async () => {
+      const { mcpAddServers } = await import("./client.ts");
+      for (const w of await mcpAddServers(servers)) process.stderr.write(`fox-agent: ${w}\n`);
+    });
   };
+
+
 
   let conns = 0;
   let inflight = 0;
@@ -352,6 +393,16 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       const servers = msg.servers as Record<string, McpServerConfig> | undefined;
       const declared = Object.keys(servers ?? {});
 
+      if (servers) {
+        const names = new Set(declared);
+        const prev = declaredByConn.get(sock);
+        declaredByConn.set(sock, names);
+        // Only a SHRINK triggers pruning: a fresh connection's first
+        // declaration must not drop a warm slot another instance is about to
+        // claim a moment later.
+        if (prev && [...prev].some((n) => !names.has(n))) void reconcile().catch(() => {});
+      }
+
       if (method === "reload") {
         // A reload with nothing new on disk is pure cost: the exec kills the
         // MCP children and every server pays its 30-45 s handshake again. The
@@ -421,9 +472,15 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       }
     });
     const done = () => {
+      const prev = declaredByConn.get(sock);
+      if (prev) {
+        declaredByConn.delete(sock);
+        if (prev.size) void reconcile().catch(() => {});
+      }
       conns--;
       if (conns === 0) armIdle();
     };
+
     sock.on("close", done);
     sock.on("error", done);
     void link;
