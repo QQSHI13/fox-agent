@@ -29,11 +29,13 @@
  * Those are ~3.4 MiB of private memory per instance and a protocol each; the MCP
  * pool is ~58 MiB per instance and needs only two messages.
  */
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect as netConnect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { childEnv } from "../core/childenv.ts";
+import { canSelfExec, selfCommand } from "../core/selfexec.ts";
+import { pidAlive } from "../core/proc.ts";
 import type { McpServerConfig } from "../core/config.ts";
 import type { Tool, ToolContext, ToolResult } from "../core/tool.ts";
 import type { McpToolInfo } from "./client.ts";
@@ -46,6 +48,14 @@ export const POOL_FLAG = "--mcp-pool";
 const IDLE_EXIT_MS = 10 * 60_000;
 /** How long a spawner waits for the daemon's socket, or for a concurrent one's bind. */
 const CONNECT_DEADLINE_MS = 5_000;
+/** How long a reload lets in-flight calls finish before it execs anyway. */
+const RELOAD_DRAIN_MS = 30_000;
+/**
+ * How long a client waits on a `starting` marker instead of spawning. Longer
+ * than CONNECT_DEADLINE_MS on purpose: a reload re-dials MCP children, and the
+ * handshake is the thing that takes 30-45 s, not the daemon coming back.
+ */
+const RELOAD_WAIT_MS = 45_000;
 /** A single MCP call can legitimately take minutes (a browser navigation). */
 const CALL_TIMEOUT_MS = 15 * 60_000;
 /**
@@ -66,6 +76,52 @@ const PROTO = 2;
  */
 export function poolSocketPath(): string {
   return join(agentHome(), "mcp-pool.sock");
+}
+
+/**
+ * Marker written while the daemon swaps binaries (drain → unlink → execve).
+ *
+ * A client that finds the socket gone has two bad options without it: spawn a
+ * second daemon (its bind fails, but it races the reload) or fall back to
+ * dialing MCP children locally (`tools/index.ts:176`) — 58 MiB and a 30-45 s
+ * handshake per server, the exact cost the pool exists to remove. The marker
+ * says "a reload is in progress, wait for it" so the client waits instead.
+ */
+type ReloadMarker = { phase: "starting" | "ready" | "failed"; pid: number; build: string };
+
+function poolReloadMarkerPath(): string {
+  return join(agentHome(), "mcp-pool.reload");
+}
+
+function writeReloadMarker(m: ReloadMarker): void {
+  try {
+    writeFileSync(poolReloadMarkerPath(), JSON.stringify(m));
+  } catch {}
+}
+
+function readReloadMarker(): ReloadMarker | null {
+  try {
+    const m = JSON.parse(readFileSync(poolReloadMarkerPath(), "utf8")) as ReloadMarker;
+    return m && typeof m.phase === "string" && typeof m.pid === "number" ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Identity of the code this process is running, from the file it was loaded
+ * from: the executable itself when compiled, the entry file from source. A
+ * rebuilt binary changes size/mtime, which is what a reload compares.
+ */
+function daemonBuildId(): string {
+  try {
+    const { command, args } = selfCommand();
+    const target = args.length ? args[0]! : command;
+    const st = statSync(target);
+    return `${st.size}-${Math.trunc(st.mtimeMs)}`;
+  } catch {
+    return "unknown";
+  }
 }
 
 /** One newline-delimited JSON request/response channel. Client asks, daemon answers. */
@@ -219,6 +275,8 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   };
 
   let conns = 0;
+  let inflight = 0;
+  let reloading = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   const armIdle = () => {
     if (idle) clearTimeout(idle);
@@ -230,10 +288,57 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
         try {
           rmSync(sockPath, { force: true });
         } catch {}
+        try {
+          rmSync(poolReloadMarkerPath(), { force: true });
+        } catch {}
         process.exit(0);
       })();
     }, IDLE_EXIT_MS);
     idle.unref?.();
+  };
+
+  /**
+   * Swap this daemon onto the binary on disk: mark, drain, unlink, execve.
+   *
+   * The marker goes down FIRST so a client that finds the socket gone waits
+   * for the reload instead of spawning a second daemon or dialing MCP children
+   * locally. Drain (not kill) because an MCP call can take minutes: `call`
+   * holds `inflight` while it runs, and the exec waits for it to reach 0 or
+   * for RELOAD_DRAIN_MS.
+   *
+   * execve keeps the PID, so the marker's pid stays valid across the swap and
+   * the new process (same runPoolDaemon) rewrites the phase to `ready`.
+   */
+  const scheduleReload = () => {
+    if (reloading) return;
+    reloading = true;
+    const build = daemonBuildId();
+    writeReloadMarker({ phase: "starting", pid: process.pid, build });
+    void (async () => {
+      const deadline = Date.now() + RELOAD_DRAIN_MS;
+      while (inflight > 0 && Date.now() < deadline) await Bun.sleep(25);
+      const { closeMcp } = await import("./client.ts");
+      closeMcp();
+      try {
+        rmSync(sockPath, { force: true });
+      } catch {}
+      try {
+        srv.close();
+      } catch {}
+      const execve = process.execve;
+      if (typeof execve !== "function") {
+        writeReloadMarker({ phase: "failed", pid: process.pid, build });
+        reloading = false;
+        return;
+      }
+      const { command, args } = selfCommand();
+      // Same argv this process was started with: the daemon flag and the socket
+      // path are internal, so there is no user flag to preserve.
+      execve.call(process, command, [command, ...args, POOL_FLAG, sockPath], process.env as Record<string, string>);
+      // execve only returns on failure
+      writeReloadMarker({ phase: "failed", pid: process.pid, build });
+      reloading = false;
+    })();
   };
 
   const srv = createServer((sock) => {
@@ -244,55 +349,66 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       const servers = msg.servers as Record<string, McpServerConfig> | undefined;
       const declared = Object.keys(servers ?? {});
 
-      if (method === "catalog") {
-        if (!servers) throw new Error("catalog requires the server config");
-        await ensure(servers);
-        const { mcpCatalog } = await import("./client.ts");
-        const full = mcpCatalog();
-        // FILTER to what THIS caller declared. The pool holds the union of every
-        // instance's servers; without this, a window configured only with
-        // `chrome` would advertise `pg` tools because another window had
-        // postgres — a tool the model can see but this session never asked for.
-        const modern = msg.proto === PROTO;
-        const mine: Record<string, McpToolInfo[] | string[]> = {};
-        for (const name of declared) {
-          if (!full[name]) continue;
-          // pre-proto callers expect the legacy bare-name list; modern callers
-          // get descriptions (they normalize the legacy shape anyway, so the
-          // daemon speaking EITHER old or new to a mixed fleet stays correct)
-          mine[name] = modern ? full[name]! : full[name]!.map((t) => t.name);
+      if (method === "reload") {
+        scheduleReload();
+        return { ok: true, proto: PROTO };
+      }
+
+      // Counted so a reload drains instead of cutting a live call off mid-way.
+      inflight++;
+      try {
+        if (method === "catalog") {
+          if (!servers) throw new Error("catalog requires the server config");
+          await ensure(servers);
+          const { mcpCatalog } = await import("./client.ts");
+          const full = mcpCatalog();
+          // FILTER to what THIS caller declared. The pool holds the union of every
+          // instance's servers; without this, a window configured only with
+          // `chrome` would advertise `pg` tools because another window had
+          // postgres — a tool the model can see but this session never asked for.
+          const modern = msg.proto === PROTO;
+          const mine: Record<string, McpToolInfo[] | string[]> = {};
+          for (const name of declared) {
+            if (!full[name]) continue;
+            // pre-proto callers expect the legacy bare-name list; modern callers
+            // get descriptions (they normalize the legacy shape anyway, so the
+            // daemon speaking EITHER old or new to a mixed fleet stays correct)
+            mine[name] = modern ? full[name]! : full[name]!.map((t) => t.name);
+          }
+          return { catalog: mine, proto: PROTO, build: daemonBuildId() };
         }
-        return { catalog: mine, proto: PROTO };
-      }
 
-      if (method === "status") {
-        // NO ensure(): status must answer instantly, not sit behind a cold
-        // dial — a just-spawned pool reports "not connected" and the first
-        // real call dials on its own anyway.
-        const { mcpStatus } = await import("./client.ts");
-        return { status: mcpStatus(declared) };
-      }
+        if (method === "status") {
+          // NO ensure(): status must answer instantly, not sit behind a cold
+          // dial — a just-spawned pool reports "not connected" and the first
+          // real call dials on its own anyway.
+          const { mcpStatus } = await import("./client.ts");
+          return { status: mcpStatus(declared) };
+        }
 
-      if (method === "call") {
-        await ensure(servers);
-        const { mcpRunTool } = await import("./client.ts");
-        // `declared` is the authorization list: the daemon holds servers this
-        // caller never configured, and it must not run one on request.
-        // Progress deltas ride back on this socket as unsolicited messages
-        // tagged with the caller's token, so a long call stays visible.
-        const progress = typeof msg.progress === "string" ? (msg.progress as string) : undefined;
-        const onProgress = progress ? (delta: string) => link.send({ method: "progress", tag: progress, delta }) : undefined;
-        const result = await mcpRunTool(
-          msg.server as string,
-          msg.tool as string,
-          msg.arguments,
-          declared,
-          onProgress,
-        );
-        return { ...result, proto: PROTO };
-      }
+        if (method === "call") {
+          await ensure(servers);
+          const { mcpRunTool } = await import("./client.ts");
+          // `declared` is the authorization list: the daemon holds servers this
+          // caller never configured, and it must not run one on request.
+          // Progress deltas ride back on this socket as unsolicited messages
+          // tagged with the caller's token, so a long call stays visible.
+          const progress = typeof msg.progress === "string" ? (msg.progress as string) : undefined;
+          const onProgress = progress ? (delta: string) => link.send({ method: "progress", tag: progress, delta }) : undefined;
+          const result = await mcpRunTool(
+            msg.server as string,
+            msg.tool as string,
+            msg.arguments,
+            declared,
+            onProgress,
+          );
+          return { ...result, proto: PROTO };
+        }
 
-      throw new Error(`unknown pool method ${String(method)}`);
+        throw new Error(`unknown pool method ${String(method)}`);
+      } finally {
+        inflight--;
+      }
     });
     const done = () => {
       conns--;
@@ -311,6 +427,13 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   });
 
   await new Promise<void>((resolve) => srv.listen(sockPath, resolve));
+  // This process may BE a daemon that just exec'd itself to reload: the marker
+  // still says `starting` from the previous life (execve keeps the PID), so
+  // flip it to `ready`. Clients waiting on it can stop waiting and connect.
+  const reloaded = readReloadMarker();
+  if (reloaded && reloaded.pid === process.pid && reloaded.phase === "starting") {
+    writeReloadMarker({ ...reloaded, build: daemonBuildId(), phase: "ready" });
+  }
   armIdle();
   // the listening socket alone keeps this process alive
   await new Promise<void>(() => {});
@@ -461,6 +584,28 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
     return hit;
   }
 
+  // A daemon may be mid-reload (drain → unlink → execve). Its marker is down
+  // before the socket disappears, so a client that finds no socket checks the
+  // marker FIRST: waiting for the same daemon to come back beats spawning a
+  // second one (whose bind would fail) and beats falling back to local MCP
+  // children (58 MiB and a 30-45 s handshake per server).
+  const marker = readReloadMarker();
+  if (marker && marker.phase === "starting" && pidAlive(marker.pid)) {
+    const deadline = Date.now() + RELOAD_WAIT_MS;
+    while (Date.now() < deadline) {
+      await Bun.sleep(25);
+      const c = await connect(sockPath);
+      if (c) {
+        poolLinks.set(sockPath, c);
+        return c;
+      }
+      // the reload failed (execve threw, or the new binary exited): stop
+      // waiting and fall through to the spawn path rather than hang 45 s
+      const now = readReloadMarker();
+      if (!now || now.phase === "failed" || !pidAlive(now.pid)) break;
+    }
+  }
+
   const { selfCommand, canSelfExec } = await import("../core/selfexec.ts");
   // Under `bun test`, the SDK, or any embedder, `Bun.main` is the embedder's
   // entry — relaunching it with --mcp-pool would start the WRONG program. No
@@ -494,6 +639,21 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
     }
   }
   return null;
+}
+
+/**
+ * Ask the running daemon to swap itself onto the binary on disk.
+ *
+ * Returns once the daemon has ACKED the request (it drains in the background);
+ * `false` when no daemon is reachable. The daemon execs itself in place, so a
+ * caller just needs to reconnect afterwards — `poolTools` retries once on a
+ * dead link, which is exactly this path.
+ */
+export async function poolReload(): Promise<boolean> {
+  const link = await connectOrSpawn(poolSocketPath());
+  if (!link) return false;
+  const res = (await link.request({ method: "reload", proto: PROTO }, 5_000)) as { ok?: boolean } | undefined;
+  return res?.ok === true;
 }
 
 /**

@@ -271,6 +271,44 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(res.output).toContain("configured here");
   }, 90_000);
 
+  test("a reload execs the daemon in place and the client waits on the marker", async () => {
+    const { poolSocketPath, poolTools, poolReload } = await import("../src/mcp/pool.ts");
+    const sockPath = poolSocketPath();
+    await startDaemon(sockPath);
+    const a = await poolTools(fixtureCfg());
+    expect(await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "before" } }, {} as never)).toMatchObject({
+      ok: true,
+      output: "echo: before",
+    });
+
+    const pidBefore = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
+    expect(pidBefore.length).toBeGreaterThan(0);
+
+    expect(await poolReload()).toBe(true);
+
+    // execve keeps the PID: the daemon that answers after the reload is the
+    // SAME process as before, running the code on disk, not a second daemon.
+    const deadline = Date.now() + 30_000;
+    let after: unknown = null;
+    let pidAfter = "";
+    while (Date.now() < deadline) {
+      await Bun.sleep(100);
+      // the client path being tested: poolTools reconnects through the marker
+      const b = await poolTools(fixtureCfg());
+      if (b) {
+        after = await b.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "after" } }, {} as never);
+        if ((after as { ok?: boolean } | null)?.ok) break;
+        after = null;
+      }
+    }
+    expect(after).toMatchObject({ ok: true, output: "echo: after" });
+    pidAfter = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
+    expect(pidAfter).toBe(pidBefore);
+    // and the reloaded daemon re-dialed ONE fixture child, not two
+    await Bun.sleep(300);
+    expect(fixtureProcs()).toBe(1);
+  }, 90_000);
+
   test("an empty config never starts a daemon", async () => {
     // It used to: {} hashed to its own socket path and spawned a pool that
     // answered an empty catalog and was dropped — 359 ms and a process for it.
