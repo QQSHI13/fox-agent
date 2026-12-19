@@ -2097,25 +2097,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   };
 
   async function* turnStream(raw: string, signal: AbortSignal, ctl: AbortController, extra?: { continuationParentId?: string }): AsyncGenerator<AgentEvent> {
-    // the pending session becomes real exactly here — first message, not before
-    if (!state.sessionId) {
-      const s = createSession(state.cwd, state.provider.model);
-      state.sessionId = s.id;
-      sessionV(s.id);
-      state.pendingSession = false;
-      pinSession(s.id);
-      attachTuiHost(s.id);
-      // Session-info line is now an EPHEMERAL notice (dies on the next keypress,
-      // like /todo's) — a quick confirmation of the new id, not a persistent
-      // header. Chrome stays welcome-only.
-      push("info", `session ${s.id} · ${state.cwd}`, { ephemeral: true });
-    }
     // Hand core the SAME controller this turn runs under. The abort key paths
     // (esc, ctrl+c, graceful exit) all call abortTurn(sessionId), which reads
     // the controller core holds — and nothing registered a typed turn's
     // controller, so those keys did nothing at all. ACP does the same for
     // session/prompt (loop/steer.ts adoptTurnController).
-    adoptTurnController(state.sessionId, ctl);
+    adoptTurnController(state.sessionId!, ctl);
     beginTurnRender(raw);
     try {
       // F3: lazy-import the turn loop — it pulls the whole provider/agent graph
@@ -2135,6 +2122,28 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   /**
+   * The pending session becomes real exactly here — first message, not before.
+   *
+   * Ownership, not rendering: create + pin + attach the host. It lives OUTSIDE
+   * turnStream so a turn driven by core (a steered message) and a typed one
+   * share it, and so the renderer stays free of session creation.
+   */
+  function ensureSession(): string {
+    if (state.sessionId) return state.sessionId;
+    const s = createSession(state.cwd, state.provider.model);
+    state.sessionId = s.id;
+    sessionV(s.id);
+    state.pendingSession = false;
+    pinSession(s.id);
+    attachTuiHost(s.id);
+    // Session-info line is now an EPHEMERAL notice (dies on the next keypress,
+    // like /todo's) — a quick confirmation of the new id, not a persistent
+    // header. Chrome stays welcome-only.
+    push("info", `session ${s.id} · ${state.cwd}`, { ephemeral: true });
+    return s.id;
+  }
+
+  /**
    * Send agent-bound text: the path a typed message takes.
    *
    * Core owns the turn loop and the steer queue (src/loop/steer.ts); this just
@@ -2143,6 +2152,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * through `attachHost`'s `turn`, so both look identical in the transcript.
    */
   async function sendToAgent(text: string) {
+    ensureSession();
     const ctl = new AbortController();
     tui.ac = ctl;
     try {
