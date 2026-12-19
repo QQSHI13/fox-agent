@@ -108,6 +108,27 @@ describe("bundled:cost", () => {
     expect(res2.output).toContain("$1.00");
   });
 
+  test("costSegment prices a RESUMED session from its row (no hook ran in this process)", async () => {
+    // The bug this pins: the segment used to require the hook-populated
+    // activeModel map, which onSessionStart fills only for a session's FIRST
+    // turn — so a session reopened from the picker showed no cost at all until
+    // a turn ran in that process. Falling back to row.model prices it.
+    await awaitCatalog();
+    const { createSession, recordUsage } = await import("../src/store/db.ts");
+    const { costSegment } = await import("../src/plugins/bundled/cost.ts");
+    const s = createSession(home, "priced-1");
+    // 1M cached in ($0.1) + 0.5M fresh in ($0.5) + 0.5M out ($1) = $1.60
+    recordUsage(s.id, "m1", 1_500_000, 500_000, 1_000_000);
+    expect(costSegment(s.id)).toBe("$1.60");
+    // nothing spent: no segment rather than "$0.00"
+    const empty = createSession(home, "priced-1");
+    expect(costSegment(empty.id)).toBeNull();
+    // no catalog rate: no segment (never invent dollars)
+    const free = createSession(home, "free-1");
+    recordUsage(free.id, "m1", 1000, 100, 0);
+    expect(costSegment(free.id)).toBeNull();
+  });
+
   test("registry merges the plugin and disabledPlugins drops its segment", async () => {
     const { bundledPlugins, bundledDisabled } = await import("../src/plugins/bundled.ts");
     expect(bundledPlugins().map((p) => p.name)).toContain("bundled:cost");
