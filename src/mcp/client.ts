@@ -464,6 +464,40 @@ export async function mcpAddServers(incoming: Record<string, McpServerConfig>): 
 }
 
 /**
+ * Drop named servers from the live pool, closing their children.
+ *
+ * `mcpAddServers` only ever grows the pool — it dials what is new or changed
+ * and leaves every other slot alone — so a server deleted from [mcpServers]
+ * used to keep its slot, child process and tools for the life of the process.
+ * Removal is therefore explicit, and the daemon's config owner passes the
+ * names it no longer declares. Unknown names (or an absent pool) are a no-op.
+ */
+export async function mcpRemoveServers(names: readonly string[]): Promise<void> {
+  const pool = cache;
+  if (!pool) return;
+  const closed: LiveClient[] = [];
+  let removed = false;
+  for (const name of names) {
+    const slot = pool.slots.get(name);
+    if (!slot) continue;
+    pool.slots.delete(name);
+    removed = true;
+    if (!slot.client) continue; // a failed dial has no child to close
+    const i = pool.clients.indexOf(slot.client);
+    if (i >= 0) pool.clients.splice(i, 1);
+    closed.push(slot.client);
+  }
+  if (!removed) return;
+
+  const union: Record<string, McpServerConfig> = {};
+  for (const [n, s] of pool.slots) union[n] = s.cfg;
+  pool.key = JSON.stringify(union);
+  rebuildToolFace(pool);
+  // bounded by closeClients' own deadline; a wedged server still gets SIGKILLed
+  if (closed.length) await closeClients(closed);
+}
+
+/**
  * Run one tool on one server, optionally restricted to a caller's own servers.
  *
  * `allowed` is the daemon's cross-config guard: the pool holds every server any
