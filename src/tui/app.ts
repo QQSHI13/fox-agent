@@ -1796,273 +1796,281 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // lines across a rebuild. Clear any from a previous turn — their lifetime
     // is the delegation's run.
     childItems.clear();
+    // One turn event -> items. Pure rendering, no ownership: the loop below
+    // (and, after Phase 1, core's turn driver) decides WHEN a turn runs; this
+    // only decides how each event looks. Extracted from turnStream so the
+    // renderer can be handed to a loop it does not own.
+    const renderEvent = (ev: AgentEvent): void => {
+      if (ev.type === "user") {
+        // the turn persisted the user message — stamp its seq on the in-flight
+        // line so the [N] marker appears now, not after the turn settles
+        // (continuation turns emit no user event; there is no line to stamp)
+        if (userItem) {
+          userItem.seq = ev.seq;
+          touch(userItem.k);
+        }
+        // the reply streaming in now will be the NEXT persisted seq — predict it
+        // so the streaming tail shows its marker live too (refined when the
+        // assistant node actually lands, in case thinking took a slot first)
+        tui.streamSeq = ev.seq + 1;
+        bumpItems();
+      } else if (ev.type === "assistant") {
+        // the assistant node landed with its REAL seq — correct the streaming
+        // tail's prediction (which guessed ev.seq+1 and drifted when a think
+        // block or an earlier step took a slot). From here the marker and its
+        // click width are exact, not estimated.
+        // It also opens the NEXT step: the reply after a tool call is a new
+        // assistant node, so the marker budget resets here.
+        if (tui.streamSeq !== ev.seq) {
+          tui.streamSeq = ev.seq;
+          bumpItems();
+        }
+        // Stage 3 think-anchor: the step's think row is persisted just before
+        // the assistant node; thinkSeq names it. reconcileNode swaps the minted
+        // liveThink for the anchored item (same construction as the settled transcript) so
+        // the store rebuild and the live view cannot drift on the think block.
+        if (ev.thinkSeq > 0 && tui.liveThink && state.sessionId) {
+          // Capture the expand state BEFORE reconcileNode — reconcileNode reads
+          // the live item's position, and a function call resets TS's narrowing
+          // of the captured `let liveThink` (read after → typed never).
+          const liveItem: Item = tui.liveThink as Item;
+          const wasExpanded = !!liveItem.expanded;
+          const anchored = reconcileNode(ev.thinkSeq, { label: new Map(), raw: new Map(), name: new Map() }, [liveItem]);
+          if (anchored) {
+            if (wasExpanded) expandedRefs.add(ev.thinkSeq);
+            tui.liveThink = null;
+          }
+        }
+        // Stage 3b md-collapse: the store holds ONE assistant row per step,
+        // so the N reply fragments pushed at tool boundaries collapse into the
+        // single anchored node via reconcileNode — it removes the fragments and
+        // lands the anchored node at the first fragment's position.
+        if (state.sessionId && (mdFragments.length > 0 || md)) {
+          reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, [...mdFragments]);
+          mdFragments.length = 0;
+          md = "";
+          tui.streamText = null;
+        } else if (state.sessionId) {
+          // An assistant node that carries tool calls has NO text of its own —
+          // the reply IS the calls. Nothing streamed, so nothing above anchored
+          // it, and the node stayed invisible until the next refresh() rebuilt
+          // the transcript from the store at turn end. Its [N] marker then
+          // popped into existence after the fact, and the gap in numbering
+          // during the turn made the batch look like it skipped a message.
+          //
+          // Anchor it NOW. `replace` is empty, so the item lands at the end —
+          // which is the right place: the tool items do not exist yet (they are
+          // created per tool_start, and those arrive after this event).
+          reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, []);
+        }
+      } else if (ev.type === "reasoning") {
+        clearRetryLabel();
+        appendToLastThink(ev.delta);
+        publishLive(); // think deltas markDirty anyway; piggyback the status
+      } else if (ev.type === "text") {
+        clearRetryLabel();
+        md += ev.delta;
+        if (tui.streamText !== md) {
+          tui.streamText = md;
+          publishLive(); // viewers mirror the streaming text
+          bumpStream();
+          bumpStats(); // the status bar's "responding" state and ctx figure
+        }
+      } else if (ev.type === "usage") {
+        tui.lastPromptTokens = ev.prompt_tokens; // provider-reported context size
+        tui.hitTotals = null; // recordUsage already stored this call's totals
+        // The ctx figure in the status bar is derived from this number. It
+        // used to invalidate a cache and notify nobody, so the bar kept
+        // showing the pre-turn figure until some unrelated event moved.
+        bumpStats();
+      } else if (ev.type === "tool_start") {
+        callLabels.set(ev.id, `${ev.name}${argsSummary(ev.args)}`);
+        callArgs.set(ev.id, ev.args);
+        tui.liveThink = null; // a tool boundary seals the thinking block before it
+        // Flush the reply text FIRST so the tool head lands UNDER the message
+        // it answers — not above it. (A tool_start with no flush pushed the
+        // head ahead of the still-buffered md, inverting the order.)
+        if (md) {
+          mdFragments.push(push("md", md, {}));
+          md = "";
+          tui.streamText = null;
+        }
+        tui.busyMsg = ev.name;
+        // Create the head HERE, on tool_start, not on first output: a tool
+        // that takes a while and streams nothing (a long build, a test run)
+        // would otherwise show nothing at all and the agent looked hung. The
+        // head is a NORMAL one — same `» name` label as a settled tool, no
+        // "running" suffix and no re-stamping: the status bar's spinner is
+        // where progress is shown. The body is FOLDED by default, exactly like
+        // a settled one: it used to open here, and tool_end then read that open
+        // state back as "the user expanded this" and promoted it into
+        // expandedRefs — so every body the turn ever ran stayed expanded for the
+        // life of the session. Progress is the status bar's spinner's job; the
+        // body is opened deliberately (click / ctrl+t).
+        if (!liveTools.has(ev.id)) {
+          liveTools.set(ev.id, {
+            head: push("toolhead", `» ${callLabels.get(ev.id) ?? ev.name}`, {
+              detail: argsJson(callArgs.get(ev.id) ?? ""),
+              expanded: tui.expandMode === true || undefined,
+            }),
+            body: push("toolbody", "", { toolResult: true, expanded: tui.expandMode === true }),
+            text: "",
+          });
+        }
+        publishLive(true); // tool flips are sparse enough to write unthrottled
+        term.setTitle(`▶ fox — ${state.sessionId || "new"} — ${ev.name}`);
+      } else if (ev.type === "tool_output") {
+        // Live output of an in-flight call (exec streaming). Shown as a pair
+        // of items the deltas mutate; tool_end swaps them for the final result.
+        // The pair renders through the same itemRows path as settled items —
+        // same head label + expandable input, same body — so streaming and
+        // settled show the same content.
+        tui.liveThink = null;
+        if (md) {
+          mdFragments.push(push("md", md, {}));
+          md = "";
+          tui.streamText = null;
+        }
+        let live = liveTools.get(ev.id);
+        if (!live) {
+          // the in-flight head looks like a SETTLED tool head — same `» name`
+          // label, no "running" suffix. Progress reads from the status bar's
+          // spinner, so the transcript stays uniform instead of growing a
+          // second, differently-shaped row per in-flight call.
+          live = {
+            head: push("toolhead", `» ${callLabels.get(ev.id) ?? "exec"}`, {
+              detail: argsJson(callArgs.get(ev.id) ?? ""),
+              expanded: tui.expandMode === true || undefined,
+            }),
+            // folded by default while in flight: a running tool's output is
+            // noise until it settles, and the expanded tail would otherwise
+            // shove the rest of the transcript off-screen every frame
+            body: push("toolbody", "", { toolResult: true, expanded: false }),
+            text: "",
+          };
+          liveTools.set(ev.id, live);
+        }
+        live.text = (live.text + ev.delta).slice(-KEPT_TOOL_CHARS);
+        live.body.text = live.text;
+        touch(live.body.k);
+        bumpItems();
+      } else if (ev.type === "tool_end") {
+        tui.liveThink = null;
+        // swap the live pair for the settled result, keeping whatever the
+        // user unfolded mid-stream open — output you were watching must not
+        // snap shut the moment the tool finishes
+        const live = liveTools.get(ev.id);
+        let headOpen = false;
+        let bodyOpen = false;
+        if (live) {
+          headOpen = !!live.head.expanded;
+          bodyOpen = !!live.body.expanded;
+          tui.items = tui.items.filter((i) => i !== live.head && i !== live.body);
+          liveTools.delete(ev.id);
+        }
+        if (md) {
+          mdFragments.push(push("md", md, {}));
+          md = "";
+          tui.streamText = null;
+        }
+        // Stage 2 converge: reconcileNode builds the settled pair the SAME way
+        // the settled transcript does (nodeToItems), so the live view and the store rebuild
+        // can never drift. The tool result is persisted before tool_end fires,
+        // so the row is there. Fall back to the hand-built pair if the read
+        // fails (should not happen, but never lose the tool).
+        // The live pair was already removed above; pass it as `replace` so the
+        // anchored pair lands where it sat. Capture the expand state first.
+        const livePair: Item[] = live ? [live.head, live.body] : [];
+        const anchoredPair = reconcileNode(ev.seq, {
+          label: new Map([[ev.id, `${ev.name}${argsSummary(ev.args)}`]]),
+          raw: new Map([[ev.id, ev.args]]),
+          name: new Map([[ev.id, ev.name]]),
+        }, livePair);
+        if (anchoredPair) {
+          // carry mid-stream expand into expandedRefs (the mechanism refresh
+          // honors), so output you were watching does not snap shut
+          if (bodyOpen || tui.expandMode === true || headOpen) expandedRefs.add(ev.seq);
+          for (const it of anchoredPair) {
+            if (it.kind === "toolhead" && (headOpen || tui.expandMode === true)) it.expanded = true;
+          }
+        } else {
+          // raw text, newlines intact: collapsed rendering shows an arrow line,
+          // the expanded view gets the real lines (see itemRows). The [N] marker
+          // rides `seq` (rendered as the column-0 gutter chip), NOT baked into
+          // text like the old prefix.
+          const detail = argsJson(ev.args);
+          push("toolhead", `» ${callLabels.get(ev.id) ?? `${ev.name}${argsSummary(ev.args)}`}${ev.ok ? "" : " — failed"}`, { seq: ev.seq, detail, expanded: headOpen || tui.expandMode === true || undefined });
+          const bodyOpenFinal = expandedRefs.has(ev.seq) || bodyOpen || tui.expandMode === true;
+          if (bodyOpenFinal) expandedRefs.add(ev.seq);
+          // todo bodies are markdown task lists — always visible, rendered
+          // as md (see itemRows mdBody); a task list hidden behind a click is
+          // useless and collapsed markdown punctuation looks like garbage
+          if (ev.name === "todo") {
+            push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), { ref: ev.seq, expanded: true, toolResult: true, mdBody: true });
+          } else {
+            push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), { ref: ev.seq, expanded: bodyOpenFinal, toolResult: true });
+          }
+        }
+        // a tool result grows the ctx estimate — the status bar must repaint,
+        // same reason as the `usage` branch above
+        bumpStats();
+      } else if (ev.type === "child_tool") {
+        // A subagent's progress: ONE line per delegated session, updated in
+        // place with a running count — a 40-call subagent used to print 40
+        // identical "session · exec" lines down the transcript. The key drops
+        // any "(retry N)" suffix so a retried delegation keeps its one line.
+        // A tool boundary like any other: it seals the thinking block.
+        tui.liveThink = null;
+        if (md) {
+          mdFragments.push(push("md", md, {}));
+          md = "";
+          tui.streamText = null;
+        }
+        const ckey = ev.session.replace(/ \(retry \d+\)$/, "");
+        let child = childItems.get(ckey);
+        if (!child) {
+          child = { item: push("toolbody", ""), count: 0, last: "" };
+          childItems.set(ckey, child);
+        }
+        if (ev.done) child.count++;
+        child.last = ev.name;
+        child.item.text = `  ${ev.session} · ${ev.name}${ev.done ? "" : " (running)"}${ev.ok ? "" : " — failed"}${child.count > 1 ? ` · ${child.count} calls` : ""}`;
+        touch(child.item.k);
+        bumpItems();
+      } else if (ev.type === "steered") {
+        tui.liveThink = null;
+        if (md) {
+          mdFragments.push(push("md", md, {}));
+          md = "";
+          tui.streamText = null;
+        }
+        push("user", `❯ ${ev.text}`);
+      } else if (ev.type === "retry") {
+        // A retry with no visible trace reads as a hang: the spinner keeps
+        // turning and the elapsed clock keeps climbing while nothing happens.
+        // The status bar carries the wait; a long quota wait also lands as a
+        // `warn` line from the loop, which is the part worth keeping on screen.
+        tui.busyMsg = `retrying in ${Math.max(1, Math.round(ev.delay_ms / 1000))}s`;
+        bumpBusy();
+      } else if (ev.type === "warn") {
+        // Harness chatter (a plugin hook that threw, a limit being waited out).
+        // Never fatal, always informative — the non-TUI frontends already print
+        // these; the TUI used to drop them on the floor.
+        push("info", ev.message);
+      } else if (ev.type === "done") {
+        // turn.ts already persisted the full error to the session log; the
+        // transcript gets the one diagnosed line
+        if (ev.reason.startsWith("error")) reportError(ev.reason.slice(7));
+      }
+    };
+
     try {
       // F3: lazy-import the turn loop — it pulls the whole provider/agent graph
       // (~52ms) but is only needed when a turn actually runs, not to paint or
       // accept input. VERSION comes from core/version.ts (light), not here.
       const { runTurn } = await import("../loop/agent.ts");
       for await (const ev of runTurn(state.sessionId, state.provider, raw, signal, state.config, uiBridge, "tui", extra?.continuationParentId)) {
-        if (ev.type === "user") {
-          // the turn persisted the user message — stamp its seq on the in-flight
-          // line so the [N] marker appears now, not after the turn settles
-          // (continuation turns emit no user event; there is no line to stamp)
-          if (userItem) {
-            userItem.seq = ev.seq;
-            touch(userItem.k);
-          }
-          // the reply streaming in now will be the NEXT persisted seq — predict it
-          // so the streaming tail shows its marker live too (refined when the
-          // assistant node actually lands, in case thinking took a slot first)
-          tui.streamSeq = ev.seq + 1;
-          bumpItems();
-        } else if (ev.type === "assistant") {
-          // the assistant node landed with its REAL seq — correct the streaming
-          // tail's prediction (which guessed ev.seq+1 and drifted when a think
-          // block or an earlier step took a slot). From here the marker and its
-          // click width are exact, not estimated.
-          // It also opens the NEXT step: the reply after a tool call is a new
-          // assistant node, so the marker budget resets here.
-          if (tui.streamSeq !== ev.seq) {
-            tui.streamSeq = ev.seq;
-            bumpItems();
-          }
-          // Stage 3 think-anchor: the step's think row is persisted just before
-          // the assistant node; thinkSeq names it. reconcileNode swaps the minted
-          // liveThink for the anchored item (same construction as the settled transcript) so
-          // the store rebuild and the live view cannot drift on the think block.
-          if (ev.thinkSeq > 0 && tui.liveThink && state.sessionId) {
-            // Capture the expand state BEFORE reconcileNode — reconcileNode reads
-            // the live item's position, and a function call resets TS's narrowing
-            // of the captured `let liveThink` (read after → typed never).
-            const liveItem: Item = tui.liveThink as Item;
-            const wasExpanded = !!liveItem.expanded;
-            const anchored = reconcileNode(ev.thinkSeq, { label: new Map(), raw: new Map(), name: new Map() }, [liveItem]);
-            if (anchored) {
-              if (wasExpanded) expandedRefs.add(ev.thinkSeq);
-              tui.liveThink = null;
-            }
-          }
-          // Stage 3b md-collapse: the store holds ONE assistant row per step,
-          // so the N reply fragments pushed at tool boundaries collapse into the
-          // single anchored node via reconcileNode — it removes the fragments and
-          // lands the anchored node at the first fragment's position.
-          if (state.sessionId && (mdFragments.length > 0 || md)) {
-            reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, [...mdFragments]);
-            mdFragments.length = 0;
-            md = "";
-            tui.streamText = null;
-          } else if (state.sessionId) {
-            // An assistant node that carries tool calls has NO text of its own —
-            // the reply IS the calls. Nothing streamed, so nothing above anchored
-            // it, and the node stayed invisible until the next refresh() rebuilt
-            // the transcript from the store at turn end. Its [N] marker then
-            // popped into existence after the fact, and the gap in numbering
-            // during the turn made the batch look like it skipped a message.
-            //
-            // Anchor it NOW. `replace` is empty, so the item lands at the end —
-            // which is the right place: the tool items do not exist yet (they are
-            // created per tool_start, and those arrive after this event).
-            reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, []);
-          }
-        } else if (ev.type === "reasoning") {
-          clearRetryLabel();
-          appendToLastThink(ev.delta);
-          publishLive(); // think deltas markDirty anyway; piggyback the status
-        } else if (ev.type === "text") {
-          clearRetryLabel();
-          md += ev.delta;
-          if (tui.streamText !== md) {
-            tui.streamText = md;
-            publishLive(); // viewers mirror the streaming text
-            bumpStream();
-            bumpStats(); // the status bar's "responding" state and ctx figure
-          }
-        } else if (ev.type === "usage") {
-          tui.lastPromptTokens = ev.prompt_tokens; // provider-reported context size
-          tui.hitTotals = null; // recordUsage already stored this call's totals
-          // The ctx figure in the status bar is derived from this number. It
-          // used to invalidate a cache and notify nobody, so the bar kept
-          // showing the pre-turn figure until some unrelated event moved.
-          bumpStats();
-        } else if (ev.type === "tool_start") {
-          callLabels.set(ev.id, `${ev.name}${argsSummary(ev.args)}`);
-          callArgs.set(ev.id, ev.args);
-          tui.liveThink = null; // a tool boundary seals the thinking block before it
-          // Flush the reply text FIRST so the tool head lands UNDER the message
-          // it answers — not above it. (A tool_start with no flush pushed the
-          // head ahead of the still-buffered md, inverting the order.)
-          if (md) {
-            mdFragments.push(push("md", md, {}));
-            md = "";
-            tui.streamText = null;
-          }
-          tui.busyMsg = ev.name;
-          // Create the head HERE, on tool_start, not on first output: a tool
-          // that takes a while and streams nothing (a long build, a test run)
-          // would otherwise show nothing at all and the agent looked hung. The
-          // head is a NORMAL one — same `» name` label as a settled tool, no
-          // "running" suffix and no re-stamping: the status bar's spinner is
-          // where progress is shown. The body is FOLDED by default, exactly like
-          // a settled one: it used to open here, and tool_end then read that open
-          // state back as "the user expanded this" and promoted it into
-          // expandedRefs — so every body the turn ever ran stayed expanded for the
-          // life of the session. Progress is the status bar's spinner's job; the
-          // body is opened deliberately (click / ctrl+t).
-          if (!liveTools.has(ev.id)) {
-            liveTools.set(ev.id, {
-              head: push("toolhead", `» ${callLabels.get(ev.id) ?? ev.name}`, {
-                detail: argsJson(callArgs.get(ev.id) ?? ""),
-                expanded: tui.expandMode === true || undefined,
-              }),
-              body: push("toolbody", "", { toolResult: true, expanded: tui.expandMode === true }),
-              text: "",
-            });
-          }
-          publishLive(true); // tool flips are sparse enough to write unthrottled
-          term.setTitle(`▶ fox — ${state.sessionId || "new"} — ${ev.name}`);
-        } else if (ev.type === "tool_output") {
-          // Live output of an in-flight call (exec streaming). Shown as a pair
-          // of items the deltas mutate; tool_end swaps them for the final result.
-          // The pair renders through the same itemRows path as settled items —
-          // same head label + expandable input, same body — so streaming and
-          // settled show the same content.
-          tui.liveThink = null;
-          if (md) {
-            mdFragments.push(push("md", md, {}));
-            md = "";
-            tui.streamText = null;
-          }
-          let live = liveTools.get(ev.id);
-          if (!live) {
-            // the in-flight head looks like a SETTLED tool head — same `» name`
-            // label, no "running" suffix. Progress reads from the status bar's
-            // spinner, so the transcript stays uniform instead of growing a
-            // second, differently-shaped row per in-flight call.
-            live = {
-              head: push("toolhead", `» ${callLabels.get(ev.id) ?? "exec"}`, {
-                detail: argsJson(callArgs.get(ev.id) ?? ""),
-                expanded: tui.expandMode === true || undefined,
-              }),
-              // folded by default while in flight: a running tool's output is
-              // noise until it settles, and the expanded tail would otherwise
-              // shove the rest of the transcript off-screen every frame
-              body: push("toolbody", "", { toolResult: true, expanded: false }),
-              text: "",
-            };
-            liveTools.set(ev.id, live);
-          }
-          live.text = (live.text + ev.delta).slice(-KEPT_TOOL_CHARS);
-          live.body.text = live.text;
-          touch(live.body.k);
-          bumpItems();
-        } else if (ev.type === "tool_end") {
-          tui.liveThink = null;
-          // swap the live pair for the settled result, keeping whatever the
-          // user unfolded mid-stream open — output you were watching must not
-          // snap shut the moment the tool finishes
-          const live = liveTools.get(ev.id);
-          let headOpen = false;
-          let bodyOpen = false;
-          if (live) {
-            headOpen = !!live.head.expanded;
-            bodyOpen = !!live.body.expanded;
-            tui.items = tui.items.filter((i) => i !== live.head && i !== live.body);
-            liveTools.delete(ev.id);
-          }
-          if (md) {
-            mdFragments.push(push("md", md, {}));
-            md = "";
-            tui.streamText = null;
-          }
-          // Stage 2 converge: reconcileNode builds the settled pair the SAME way
-          // the settled transcript does (nodeToItems), so the live view and the store rebuild
-          // can never drift. The tool result is persisted before tool_end fires,
-          // so the row is there. Fall back to the hand-built pair if the read
-          // fails (should not happen, but never lose the tool).
-          // The live pair was already removed above; pass it as `replace` so the
-          // anchored pair lands where it sat. Capture the expand state first.
-          const livePair: Item[] = live ? [live.head, live.body] : [];
-          const anchoredPair = reconcileNode(ev.seq, {
-            label: new Map([[ev.id, `${ev.name}${argsSummary(ev.args)}`]]),
-            raw: new Map([[ev.id, ev.args]]),
-            name: new Map([[ev.id, ev.name]]),
-          }, livePair);
-          if (anchoredPair) {
-            // carry mid-stream expand into expandedRefs (the mechanism refresh
-            // honors), so output you were watching does not snap shut
-            if (bodyOpen || tui.expandMode === true || headOpen) expandedRefs.add(ev.seq);
-            for (const it of anchoredPair) {
-              if (it.kind === "toolhead" && (headOpen || tui.expandMode === true)) it.expanded = true;
-            }
-          } else {
-            // raw text, newlines intact: collapsed rendering shows an arrow line,
-            // the expanded view gets the real lines (see itemRows). The [N] marker
-            // rides `seq` (rendered as the column-0 gutter chip), NOT baked into
-            // text like the old prefix.
-            const detail = argsJson(ev.args);
-            push("toolhead", `» ${callLabels.get(ev.id) ?? `${ev.name}${argsSummary(ev.args)}`}${ev.ok ? "" : " — failed"}`, { seq: ev.seq, detail, expanded: headOpen || tui.expandMode === true || undefined });
-            const bodyOpenFinal = expandedRefs.has(ev.seq) || bodyOpen || tui.expandMode === true;
-            if (bodyOpenFinal) expandedRefs.add(ev.seq);
-            // todo bodies are markdown task lists — always visible, rendered
-            // as md (see itemRows mdBody); a task list hidden behind a click is
-            // useless and collapsed markdown punctuation looks like garbage
-            if (ev.name === "todo") {
-              push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), { ref: ev.seq, expanded: true, toolResult: true, mdBody: true });
-            } else {
-              push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), { ref: ev.seq, expanded: bodyOpenFinal, toolResult: true });
-            }
-          }
-          // a tool result grows the ctx estimate — the status bar must repaint,
-          // same reason as the `usage` branch above
-          bumpStats();
-        } else if (ev.type === "child_tool") {
-          // A subagent's progress: ONE line per delegated session, updated in
-          // place with a running count — a 40-call subagent used to print 40
-          // identical "session · exec" lines down the transcript. The key drops
-          // any "(retry N)" suffix so a retried delegation keeps its one line.
-          // A tool boundary like any other: it seals the thinking block.
-          tui.liveThink = null;
-          if (md) {
-            mdFragments.push(push("md", md, {}));
-            md = "";
-            tui.streamText = null;
-          }
-          const ckey = ev.session.replace(/ \(retry \d+\)$/, "");
-          let child = childItems.get(ckey);
-          if (!child) {
-            child = { item: push("toolbody", ""), count: 0, last: "" };
-            childItems.set(ckey, child);
-          }
-          if (ev.done) child.count++;
-          child.last = ev.name;
-          child.item.text = `  ${ev.session} · ${ev.name}${ev.done ? "" : " (running)"}${ev.ok ? "" : " — failed"}${child.count > 1 ? ` · ${child.count} calls` : ""}`;
-          touch(child.item.k);
-          bumpItems();
-        } else if (ev.type === "steered") {
-          tui.liveThink = null;
-          if (md) {
-            mdFragments.push(push("md", md, {}));
-            md = "";
-            tui.streamText = null;
-          }
-          push("user", `❯ ${ev.text}`);
-        } else if (ev.type === "retry") {
-          // A retry with no visible trace reads as a hang: the spinner keeps
-          // turning and the elapsed clock keeps climbing while nothing happens.
-          // The status bar carries the wait; a long quota wait also lands as a
-          // `warn` line from the loop, which is the part worth keeping on screen.
-          tui.busyMsg = `retrying in ${Math.max(1, Math.round(ev.delay_ms / 1000))}s`;
-          bumpBusy();
-        } else if (ev.type === "warn") {
-          // Harness chatter (a plugin hook that threw, a limit being waited out).
-          // Never fatal, always informative — the non-TUI frontends already print
-          // these; the TUI used to drop them on the floor.
-          push("info", ev.message);
-        } else if (ev.type === "done") {
-          // turn.ts already persisted the full error to the session log; the
-          // transcript gets the one diagnosed line
-          if (ev.reason.startsWith("error")) reportError(ev.reason.slice(7));
-        }
+        renderEvent(ev);
         yield ev; // painted; the consumer (typed turn or core's steer dispatch) decides what next
       }
     } catch (e) {
