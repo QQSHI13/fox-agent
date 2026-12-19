@@ -293,14 +293,15 @@ describe("nested turns keep the marker for the outermost one", () => {
   test("a steered turn started by core claims and releases its own marker", async () => {
     // The steer path is the one place core starts a turn without a client
     // asking, so the marker is claimed from inside the dispatch rather than
-    // from a request handler.
+    // from a request handler. The host supplies a chat, not a turn: core runs
+    // `runTurnCore` itself (the old `host.turn` seam is gone).
     const t = await setup();
     const s = t.createSession("/w", "m1");
+    const mock = mockChat([textDone("steered")]);
     t.attachHost(s.id, {
       provider: () => cfg() as never,
       config: () => undefined,
-      turn: (text: string) =>
-        t.runTurnCore(s.id, cfg(), text, undefined, { chat: mockChat([textDone("steered")]).fn as any, quiet: true }),
+      chat: mock.fn as never,
       sink: () => {},
     });
     t.steer(s.id, "a steered message");
