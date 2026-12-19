@@ -9,6 +9,7 @@
 // claim "two instances, one set of children" is only true of real processes.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { connect as netConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -50,6 +51,53 @@ function fixtureProcs(): number {
     .split("\n")
     .filter((l) => l.includes("mcp-server.ts")).length;
 }
+
+/**
+ * An independent client connection. The daemon tracks declarations per SOCKET,
+ * and `poolTools` caches one socket per process, so a test that needs two
+ * clients with different configs must open its own connections.
+ */
+async function rawClient(sockPath: string): Promise<{
+  request(msg: Record<string, unknown>): Promise<Record<string, unknown>>;
+  close(): void;
+}> {
+  const sock = netConnect(sockPath);
+  await new Promise<void>((resolve, reject) => {
+    sock.once("connect", resolve);
+    sock.once("error", reject);
+  });
+  sock.on("error", () => {});
+  let buf = "";
+  let nextId = 1;
+  const pending = new Map<number, (msg: Record<string, unknown>) => void>();
+  sock.on("data", (b: Buffer) => {
+    buf += b.toString();
+    let i: number;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buf.slice(0, i)) as { id?: number };
+      buf = buf.slice(i + 1);
+      if (typeof msg.id === "number") pending.get(msg.id)?.(msg);
+      pending.delete(msg.id!);
+    }
+  });
+  return {
+    request: (msg) => {
+      const id = nextId++;
+      return new Promise((resolve) => {
+        pending.set(id, resolve);
+        sock.write(JSON.stringify({ ...msg, id }) + "\n");
+      });
+    },
+    close: () => sock.destroy(),
+  };
+}
+
+/** Poll a condition that depends on an asynchronous removal (child exit). */
+async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline && !cond()) await Bun.sleep(50);
+}
+
 
 /** Start the daemon as a real process and wait until it ANSWERS, not just
  *  until its socket file exists. The file appears at bind, but the first
@@ -270,6 +318,82 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(res.output).toContain("fix2");
     expect(res.output).toContain("configured here");
   }, 90_000);
+
+  test("a server dropped from its last declaring client is closed while shared ones stay", async () => {
+    // Before this, removal never reached the daemon (mcpAddServers only grows
+    // the pool), so a server deleted from a config kept its slot and child.
+    const { poolSocketPath, closePool } = await import("../src/mcp/pool.ts");
+    const sockPath = poolSocketPath();
+    await startDaemon(sockPath);
+    // the readiness probe's cached link is not one of this test's clients
+    closePool();
+
+    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: ["run", FIXTURE] } };
+    const a = await rawClient(sockPath);
+    await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
+    const b = await rawClient(sockPath);
+    await b.request({ method: "catalog", servers: both, proto: 2 });
+    expect(fixtureProcs()).toBe(2);
+
+    // B shrinks to {fix}: `fix2` is declared by nobody now, `fix` by both
+    await b.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
+    await waitFor(() => fixtureProcs() === 1);
+    expect(fixtureProcs()).toBe(1);
+
+    // the union-of-clients property: `fix` was never dropped and still answers
+    const call = await a.request({
+      method: "call",
+      servers: fixtureCfg(),
+      server: "fix",
+      tool: "echo",
+      arguments: { message: "still" },
+      proto: 2,
+    });
+    expect(call.result).toMatchObject({ ok: true, output: "echo: still" });
+    a.close();
+    b.close();
+  }, 90_000);
+
+  test("a disconnecting client's exclusive server is dropped; the last client leaving keeps the pool", async () => {
+    const { poolSocketPath, closePool } = await import("../src/mcp/pool.ts");
+    const sockPath = poolSocketPath();
+    await startDaemon(sockPath);
+    closePool();
+
+    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: ["run", FIXTURE] } };
+    const a = await rawClient(sockPath);
+    await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
+    const b = await rawClient(sockPath);
+    await b.request({ method: "catalog", servers: both, proto: 2 });
+    expect(fixtureProcs()).toBe(2);
+
+    // B goes away entirely; only B declared `fix2`, so its child must exit
+    b.close();
+    await waitFor(() => fixtureProcs() === 1);
+    expect(fixtureProcs()).toBe(1);
+
+    // ...and `fix` (still declared by A) keeps working
+    const call = await a.request({
+      method: "call",
+      servers: fixtureCfg(),
+      server: "fix",
+      tool: "echo",
+      arguments: { message: "ok" },
+      proto: 2,
+    });
+    expect(call.result).toMatchObject({ ok: true, output: "echo: ok" });
+
+    // Re-dial both, then leave as the LAST client: the pool keeps its slots
+    // (today's behaviour — the daemon may be reused, only the idle timer reaps)
+    const c = await rawClient(sockPath);
+    await c.request({ method: "catalog", servers: both, proto: 2 });
+    expect(fixtureProcs()).toBe(2);
+    a.close();
+    c.close();
+    await Bun.sleep(500);
+    expect(fixtureProcs()).toBe(2);
+  }, 90_000);
+
 
   test("a reload execs the daemon in place and the client waits on the marker", async () => {
     const { poolSocketPath, poolTools, poolReload } = await import("../src/mcp/pool.ts");
