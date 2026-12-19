@@ -2168,9 +2168,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * Register this TUI as the session's host, so core can start a turn for
    * steered text (a background job finishing, typically) and render it here.
    *
-   * `turn` reuses `turnStream`, the same renderer a typed message goes through:
-   * a steered message is a normal user message, so it must not have a second
-   * code path. Core decides WHEN; this only decides HOW it looks.
+   * Core drives the turn and feeds events to `sink`, the same renderer a typed
+   * message goes through: a steered message is a normal user message, so it
+   * must not have a second code path. Core decides WHEN; this only decides HOW
+   * it looks. The busy/banner bracket comes from the two hooks because the
+   * renderer is now a plain sink rather than a generator the client drives.
    */
   function attachTuiHost(id: string) {
     attachHost(id, {
@@ -2178,11 +2180,17 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       config: () => state.config,
       chat: undefined, // let runTurnCore resolve it
       ui: uiBridge,
-      turn: (text, ctl, extra) => {
-        tui.ac = ctl; // esc interrupts a steered turn exactly like a typed one
+      onTurnStart: (text) => {
         bumpCmdOut(); // the steering float disappears as the text is claimed
-        return turnStream(text, ctl.signal, ctl, extra);
+        beginTurnRender(text);
       },
+      onTurnEnd: (reason) => {
+        // "aborted" is the done reason runTurnCore reports for an interrupted
+        // turn, so the renderer can drop the in-flight tool pairs like it does
+        // for an aborted typed turn.
+        endTurnRender(reason === "aborted");
+      },
+      sink: (ev) => renderEvent(ev),
     });
   }
 
