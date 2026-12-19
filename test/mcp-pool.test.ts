@@ -284,7 +284,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     const pidBefore = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
     expect(pidBefore.length).toBeGreaterThan(0);
 
-    expect(await poolReload()).toBe(true);
+    // `force` because the on-disk entry file is the one this daemon booted
+    // from — a real reload follows a rebuild, which changes its size/mtime
+    expect(await poolReload({ force: true })).toBe(true);
 
     // execve keeps the PID: the daemon that answers after the reload is the
     // SAME process as before, running the code on disk, not a second daemon.

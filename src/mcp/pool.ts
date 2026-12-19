@@ -277,6 +277,9 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   let conns = 0;
   let inflight = 0;
   let reloading = false;
+  // The build this process booted with — a reload that sees the same id would
+  // exec onto identical code and re-pay every MCP handshake for nothing.
+  const bootBuild = daemonBuildId();
   let idle: ReturnType<typeof setTimeout> | undefined;
   const armIdle = () => {
     if (idle) clearTimeout(idle);
@@ -350,8 +353,15 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       const declared = Object.keys(servers ?? {});
 
       if (method === "reload") {
+        // A reload with nothing new on disk is pure cost: the exec kills the
+        // MCP children and every server pays its 30-45 s handshake again. The
+        // build id is the file this process runs from (size+mtime), so an
+        // unchanged binary means the reload would change nothing. `force`
+        // skips the check — the user asked for a restart, or a test wants the
+        // mechanics without a rebuilt binary to point at.
+        if (msg.force !== true && daemonBuildId() === bootBuild) return { ok: true, reloaded: false, proto: PROTO };
         scheduleReload();
-        return { ok: true, proto: PROTO };
+        return { ok: true, reloaded: true, proto: PROTO };
       }
 
       // Counted so a reload drains instead of cutting a live call off mid-way.
@@ -644,16 +654,20 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
 /**
  * Ask the running daemon to swap itself onto the binary on disk.
  *
- * Returns once the daemon has ACKED the request (it drains in the background);
- * `false` when no daemon is reachable. The daemon execs itself in place, so a
- * caller just needs to reconnect afterwards — `poolTools` retries once on a
- * dead link, which is exactly this path.
+ * Returns `true` when the daemon ACKed a reload (it drains in the background);
+ * `false` when no daemon is reachable OR the binary on disk is the one it is
+ * already running (it answers `reloaded: false` rather than paying a needless
+ * re-handshake). The daemon execs itself in place, so a caller just needs to
+ * reconnect afterwards — `poolTools` retries once on a dead link, which is
+ * exactly this path.
  */
-export async function poolReload(): Promise<boolean> {
+export async function poolReload(opts: { force?: boolean } = {}): Promise<boolean> {
   const link = await connectOrSpawn(poolSocketPath());
   if (!link) return false;
-  const res = (await link.request({ method: "reload", proto: PROTO }, 5_000)) as { ok?: boolean } | undefined;
-  return res?.ok === true;
+  const res = (await link.request({ method: "reload", proto: PROTO, ...(opts.force ? { force: true } : {}) }, 5_000)) as
+    | { ok?: boolean; reloaded?: boolean }
+    | undefined;
+  return res?.ok === true && res.reloaded === true;
 }
 
 /**
