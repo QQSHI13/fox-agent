@@ -45,10 +45,6 @@ const note = (msg: string) => console.error(process.stderr.isTTY ? `\x1b[90m${ms
 
 export async function run(parsed: Parsed): Promise<void> {
   if (parsed.flags.get("version")) return console.log(VERSION);
-  // set once the plugin host API is installed (see gateway/host.ts), so a
-  // /reload that swaps the config can push the new values to it. Undefined
-  // before that: the API is not installed earlier than it is today.
-  let pushHostConfig: ((c: Config, p: ProviderConfig) => void) | undefined;
   // installed-binary housekeeping: keep a fox-agent alias beside `fox`
   void import("./core/upgrade.ts").then((m) => m.ensureAlias()).catch(() => {});
 
@@ -128,9 +124,8 @@ export async function run(parsed: Parsed): Promise<void> {
         };
         // publish the host API so an ON-DISK plugin can reach the engine without
         // importing the harness's internals (a compiled binary has no src/ beside it)
-        const { installHostApi, updateHostApiConfig } = await import("./gateway/host.ts");
+        const { installHostApi } = await import("./gateway/host.ts");
         installHostApi(pcfg, provider);
-        pushHostConfig = updateHostApiConfig;
         // A plugin that THROWS must say so: the bare catch used to swallow its
         // failure and report "unknown command", which sent the reader hunting for
         // a command that plainly existed. The plugin's own error is the truth.
@@ -254,9 +249,20 @@ export async function run(parsed: Parsed): Promise<void> {
       requestTimeoutMs: c.requestTimeoutMs,
     };
     setActiveEndpoint(p.baseUrl);
-    // /reload swaps the config and provider above; the published host API reads
-    // them through its module slot, so push the new values when it is installed.
-    pushHostConfig?.(c, provider);
+    // Publish (or refresh) the host API from the ONE place every startup mode
+    // and every /reload passes through. The old code installed it behind
+    // `if (config)` in the TUI branch, where the config is loaded LAZILY inside
+    // startTui — so a normal `fox` never published `foxHost` at all, and the
+    // live-config push below was a no-op. Installing here means the API exists
+    // the moment config does, and a reload swaps the values in place.
+    void import("./gateway/host.ts")
+      .then((m) => {
+        if (globalThis.foxHost) m.updateHostApiConfig(c, provider);
+        else m.installHostApi(c, provider);
+      })
+      .catch(() => {
+        /* the API is a convenience; a failure must not stop the TUI opening */
+      });
     // Every startup mode (TUI, --acp, -p) lands here, so this is the one
     // place that can start the shared MCP pool before the first turn needs it.
     // Fire-and-forget: the first turn falls back to a local dial if it is not
@@ -411,27 +417,6 @@ export async function run(parsed: Parsed): Promise<void> {
         setActivePlugins([...bundledPlugins().filter((p) => !bundledDisabled(p.name, disabled)), ...loaded.plugins]);
       } catch {
         /* plugin load failed — the TUI still opens, plugins just contribute nothing */
-      }
-
-      // Publish the host API for a LIVE session, not just for `fox <plugin-cmd>`.
-      //
-      // It used to be installed only on the plugin-subcommand path (below, and in
-      // the gateway), so a plugin's own code could reach the engine only when the
-      // plugin WAS the entry point. A plugin that contributes a TUI region, a
-      // status segment or a slash command runs inside a normal session and had no
-      // way to list sessions, start a turn or call the command runner — the
-      // things `foxHost` exists to expose.
-      //
-      // Installed after plugin loading so `plugins.active()` sees the real list,
-      // and before the first frame so a region can call it immediately.
-      if (config) {
-        try {
-          const { installHostApi, updateHostApiConfig } = await import("./gateway/host.ts");
-          installHostApi(config, provider);
-          pushHostConfig = updateHostApiConfig;
-        } catch {
-          /* the API is a convenience; a failure must not stop the TUI opening */
-        }
       }
 
 
