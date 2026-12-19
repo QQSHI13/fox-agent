@@ -15,7 +15,7 @@ import { ConfigError, errMsg } from "./core/errors.ts";
 import { assertNever } from "./core/events.ts";
 
 import { runTurnCore } from "./loop/turn.ts";
-import { attachHost, detachHost } from "./loop/steer.ts";
+import { abortTurn, adoptTurnController, attachHost, detachHost } from "./loop/steer.ts";
 import { resolveChat } from "./providers/index.ts";
 import { setActiveEndpoint } from "./providers/models.ts";
 import {
@@ -677,10 +677,6 @@ async function plainLoop(state: HarnessState) {
 
   let busy = false;
   const queued: string[] = [];
-  // the in-flight turn's AbortController, so a SIGINT (ctrl+c) aborts the
-  // provider call instead of killing the whole process — non-null only while
-  // a turn runs
-  let currentAbort: AbortController | null = null;
 
   /**
    * Create the session row on demand.
@@ -701,29 +697,64 @@ async function plainLoop(state: HarnessState) {
     return id;
   };
 
-  /**
-   * Render one turn to the terminal, yielding its events.
-   *
-   * The spinner, the busy flag and the SIGINT wiring live here so a typed
-   * message and a steered one (core starts that turn — src/loop/steer.ts) look
-   * and behave identically. A generator because core consumes it.
-   */
-  async function* miniTurnStream(raw: string, signal: AbortSignal, extra?: { continuationParentId?: string }): AsyncGenerator<import("./core/events.ts").AgentEvent> {
+  // ---- turn rendering: ONE renderer for typed and steered turns ------------
+  //
+  // A typed prompt (sendMini) and a steered message (core starts that turn —
+  // src/loop/steer.ts) paint through renderMiniEvent, so the two paths look and
+  // behave identically. The spinner and the busy flag live here, outside the
+  // turn stream, because the renderer is now just a sink on the host.
+  const spinChars = color ? ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"] : ["-","\\","|","/"];
+  let spinTimer: ReturnType<typeof setInterval> | undefined;
+  let spinIdx = 0;
+  let gotOutput = false;
+
+  const stopSpinner = (): void => {
+    if (spinTimer) clearInterval(spinTimer);
+    spinTimer = undefined;
+    if (color) process.stderr.write("\r\x1b[K"); // clear the spinner line
+  };
+
+  /** A turn is starting: busy on, spinner running (colored terminals only). */
+  const beginMiniTurn = (): void => {
     busy = true;
-    const spinChars = color ? ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"] : ["-","\\","|","/"];
-    let spinIdx = 0;
-    let gotOutput = false;
-    const spinTimer = setInterval(() => {
+    gotOutput = false;
+    spinIdx = 0;
+    spinTimer = setInterval(() => {
       if (!color || gotOutput) return; // stop once real output starts streaming
       process.stderr.write(`\r${st.cyan(spinChars[spinIdx++ % spinChars.length])} thinking…   `);
     }, 80);
     (spinTimer as { unref?: () => void }).unref?.();
+  };
+
+  /** One event -> the terminal. Pure rendering. */
+  const renderMiniEvent = (ev: import("./core/events.ts").AgentEvent): void => {
+    if (ev.type === "text" && !gotOutput) {
+      gotOutput = true;
+      stopSpinner(); // clear the spinner before the text
+    }
+    emitHuman(ev, color);
+  };
+
+  /** The turn is over: spinner off, busy clear. */
+  const endMiniTurn = (): void => {
+    stopSpinner();
+    busy = false;
+  };
+
+  /** Send text the USER typed: consume core's turn stream, owning the abort. */
+  const sendMini = async (raw: string): Promise<void> => {
+    const ac = new AbortController();
+    const sid = ensureSession();
+    // Core's abort path reads the controller it was handed (loop/steer.ts), so
+    // SIGINT can use abortTurn for a typed turn exactly like a steered one.
+    adoptTurnController(sid, ac);
+    // state.provider is read live — /model and /login REPLACE it, and a
+    // captured copy would keep calling the old model/endpoint/key forever.
+    // @path mentions inline file text, as in the TUI.
+    const text = expandMentions(raw, state.cwd).text;
+    beginMiniTurn();
     try {
-      // state.provider is read live — /model and /login REPLACE it, and a
-      // captured copy would keep calling the old model/endpoint/key forever.
-      // @path mentions inline file text, as in the TUI.
-      const text = expandMentions(raw, state.cwd).text;
-      for await (const ev of runTurnCore(ensureSession(), state.provider, text, signal, {
+      for await (const ev of runTurnCore(sid, state.provider, text, ac.signal, {
         maxSteps: config?.maxSteps,
         source: "mini",
         retryLimit: config?.retryLimit,
@@ -732,41 +763,16 @@ async function plainLoop(state: HarnessState) {
         projectInstructions: config?.projectInstructions,
         config,
         chat: resolveChat,
-        // set when this turn answers a backgrounded tool result that already
-        // landed: runTurnCore appends no duplicate user message
-        ...(extra?.continuationParentId ? { continuationParentId: extra.continuationParentId } : {}),
       })) {
-        if (ev.type === "text" && !gotOutput) {
-          gotOutput = true;
-          clearInterval(spinTimer);
-          if (color) process.stderr.write("\r\x1b[K"); // clear the spinner before the text
-        }
-        emitHuman(ev, color);
-        yield ev;
+        renderMiniEvent(ev);
       }
     } catch (e) {
       console.error(`\nfox-agent error: ${errMsg(e)}`);
       throw e;
     } finally {
-      clearInterval(spinTimer);
-      if (color) process.stderr.write("\r\x1b[K"); // clear the spinner line
-      busy = false;
-      currentAbort = null;
+      endMiniTurn();
     }
     console.log();
-  }
-
-  /** Send text the USER typed: consume the renderer, owning the abort. */
-  const sendMini = async (raw: string): Promise<void> => {
-    const ac = new AbortController();
-    currentAbort = ac;
-    try {
-      for await (const _ev of miniTurnStream(raw, ac.signal)) {
-        // rendering happens inside miniTurnStream
-      }
-    } finally {
-      if (currentAbort === ac) currentAbort = null;
-    }
     const next = queued.shift();
     if (next !== undefined) await dispatchMini(next);
   };
@@ -777,10 +783,14 @@ async function plainLoop(state: HarnessState) {
       provider: () => state.provider,
       config: () => config,
       chat: resolveChat,
-      turn: (text, ctl, extra) => {
-        currentAbort = ctl;
-        return miniTurnStream(text, ctl.signal, extra);
+      // The turn is driven by core now: events arrive through the sink, and the
+      // busy/spinner bracket comes from the two hooks instead of the generator.
+      onTurnStart: () => beginMiniTurn(),
+      onTurnEnd: () => {
+        endMiniTurn();
+        console.log();
       },
+      sink: (ev) => renderMiniEvent(ev),
     });
 
   // a resumed session must already have a host, or a steer arriving while idle
@@ -852,12 +862,12 @@ async function plainLoop(state: HarnessState) {
     // readline 'close' on ctrl+d is the only exit. A second ctrl+c with no
     // turn running exits, matching the TUI's esc-then-esc-again.
     process.on("SIGINT", () => {
-      if (currentAbort) {
-        currentAbort.abort();
-      } else {
-        console.log();
-        rl.close();
-      }
+      // abortTurn reaches the controller of whichever turn is running — typed
+      // (adopted in sendMini) or steered (registered by core) — so one path
+      // covers both. No controller means nothing is running: exit.
+      if (state.sessionId && abortTurn(state.sessionId, "user interrupt")) return;
+      console.log();
+      rl.close();
     });
     rl.on("line", (line: string) => {
       void dispatchMini(line)
