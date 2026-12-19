@@ -120,9 +120,14 @@ A reload whose on-disk build id equals the booted one is a no-op (`reloaded: fal
 unless `force: true` — otherwise `/reload` would pay a fresh 30–45 s handshake for a
 binary that did not change.
 
-**Not yet wired:** nothing calls `poolReload()`. The TUI `/reload` still calls only
-`warmPool`; wiring it means reloading the pool only when the binary changed, and
-`/reload` should say so.
+**Wired** (`635f3ac`): the TUI `/reload` now calls `poolReload()` before warming, so a
+rebuilt binary is picked up without waiting for the daemon's idle exit. The daemon
+answers `reloaded: false` when nothing changed, so the call is always safe.
+
+**Server removal** (`635f3ac`): the daemon tracks what each live connection last
+declared (`declaredByConn`), serializes add/remove mutations, and prunes any slot no
+live connection declares any more (on a shrink or a disconnect). The last connection
+leaving keeps the pool — the idle timer still ends the daemon.
 
 Concurrent: `mcpRemoveServers` (`5e5c723`) and live host-api config (`22c6047`) both
 landed on this branch, each with its own test file.
