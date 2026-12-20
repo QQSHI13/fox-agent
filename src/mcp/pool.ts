@@ -467,7 +467,7 @@ export async function poolTools(
   if (!Object.keys(servers).length) {
     const cached = poolLinks.get(socketPath);
     if (cached && !cached.closed) {
-      await cached.request({ method: "catalog", servers, proto: PROTO });
+      await cached.request({ method: "catalog", servers, proto: PROTO }, CALL_TIMEOUT_MS);
     }
     return { tools: new Map(), warnings: [] };
   }
@@ -477,7 +477,7 @@ export async function poolTools(
   const link = await connectOrSpawn(socketPath);
   if (!link) return null;
 
-  const res = (await link.request({ method: "catalog", servers, proto: PROTO })) as
+  const res = (await link.request({ method: "catalog", servers, proto: PROTO }, CALL_TIMEOUT_MS)) as
     | { catalog?: Record<string, McpToolInfo[]>; error?: string }
     | undefined;
   if (!res || res.error || !res.catalog) {
@@ -531,7 +531,7 @@ export async function poolTools(
             arguments: args?.arguments,
             ...(tag ? { progress: tag } : {}),
             proto: PROTO,
-          })) as (ToolResult & { error?: string }) | undefined;
+          }, CALL_TIMEOUT_MS)) as (ToolResult & { error?: string }) | undefined;
           if (!out) return fail("error: mcp pool connection closed mid-call — the tool may have run, not retrying");
           if (out.error) return fail(`error: ${out.error}`);
           return { ok: out.ok, output: out.output, ...(out.media ? { media: out.media } : {}) };
@@ -566,7 +566,7 @@ export async function poolTools(
 export async function poolMcpStatus(servers: Record<string, McpServerConfig>): Promise<Record<string, unknown> | null> {
   const link = await connectOrSpawn(poolSocketPath());
   if (!link) return null;
-  const res = (await link.request({ method: "status", servers, proto: PROTO })) as { status?: Record<string, unknown>; error?: string } | undefined;
+  const res = (await link.request({ method: "status", servers, proto: PROTO }, CALL_TIMEOUT_MS)) as { status?: Record<string, unknown>; error?: string } | undefined;
   if (!res || res.error || !res.status) return null;
   return res.status;
 }
