@@ -150,6 +150,13 @@ export interface Config {
    * an explicit `false` opts out.
    */
   mcpSharedPool?: boolean;
+  /**
+   * Run turns on the shared session owner daemon (`src/owner/daemon.ts`) rather
+   * than in-process. Phase 2 of PLAN-single-owner: one process owns every turn,
+   * so two windows on one session cannot interleave writes. Off by default until
+   * every front end is routed.
+   */
+  ownerDaemon?: boolean;
   /** external agents (ACP `command`) available to the `task` tool, by name */
   agents: Record<string, ExternalAgentConfig>;
   /** language servers for post-edit diagnostics; overrides the built-in table by extension */
@@ -307,6 +314,7 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   requestTimeoutMs: 120_000,
   mcpServers: {},
   mcpSharedPool: true,
+  ownerDaemon: false,
   agents: {},
   lsp: {},
   diagnostics: true,
@@ -404,6 +412,7 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
   // an escape hatch for a machine with a pathological language server: any of
   // 0/false/no turns post-edit diagnostics off without touching a config file
   if (env.FOX_AGENT_DIAGNOSTICS !== undefined) cfg.diagnostics = !/^(0|false|no)$/i.test(env.FOX_AGENT_DIAGNOSTICS.trim());
+  if (env.FOX_AGENT_OWNER_DAEMON !== undefined) cfg.ownerDaemon = /^(1|true|yes)$/i.test(env.FOX_AGENT_OWNER_DAEMON.trim());
   if (env.FOX_AGENT_THEME?.trim()) cfg.theme = env.FOX_AGENT_THEME.trim();
   const effort = env.FOX_AGENT_REASONING_EFFORT?.trim();
   if (isReasoningEffort(effort)) cfg.reasoningEffort = effort;
@@ -435,7 +444,7 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
 const KNOWN_KEYS = new Set([
   "model", "baseUrl", "apiKey", "provider", "maxSteps", "retryLimit", "compactWarnAt", "compactCtxOnlyAt",
   "compaction", "compactKeepTurns", "compactModel",
-  "requestTimeoutMs", "diagnostics", "mcpServers", "mcpSharedPool", "agents", "lsp", "plugins", "skills",
+  "requestTimeoutMs", "diagnostics", "mcpServers", "mcpSharedPool", "ownerDaemon", "agents", "lsp", "plugins", "skills",
   "providers", "disabledPlugins", "toolOutputCap", "readCap", "toolPresentationCap", "sessionListLimit",
   "searchLimit", "searchHidden", "mediaWebp",
   "tuiCollapsedChars", "tuiKeptChars", "tuiScrollbar", "tuiScrollStep", "statusBar", "tuiFrameMs", "theme", "contextMarkers", "acpHistory",
@@ -517,6 +526,7 @@ function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "glob
   if (typeof t.requestTimeoutMs === "number" && t.requestTimeoutMs >= 0) cfg.requestTimeoutMs = Math.floor(t.requestTimeoutMs);
   if (typeof t.diagnostics === "boolean") cfg.diagnostics = t.diagnostics;
   if (typeof t.mcpSharedPool === "boolean") cfg.mcpSharedPool = t.mcpSharedPool;
+  if (typeof t.ownerDaemon === "boolean") cfg.ownerDaemon = t.ownerDaemon;
   if (typeof t.toolOutputCap === "number" && t.toolOutputCap >= 1000) cfg.toolOutputCap = Math.floor(t.toolOutputCap);
   if (typeof t.readCap === "number" && t.readCap >= 1000) cfg.readCap = Math.floor(t.readCap);
   if (typeof t.searchLimit === "number" && t.searchLimit >= 1) cfg.searchLimit = Math.floor(t.searchLimit);
