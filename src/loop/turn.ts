@@ -8,7 +8,6 @@ import type { AgentEvent } from "../core/events.ts";
 import type { Tool, ToolContext, ToolResult, PtyState } from "../core/tool.ts";
 import { validateArgs } from "../core/tool.ts";
 import { defaultOwner, type TurnOwner } from "./steer.ts";
-import { acquireTurnLock, releaseTurnLock, foreignLock } from "../store/lock.ts";
 import type { Config } from "../core/config.ts";
 import { defaultConfig, effectiveConfigPath } from "../core/config.ts";
 import type { FoxPlugin } from "../plugins/types.ts";
@@ -25,8 +24,8 @@ import { cutHead, cutTail } from "../core/text.ts";
 export interface TurnOptions {
   maxSteps?: number;
   /**
-   * Which surface is running this turn ("tui" | "acp"), so a refusal
-   * from another process can name what it is looking at. Cosmetic only.
+   * Which surface is running this turn ("tui" | "acp"). Cosmetic: it rides the
+   * owner protocol so a refusal can name the surface, and is otherwise unused.
    */
   lockKind?: string;
   retryLimit?: number;
@@ -513,18 +512,6 @@ export async function* runTurnCore(
   signal?: AbortSignal,
   opts: TurnOptions = {},
 ): AsyncGenerator<AgentEvent> {
-  // The turn marker is claimed HERE, not where a session is opened: it exists
-  // only for the duration of a turn, so an idle session is free for any client
-  // to write. Claiming it is also what makes the interleaving refusal honest —
-  // a caller that reached this point really was about to write.
-  if (!acquireTurnLock(sessionId, opts.lockKind)) {
-    const holder = foreignLock(sessionId);
-    throw new FoxError(
-      holder
-        ? `a turn is already running in another fox-agent process (${holder.kind}, pid ${holder.pid}) for this session — wait for it to finish`
-        : "a turn is already running for this session",
-    );
-  }
   const owner = opts.owner ?? defaultOwner;
   owner.turnStarted(sessionId);
   // The full-content projection is worth keeping resident for the whole turn
@@ -537,7 +524,6 @@ export async function* runTurnCore(
     yield* turnBody(sessionId, cfg, userText, signal, opts);
   } finally {
     owner.turnEnded(sessionId);
-    releaseTurnLock(sessionId);
     releaseModelView(sessionId);
     // the assembled-history cache holds a whole visible transcript, not just
     // one node: drop it with the projection it was derived from

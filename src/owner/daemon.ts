@@ -8,10 +8,10 @@
  * and its events are BROADCAST to every connection subscribed to that session —
  * that is what makes two windows render one turn live.
  *
- * Why a daemon at all: today every fox process has its own module-level steer
- * state and a PID-file lock (`store/lock.ts`) to keep two writers from
- * interleaving one session's transcript. Once one process owns every turn, that
- * state is in-process state and the lock has nothing left to arbitrate.
+ * Why a daemon at all: without one every fox process has its own steer state
+ * and needs a cross-process lock to keep two writers from interleaving one
+ * session's transcript. Once one process owns every turn, that state is
+ * in-process state and no lock is needed at all.
  *
  * Spawn: on demand, same shape as the MCP pool — the client probes for an
  * answering socket first so a live daemon is never displaced, and a socket file

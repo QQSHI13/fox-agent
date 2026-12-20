@@ -357,72 +357,75 @@ describe("acp server: cancellation", () => {
 });
 
 describe("acp server: session lifecycle", () => {
-  test("a prompt is refused while another process runs a TURN here", async () => {
-    // The lock is turn-scoped (src/store/lock.ts): it exists only while a turn
-    // runs, so what must be refused is a SECOND turn on the same transcript,
-    // not a second opener. pid 1 is alive-but-unsignalable, which lock.ts reads
-    // as a live holder.
-    const { writeFileSync, mkdirSync } = await import("node:fs");
-    mkdirSync(join(home, "locks"), { recursive: true });
-    const app = await build([textTurn("should never run")]);
+  test("a prompt is refused while a turn is already running for this session", async () => {
+    // One writer per session's transcript: a second prompt on the same session
+    // while a turn is in flight is refused up front instead of interleaving.
+    // (With the owner daemon on, the daemon owns that refusal; in-process this
+    // guard is what answers.)
+    const { buildAgent } = await import("../src/acp/server.ts");
+    const hang = async function* (
+      _cfg: unknown,
+      _messages: unknown,
+      _tools: unknown,
+      signal?: AbortSignal,
+    ): AsyncGenerator<StreamEvent> {
+      yield { type: "text", delta: "starting" };
+      await new Promise<void>((resolve) => {
+        signal?.addEventListener("abort", () => resolve());
+      });
+    };
+    const app = buildAgent({ config: cfg(), provider: provider(), chat: hang as never });
     const out = await withAgent(app, async (agent) => {
       const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      writeFileSync(join(home, "locks", `${s.sessionId}.json`), JSON.stringify({ pid: 1, kind: "tui", ts: Date.now() }));
+      const first = agent.request(acp.methods.agent.session.prompt, {
+        sessionId: s.sessionId,
+        prompt: [{ type: "text", text: "first" }],
+      });
+      // wait until the turn is live before asking for a second one
       let refused = "";
-      try {
-        await agent.request(acp.methods.agent.session.prompt, {
-          sessionId: s.sessionId,
-          prompt: [{ type: "text", text: "hello" }],
-        });
-      } catch (e) {
-        refused = (e as Error).message;
+      for (let i = 0; i < 100 && !refused; i++) {
+        await Bun.sleep(10);
+        try {
+          await agent.request(acp.methods.agent.session.prompt, {
+            sessionId: s.sessionId,
+            prompt: [{ type: "text", text: "second" }],
+          });
+        } catch (e) {
+          refused = (e as Error).message;
+        }
       }
+      await agent.notify(acp.methods.agent.session.cancel, { sessionId: s.sessionId });
+      await first;
       return { id: s.sessionId, refused };
     });
-    expect(out.refused).toContain("another fox-agent process");
-    expect(out.refused).toContain("tui");
-    // nothing was written: the session has no user message
+    expect(out.refused).toBeTruthy();
+    // only the first message was written; the refused prompt appended nothing
     const db = await import("../src/store/db.ts");
-    expect(db.allMessages(out.id).length).toBe(0);
+    const users = db.allMessages(out.id).filter((m) => m.role === "user");
+    expect(users.length).toBe(1);
+    expect(users[0].content).toBe("first");
   });
 
-  test("an idle session is adoptable, and promptable the moment the other turn ends", async () => {
-    // THE POINT OF TURN-SCOPED LOCKING: adopting (load/resume) never conflicts,
-    // and neither does prompting while nobody is mid-turn. A second client is a
-    // spectator only for exactly as long as the other process is actually busy.
-    const { writeFileSync, mkdirSync, rmSync } = await import("node:fs");
-    mkdirSync(join(home, "locks"), { recursive: true });
+  test("an idle session is adoptable, and promptable", async () => {
+    // Adopting (load/resume) a session is always allowed, and an idle session —
+    // nobody mid-turn — accepts the next prompt: a second opener is not a
+    // permanent spectator.
     const app = await build([textTurn("answered")]);
     const out = await withAgent(app, async (agent) => {
       const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      const marker = join(home, "locks", `${s.sessionId}.json`);
-      writeFileSync(marker, JSON.stringify({ pid: 1, kind: "tui", ts: Date.now() }));
-      // 1. LOAD succeeds: the other process holds a turn, not the session
       await agent.request(acp.methods.agent.session.load, { sessionId: s.sessionId, cwd: work, mcpServers: [] });
-      // 2. prompt is refused while that turn is live
-      let refused = "";
-      try {
-        await agent.request(acp.methods.agent.session.prompt, {
-          sessionId: s.sessionId,
-          prompt: [{ type: "text", text: "hello" }],
-        });
-      } catch (e) {
-        refused = (e as Error).message;
-      }
-      // 3. the other turn finishes — the very next prompt is accepted
-      rmSync(marker, { force: true });
       const res = await agent.request(acp.methods.agent.session.prompt, {
         sessionId: s.sessionId,
         prompt: [{ type: "text", text: "hello" }],
       });
-      return { id: s.sessionId, refused, stop: res.stopReason };
+      return { id: s.sessionId, stop: res.stopReason };
     });
-    expect(out.refused).toContain("another fox-agent process");
     expect(out.stop).toBe("end_turn");
     // the accepted turn really wrote the message
     const db = await import("../src/store/db.ts");
     expect(db.allMessages(out.id).some((m) => m.role === "user")).toBe(true);
   });
+
 
 
   test("new/list/fork/resume/delete all run against the real store", async () => {

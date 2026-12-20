@@ -211,18 +211,18 @@ export interface HarnessState {
    */
   pickSessionOnBoot?: boolean;
   /**
-   * This process opened a session another live process (TUI, ACP) already
-   * holds — see src/store/lock.ts. The viewer may draft and run read-only
-   * commands, but nothing may be sent and nothing may mutate the session.
+   * A turn is running for this session somewhere else (the owner daemon says
+   * so). The viewer may draft and run read-only commands, but nothing may be
+   * sent and nothing may mutate the session.
    */
   readOnly?: boolean;
 }
 
 /**
  * What a read-only viewer may run. Everything else either sends to the agent
- * or writes to the session/config, both owned by the process holding the lock.
- * /new and /fork are allowed: both target a NEW session (which this process
- * then owns via switchSession -> attachLock); they never write the locked one.
+ * or writes to the session/config, both owned by the process running the turn.
+ * /new and /fork are allowed: both target a NEW session; they never write the
+ * busy one.
  */
 export const READONLY_COMMANDS = new Set(["/help", "/?", "/todo", "/todos", "/sessions", "/usage", "/mcp", "/exit", "/quit", "/new", "/fork"]);
 

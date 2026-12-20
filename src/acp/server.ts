@@ -29,11 +29,12 @@ import {
   type MessageRow,
 } from "../store/db.ts";
 import { projectView } from "../context/view.ts";
-import { releaseLock, foreignLock } from "../store/lock.ts";
+
 import type { Config, McpServerConfig } from "../core/config.ts";
 import type { ProviderConfig, ChatFn } from "../providers/types.ts";
 import { availableProviders, resolveChat } from "../providers/index.ts";
 import { runTurnRouted } from "../owner/route.ts";
+import { runningRemote } from "../owner/client.ts";
 import { attachHost, detachHost, abortTurn, turnRunning, releaseSteer, waitQuiescent, adoptTurnController } from "../loop/steer.ts";
 import { shutdownTools } from "../tools/index.ts";
 import { lookupModel } from "../providers/models.ts";
@@ -50,7 +51,7 @@ export interface AcpServerOptions {
 }
 
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
-/** Client-controlled ids must never become paths (locks/../../x). */
+/** Client-controlled ids must never become paths (sessions/../../x). */
 function checkId(id: string): void {
   if (!SAFE_ID.test(id)) throw RequestError.invalidParams(undefined, `invalid session id`);
 }
@@ -317,24 +318,7 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     sessionClients.delete(sessionId);
   }
 
-  /**
-   * Take this session's turn lock, or refuse the request that needs it.
-   *
-   * The lock is TURN-scoped (src/store/lock.ts): opening, loading or resuming a
-   * session takes nothing, because an idle session is writable by any client —
-   * that is what makes a second opener usable instead of a permanent spectator.
-   * What must not overlap is a TURN, and `runTurnCore` claims the marker around
-   * exactly that. This check exists so the client gets a protocol error naming
-   * the holder instead of a turn that fails a moment later.
-   */
-  function takeLock(sessionId: string): void {
-    const holder = foreignLock(sessionId);
-    if (!holder) return;
-    throw RequestError.invalidParams(
-      undefined,
-      `a turn is already running in another fox-agent process (${holder.kind}, pid ${holder.pid}) for this session — wait for it to finish, or fork this session`,
-    );
-  }
+
 
 
   /** One turn event -> the client's `session/update` notifications. */
@@ -623,7 +607,6 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       abortTurn(params.sessionId, "session deleted");
       releaseSteer(params.sessionId);
       await shutdownTools(params.sessionId);
-      releaseLock(params.sessionId);
       if (!deleteSession(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId);
       forget(params.sessionId);
       return {};
@@ -634,7 +617,6 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       detachHost(params.sessionId);
       releaseSteer(params.sessionId);
       await shutdownTools(params.sessionId);
-      releaseLock(params.sessionId);
       forget(params.sessionId);
       return {};
     })
@@ -655,9 +637,15 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       if (!session) throw RequestError.resourceNotFound(params.sessionId);
       if (turnRunning(params.sessionId)) throw RequestError.invalidParams(undefined, "a prompt is already running for this session");
       // #11: a TURN another live process is running is theirs to finish — a
-      // second writer appending mid-turn would interleave one transcript. The
-      // lock is turn-scoped, so an idle session is promptable from here.
-      takeLock(params.sessionId);
+      // second writer appending mid-turn would interleave one transcript. With
+      // the owner daemon on, ONE process owns every turn, so there is no
+      // second writer to referee; the daemon's own refusal is the answer.
+      if (config.ownerDaemon && (await runningRemote(params.sessionId))) {
+        throw RequestError.invalidParams(
+          undefined,
+          `a turn is already running in another fox-agent window for this session — wait for it to finish, or fork this session`,
+        );
+      }
       // `fox --acp` is launched before the missing-key check (see src/cli.ts), so
       // a keyless install reaches here. Say so in the protocol's own terms — an
       // editor renders `auth_required` as an actionable message, whereas the

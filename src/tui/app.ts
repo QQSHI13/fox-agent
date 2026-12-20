@@ -44,7 +44,7 @@ import { costSegment } from "../plugins/bundled/cost.ts";
 import { listSessions } from "../store/db.ts";
 import { sessionsDir } from "../core/paths.ts";
 import { allMessages, allMessagesLite, appendOps, applyViewOps, createSession, forkSession, getMessage, getSession, kvGet, kvSet, pinSession, unpinSession, type MessageRow } from "../store/db.ts";
-import { releaseLock, foreignLock } from "../store/lock.ts";
+
 import {
   runSlashCommand,
   COMMANDS,
@@ -1530,17 +1530,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     return !!state.pendingSession && !state.sessionId;
   }
 
-  /**
-   * Re-read the session's turn marker and mirror the answer into `readOnly`.
-   *
-   * The lock is TURN-scoped (src/store/lock.ts): it exists only while some
-   * process runs a turn here, so read-only is a live condition that comes and
-   * goes, not a property of having opened the session. The boot-time call seeds
-   * the flag; the poll in run() keeps it current — a second TUI becomes fully
-   * usable the moment the other process's turn ends.
-   */
   /** Steers the owner daemon has queued for this session, mirrored on the poll. */
   let remoteSteers: string[] = [];
+
+  /**
+   * Ask the owner whether a turn is live here and mirror the answer into
+   * `readOnly`. Read-only is a live condition — it comes and goes with the
+   * owner's turn — so the boot call seeds it and the poll keeps it current.
+   */
 
   function applyReadOnly(ro: boolean, id: string, announce: boolean, who?: string) {
     if (ro === state.readOnly) return;
@@ -1584,10 +1581,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   function refreshLock(id: string, announce = true) {
     if (state.config?.ownerDaemon) {
       void refreshLockRemote(id, announce).catch(() => {});
-      return;
     }
-    const holder = foreignLock(id);
-    applyReadOnly(!!holder, id, announce, holder ? `${holder.kind} (pid ${holder.pid})` : undefined);
   }
 
   /** Mirror the owner's parked steers for the dock rows (daemon mode). */
@@ -1638,7 +1632,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // release what it holds (the bundled pty plugin kills its tmux session here)
       void import("../plugins/load.ts").then((m) => m.fireSessionEnd(state.sessionId, "switch")).catch(() => {});
       unpinSession(state.sessionId);
-      releaseLock(state.sessionId);
       detachTuiHost(state.sessionId);
       if (state.config?.ownerDaemon) void sessionEndRemote(state.sessionId).catch(() => {});
     }
@@ -2506,9 +2499,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     try {
       if (state.sessionId) unpinSession(state.sessionId);
     } catch {}
-    try {
-      if (state.sessionId) releaseLock(state.sessionId);
-    } catch {}
+
     try {
       // clear any OSC 9;4 progress the terminal still shows (quit mid-turn)
       term.progress(0);
