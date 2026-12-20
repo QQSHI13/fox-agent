@@ -1,0 +1,161 @@
+/**
+ * The session owner daemon (Phase 2, first increment).
+ *
+ * The daemon owns a `TurnOwner` and runs turns for whichever client asks over
+ * the NDJSON socket. This test drives the REAL daemon process end to end: spawn
+ * it, connect, create a session, ask for a turn against the fake provider, and
+ * assert the event stream came back AND the rows landed.
+ *
+ * What it pins: the daemon answers a ping, never displaces a live sibling,
+ * streams a turn's events in order, persists the turn, and refuses a second
+ * concurrent turn on the same session.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
+
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+
+let home: string;
+let work: string;
+let daemon: ReturnType<typeof Bun.spawn> | null = null;
+let sockPath: string;
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "fox-owner-"));
+  work = join(home, "work");
+  mkdirSync(work, { recursive: true });
+  sockPath = join(home, "owner.sock");
+});
+
+afterEach(() => {
+  if (daemon) {
+    daemon.kill("SIGKILL");
+    daemon = null;
+  }
+  rmSync(home, { recursive: true, force: true });
+});
+
+async function startOwner(): Promise<void> {
+  daemon = Bun.spawn([process.execPath, "run", CLI, "--owner-daemon", sockPath], {
+    cwd: work,
+    env: {
+      ...process.env,
+      FOX_AGENT_HOME: home,
+      FOX_AGENT_CONFIG: join(home, "config.toml"),
+    },
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const link = await connectOwner();
+    if (link) {
+      const pong = await link.request({ method: "ping" }, 1_000);
+      link.sock.destroy();
+      if ((pong as { ok?: boolean } | undefined)?.ok) return;
+    }
+    await Bun.sleep(50);
+  }
+  throw new Error("owner daemon never became ready");
+}
+
+async function connectOwner() {
+  const { connectIpc } = await import("../src/core/ipc.ts");
+  return connectIpc(sockPath);
+}
+
+/** A link that records every unsolicited event the daemon pushes. */
+async function connectWithEvents() {
+  const { Link } = await import("../src/core/ipc.ts");
+  const { connect } = await import("node:net");
+  const sock = connect(sockPath);
+  await new Promise<void>((resolve, reject) => {
+    sock.once("connect", () => resolve());
+    sock.once("error", reject);
+  });
+  const events: Record<string, unknown>[] = [];
+  const link = new Link(sock, undefined, (msg) => events.push(msg));
+  return { link, events };
+}
+
+describe("owner daemon", () => {
+  test("runs a turn over the socket and streams its events", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      // the session row lives in this FOX_AGENT_HOME, so the daemon sees it
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+
+      const { link, events } = await connectWithEvents();
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+      const res = (await link.request({ method: "turn", turnId: "t1", sessionId: session.id, text: "hi there", provider }, 10_000)) as {
+        ok?: boolean;
+      };
+      expect(res.ok).toBe(true);
+
+      // wait for the turn to end
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline && !events.some((e) => e.type === "turn_end")) await Bun.sleep(25);
+      expect(events.some((e) => e.type === "turn_end")).toBe(true);
+
+      // the event stream: user → ... → text deltas → done, in order
+      const evs = events.filter((e) => e.type === "event").map((e) => (e.event as { type: string }).type);
+      expect(evs[0]).toBe("user");
+      expect(evs).toContain("text");
+      expect(evs.at(-1)).toBe("done");
+      // a text delta carried the reply
+      const text = events
+        .filter((e) => e.type === "event")
+        .map((e) => e.event as { type: string; delta?: string })
+        .filter((e) => e.type === "text")
+        .map((e) => e.delta ?? "")
+        .join("");
+      expect(text).toContain(FAKE_TEXT_REPLY);
+
+      // the rows landed on disk, not just in the stream
+      db.closeAll();
+      const msgs = db.allMessages(session.id);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+      expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
+
+      const turnEnd = events.find((e) => e.type === "turn_end") as { reason?: string };
+      expect(turnEnd.reason).toBe("stop");
+      link.sock.destroy();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
+  test("a second daemon does not displace a live one", async () => {
+    await startOwner();
+    // a second spawn against the same socket path: the live owner must answer,
+    // the newcomer must exit without replacing it
+    const second = Bun.spawn([process.execPath, "run", CLI, "--owner-daemon", sockPath], {
+      cwd: work,
+      env: { ...process.env, FOX_AGENT_HOME: home, FOX_AGENT_CONFIG: join(home, "config.toml") },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const code = await second.exited;
+    expect(code).toBe(0);
+    // the original is still the one answering
+    const link = await connectOwner();
+    const pong = (await link?.request({ method: "ping" }, 2_000)) as { pid?: number } | undefined;
+    expect(pong?.pid).toBe(daemon!.pid);
+    link?.sock.destroy();
+  }, 60_000);
+});

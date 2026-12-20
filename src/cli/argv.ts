@@ -41,6 +41,7 @@ export function parseArgv(argv: string[]): Parsed {
     "--config",
     "--port",
     "--mcp-pool",
+    "--owner-daemon",
     "-p",
     "--print",
   ]);

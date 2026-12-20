@@ -81,6 +81,14 @@ async function entry(): Promise<void> {
     return runPoolDaemon(poolPath);
   }
 
+  // The session owner daemon (owner/daemon.ts): internal argv, spawned by a
+  // client, never typed — checked before the flag parser can reject it.
+  const ownerPath = parsed.flags.get("owner-daemon");
+  if (typeof ownerPath === "string" && ownerPath) {
+    const { runOwnerDaemon } = await import("./owner/daemon.ts");
+    return runOwnerDaemon(ownerPath);
+  }
+
   // The two answers that need no application. Both return before app.ts is
   // imported, which is the whole point of this file.
   if (parsed.flags.get("version")) return console.log(VERSION);
