@@ -430,6 +430,10 @@ export class TurnOwner {
       // their own loop inside their renderer, which is what kept the turn, its
       // ownership and its painting tangled together.
       const stream = runTurnCore(sessionId, host.provider(), text, ctl.signal, {
+        // THIS owner, not the module default: a daemon driving a steered turn
+        // must bracket it in its own registry, or a second client's turn could
+        // start on top of it.
+        owner: this,
         maxSteps: cfg?.maxSteps,
         source: "steer",
         retryLimit: cfg?.retryLimit,
