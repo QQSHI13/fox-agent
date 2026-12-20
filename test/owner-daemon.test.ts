@@ -291,3 +291,42 @@ describe("owner broadcasts one turn to every subscriber", () => {
     }
   }, 60_000);
 });
+
+describe("subscribeSession", () => {
+  test("a second window receives a turn it did not start", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+      const { runTurnRemote, subscribeSession, closeOwner } = await import("../src/owner/client.ts");
+
+      const seen: string[] = [];
+      let ended = false;
+      const off = await subscribeSession(session.id, (msg) => {
+        if (msg.type === "event") seen.push((msg.event as { type: string }).type);
+        if (msg.type === "turn_end") ended = true;
+      }, sockPath);
+
+      const provider = { baseUrl: fake.baseUrl, apiKey: "test", model: "test-model", provider: "openai-compatible" };
+      for await (const _ev of runTurnRemote(sockPath, session.id, provider, "from window one", { source: "owner" })) {
+        // window one is just the asker here
+      }
+
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline && !ended) await Bun.sleep(25);
+      expect(ended).toBe(true);
+      expect(seen).toContain("text");
+      expect(seen).toContain("done");
+
+      off();
+      closeOwner();
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+});

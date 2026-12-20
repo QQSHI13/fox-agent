@@ -109,6 +109,36 @@ export interface RemoteTurnOptions {
 }
 
 /**
+ * Receive every turn event the owner broadcasts for one session.
+ *
+ * This is what makes a second window render another window's turn live: the
+ * asker's events are broadcast to all subscribers (see daemon `publish`). The
+ * callback gets raw wire messages — `event` (an AgentEvent), `turn_end`, or
+ * `error` — so a caller can map them onto whatever its front end renders.
+ *
+ * Returns the unsubscribe function; it unsubscribes and detaches on the wire.
+ */
+export async function subscribeSession(
+  sessionId: string,
+  onMessage: (msg: Record<string, unknown>) => void,
+  sockPath = ownerSocketPath(),
+): Promise<() => void> {
+  const link = await connectOrSpawnOwner(sockPath);
+  if (!link) return () => {};
+  const prev = link.onEvent;
+  const onEvent = (msg: Record<string, unknown>) => {
+    prev?.(msg);
+    if (msg.sessionId === sessionId) onMessage(msg);
+  };
+  link.onEvent = onEvent;
+  await link.request({ method: "subscribe", sessionId }, 2_000);
+  return () => {
+    if (link.onEvent === onEvent) link.onEvent = prev;
+    void link.request({ method: "unsubscribe", sessionId }, 2_000);
+  };
+}
+
+/**
  * Run a turn on the owner and yield its events — the same stream shape as
  * `runTurnCore`, so a consumer does not change when the transport does.
  *
