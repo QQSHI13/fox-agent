@@ -4,7 +4,7 @@ import type { ProviderConfig } from "../providers/types.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { UiBridge } from "../core/ui.ts";
-import { runTurnCore } from "./turn.ts";
+import { runTurnRouted } from "../owner/route.ts";
 export { VERSION } from "./prompt.ts";
 
 export async function* runTurn(
@@ -17,7 +17,7 @@ export async function* runTurn(
   lockKind?: string,
   continuationParentId?: string,
 ): AsyncGenerator<AgentEvent> {
-  yield* runTurnCore(sessionId, cfg, userText, signal, {
+  yield* runTurnRouted(sessionId, cfg, userText, signal, {
     maxSteps: config?.maxSteps,
     lockKind,
     // the facade's only callers are the TUI and the CLI, and both name their

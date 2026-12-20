@@ -33,7 +33,7 @@ import { releaseLock, foreignLock } from "../store/lock.ts";
 import type { Config, McpServerConfig } from "../core/config.ts";
 import type { ProviderConfig, ChatFn } from "../providers/types.ts";
 import { availableProviders, resolveChat } from "../providers/index.ts";
-import { runTurnCore } from "../loop/turn.ts";
+import { runTurnRouted } from "../owner/route.ts";
 import { attachHost, detachHost, abortTurn, turnRunning, releaseSteer, waitQuiescent, adoptTurnController } from "../loop/steer.ts";
 import { shutdownTools } from "../tools/index.ts";
 import { lookupModel } from "../providers/models.ts";
@@ -378,7 +378,7 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     // pin exists to prevent.
     pinSession(sessionId);
     try {
-      for await (const ev of runTurnCore(sessionId, turnProvider, text, signal, {
+      for await (const ev of runTurnRouted(sessionId, turnProvider, text, signal, {
         maxSteps: config.maxSteps,
         lockKind: "acp",
         source: "acp",

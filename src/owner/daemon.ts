@@ -116,6 +116,14 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
             for await (const ev of runTurnCore(sessionId, provider, text, ctl.signal, {
               owner,
               config,
+              // a client ships only its config; the per-turn knobs the facade
+              // normally copies out of it are derived here so a routed turn
+              // behaves exactly like the in-process one it replaced
+              maxSteps: config?.maxSteps,
+              retryLimit: config?.retryLimit,
+              compactWarnAt: config?.compactWarnAt,
+              compactCtxOnlyAt: config?.compactCtxOnlyAt,
+              projectInstructions: config?.projectInstructions,
               source: typeof msg.source === "string" ? (msg.source as string) : "owner",
               lockKind: typeof msg.lockKind === "string" ? (msg.lockKind as string) : undefined,
               ...(typeof msg.continuationParentId === "string"

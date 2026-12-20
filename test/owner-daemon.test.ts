@@ -320,6 +320,85 @@ describe("owner control helpers", () => {
   }, 60_000);
 });
 
+describe("turn routing", () => {
+  test("runTurnRouted sends the turn to the owner when ownerDaemon is on", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const { defaultConfig } = await import("../src/core/config.ts");
+      const { runTurnRouted } = await import("../src/owner/route.ts");
+      const session = db.createSession(work, "test-model");
+      const provider = { baseUrl: fake.baseUrl, apiKey: "test", model: "test-model", provider: "openai-compatible" };
+      const config = defaultConfig({
+        ownerDaemon: true,
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      });
+
+      const seen: string[] = [];
+      let text = "";
+      for await (const ev of runTurnRouted(session.id, provider, "routed hello", undefined, {
+        config,
+        source: "owner",
+        ownerSockPath: sockPath,
+      })) {
+        seen.push(ev.type);
+        if (ev.type === "text") text += ev.delta;
+      }
+      expect(seen[0]).toBe("user");
+      expect(seen).toContain("text");
+      expect(seen.at(-1)).toBe("done");
+      expect(text).toContain(FAKE_TEXT_REPLY);
+
+      // the DAEMON wrote the rows, not this process
+      db.closeAll();
+      const msgs = db.allMessages(session.id);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+      expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
+
+      const { closeOwner } = await import("../src/owner/client.ts");
+      closeOwner();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
+  test("an injected chat keeps the turn in-process even with ownerDaemon on", async () => {
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const { defaultConfig } = await import("../src/core/config.ts");
+    const { runTurnRouted } = await import("../src/owner/route.ts");
+    const session = db.createSession(work, "test-model");
+    const config = defaultConfig({ ownerDaemon: true });
+    const provider = { baseUrl: "http://127.0.0.1:1", apiKey: "test", model: "test-model", provider: "openai-compatible" };
+    const chat = async function* () {
+      yield { type: "text", delta: "local reply" };
+      yield { type: "done", reason: "stop" };
+    };
+    const seen: string[] = [];
+    for await (const ev of runTurnRouted(session.id, provider, "local hello", undefined, {
+      config,
+      chat: chat as never,
+      registryOverride: new Map(),
+      ownerSockPath: join(home, "no-daemon.sock"),
+    })) {
+      seen.push(ev.type);
+    }
+    expect(seen).toContain("text");
+    expect(seen.at(-1)).toBe("done");
+    const msgs = db.allMessages(session.id);
+    expect(msgs.some((m: { role: string }) => m.role === "assistant")).toBe(true);
+    db.closeAll();
+  }, 30_000);
+});
+
 describe("subscribeSession", () => {
   test("a second window receives a turn it did not start", async () => {
     const fake = startFakeProvider("text");

@@ -14,7 +14,7 @@ import type { ProviderConfig } from "./providers/types.ts";
 import { ConfigError, errMsg } from "./core/errors.ts";
 import { assertNever } from "./core/events.ts";
 
-import { runTurnCore } from "./loop/turn.ts";
+import { runTurnRouted } from "./owner/route.ts";
 import { abortTurn, adoptTurnController, attachHost, detachHost } from "./loop/steer.ts";
 import { resolveChat } from "./providers/index.ts";
 import { setActiveEndpoint } from "./providers/models.ts";
@@ -494,7 +494,7 @@ export async function run(parsed: Parsed): Promise<void> {
     return;
   }
   try {
-    for await (const ev of runTurnCore(sessionId, provider, trimmed, undefined, {
+    for await (const ev of runTurnRouted(sessionId, provider, trimmed, undefined, {
       // headless reached here only via the eager-load path, so config is set
       maxSteps: config!.maxSteps,
       source: "print",
@@ -739,7 +739,7 @@ async function plainLoop(state: HarnessState) {
     const text = expandMentions(raw, state.cwd).text;
     beginMiniTurn();
     try {
-      for await (const ev of runTurnCore(sid, state.provider, text, ac.signal, {
+      for await (const ev of runTurnRouted(sid, state.provider, text, ac.signal, {
         maxSteps: config?.maxSteps,
         source: "mini",
         retryLimit: config?.retryLimit,
