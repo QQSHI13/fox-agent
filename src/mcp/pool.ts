@@ -30,7 +30,8 @@
  * pool is ~58 MiB per instance and needs only two messages.
  */
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { connect as netConnect, createServer, type Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
+import { Link, connectIpc, socketAnswers } from "../core/ipc.ts";
 import { dirname, join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { childEnv } from "../core/childenv.ts";
@@ -144,94 +145,6 @@ function daemonBuildId(): string {
   }
 }
 
-/** One newline-delimited JSON request/response channel. Client asks, daemon answers. */
-class Link {
-  private buf = "";
-  private decoder = new TextDecoder();
-  private pending = new Map<number, (v: unknown) => void>();
-  private nextId = 1;
-  closed = false;
-
-  constructor(
-    readonly sock: Socket,
-    private onRequest?: (msg: Record<string, unknown>) => Promise<unknown>,
-    /** unsolicited daemon->client messages (e.g. MCP progress deltas) */
-    public onEvent?: (msg: Record<string, unknown>) => void,
-  ) {
-    sock.on("data", (b: Buffer) => {
-      this.buf += this.decoder.decode(b, { stream: true });
-      let i: number;
-      while ((i = this.buf.indexOf("\n")) >= 0) {
-        const line = this.buf.slice(0, i);
-        this.buf = this.buf.slice(i + 1);
-        if (line) void this.dispatch(line);
-      }
-    });
-    sock.on("close", () => this.teardown());
-    sock.on("error", () => this.teardown());
-  }
-
-  private teardown() {
-    if (this.closed) return;
-    this.closed = true;
-    for (const done of this.pending.values()) done(undefined);
-    this.pending.clear();
-  }
-
-  private async dispatch(line: string) {
-    let msg: Record<string, unknown> & { id?: number; result?: unknown; error?: unknown };
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      return; // one garbled line is one bad message, not a broken channel
-    }
-    if (typeof msg.id !== "number") {
-      this.onEvent?.(msg);
-      return;
-    }
-    const waiting = this.pending.get(msg.id);
-    if (waiting) {
-      this.pending.delete(msg.id);
-      return waiting(msg.error ? { error: String(msg.error) } : msg.result);
-    }
-    if (!this.onRequest) return;
-    try {
-      this.send({ id: msg.id, result: await this.onRequest(msg) });
-    } catch (e) {
-      this.send({ id: msg.id, error: (e as Error).message });
-    }
-  }
-
-  send(obj: unknown) {
-    if (this.closed) return;
-    try {
-      this.sock.write(JSON.stringify(obj) + "\n");
-    } catch {
-      this.teardown();
-    }
-  }
-
-  /** fire-and-forget: no id, no reply expected (e.g. progress deltas) */
-  notify(obj: Record<string, unknown>) {
-    this.send(obj);
-  }
-
-  request(msg: Record<string, unknown>, timeoutMs = CALL_TIMEOUT_MS): Promise<unknown> {
-    if (this.closed) return Promise.resolve(undefined);
-    const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.pending.set(id, resolve);
-      if (timeoutMs > 0) {
-        const t = setTimeout(() => {
-          if (this.pending.delete(id)) resolve({ error: `pool timed out after ${timeoutMs}ms` });
-        }, timeoutMs);
-        t.unref?.();
-      }
-      this.send({ ...msg, id });
-    });
-  }
-}
-
 /**
  * The daemon. Dialed on the FIRST request, not at listen: the socket exists
  * immediately so a concurrent spawner connects here instead of starting a
@@ -250,13 +163,7 @@ class Link {
  * client reach a daemon here". The probe Link is closed immediately: holding it
  * would count as a connection and keep the daemon from ever going idle.
  */
-async function daemonAnswers(sockPath: string): Promise<boolean> {
-  if (!existsSync(sockPath)) return false;
-  const link = await connect(sockPath);
-  if (!link) return false;
-  link.sock.destroy();
-  return true;
-}
+const daemonAnswers = socketAnswers;
 
 export async function runPoolDaemon(sockPath: string): Promise<void> {
   // A daemon that is ALREADY SERVING this path must not be displaced.
@@ -798,23 +705,4 @@ export function warmPool(servers: Record<string, McpServerConfig>, enabled: bool
   void connectOrSpawn(poolSocketPath()).catch(() => {});
 }
 
-function connect(sockPath: string): Promise<Link | null> {
-  return new Promise((resolve) => {
-    const sock = netConnect(sockPath);
-    // `unref` so a cached pool socket never keeps the process alive on its own.
-    // A connected socket is a referenced handle; without this the TUI could
-    // finish tearing down and still never reach natural exit, because one live
-    // socket remained in the event loop. I/O still works — unref only affects
-    // keep-alive, and during a session stdin and the frame timer hold the loop.
-    (sock as unknown as { unref?: () => void }).unref?.();
-    let settled = false;
-    sock.once("connect", () => {
-      settled = true;
-      resolve(new Link(sock));
-    });
-    sock.once("error", () => {
-      sock.destroy();
-      if (!settled) resolve(null);
-    });
-  });
-}
+const connect = connectIpc;

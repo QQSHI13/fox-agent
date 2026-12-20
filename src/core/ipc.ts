@@ -1,0 +1,137 @@
+/**
+ * One newline-delimited JSON channel over a unix socket.
+ *
+ * Two daemons now speak this: the MCP pool (`mcp/pool.ts`) and the session
+ * owner (`owner/daemon.ts`). The wire shape is trivial — one JSON object per
+ * line, `{ id, ... }` for request/response and no `id` for unsolicited
+ * notifications — so both use this one implementation rather than two that
+ * drift on framing, timeout or teardown behaviour.
+ */
+import { connect as netConnect, type Socket } from "node:net";
+import { existsSync } from "node:fs";
+
+export class Link {
+  private buf = "";
+  private decoder = new TextDecoder();
+  private pending = new Map<number, (v: unknown) => void>();
+  private nextId = 1;
+  closed = false;
+
+  constructor(
+    readonly sock: Socket,
+    private onRequest?: (msg: Record<string, unknown>) => Promise<unknown>,
+    /** unsolicited peer->client messages (e.g. MCP progress deltas, turn events) */
+    public onEvent?: (msg: Record<string, unknown>) => void,
+  ) {
+    sock.on("data", (b: Buffer) => {
+      this.buf += this.decoder.decode(b, { stream: true });
+      let i: number;
+      while ((i = this.buf.indexOf("\n")) >= 0) {
+        const line = this.buf.slice(0, i);
+        this.buf = this.buf.slice(i + 1);
+        if (line) void this.dispatch(line);
+      }
+    });
+    sock.on("close", () => this.teardown());
+    sock.on("error", () => this.teardown());
+  }
+
+  private teardown() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const done of this.pending.values()) done(undefined);
+    this.pending.clear();
+  }
+
+  private async dispatch(line: string) {
+    let msg: Record<string, unknown> & { id?: number; result?: unknown; error?: unknown };
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return; // one garbled line is one bad message, not a broken channel
+    }
+    if (typeof msg.id !== "number") {
+      this.onEvent?.(msg);
+      return;
+    }
+    const waiting = this.pending.get(msg.id);
+    if (waiting) {
+      this.pending.delete(msg.id);
+      return waiting(msg.error ? { error: String(msg.error) } : msg.result);
+    }
+    if (!this.onRequest) return;
+    try {
+      this.send({ id: msg.id, result: await this.onRequest(msg) });
+    } catch (e) {
+      this.send({ id: msg.id, error: (e as Error).message });
+    }
+  }
+
+  send(obj: unknown) {
+    if (this.closed) return;
+    try {
+      this.sock.write(JSON.stringify(obj) + "\n");
+    } catch {
+      this.teardown();
+    }
+  }
+
+  /** fire-and-forget: no id, no reply expected (e.g. progress deltas) */
+  notify(obj: Record<string, unknown>) {
+    this.send(obj);
+  }
+
+  request(msg: Record<string, unknown>, timeoutMs = 0): Promise<unknown> {
+    if (this.closed) return Promise.resolve(undefined);
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.pending.set(id, resolve);
+      if (timeoutMs > 0) {
+        const t = setTimeout(() => {
+          if (this.pending.delete(id)) resolve({ error: `timed out after ${timeoutMs}ms` });
+        }, timeoutMs);
+        t.unref?.();
+      }
+      this.send({ ...msg, id });
+    });
+  }
+}
+
+/** Connect one client end of an NDJSON socket; null when nothing is listening. */
+export function connectIpc(sockPath: string): Promise<Link | null> {
+  return new Promise((resolve) => {
+    const sock = netConnect(sockPath);
+    // `unref` so a cached socket never keeps the process alive on its own.
+    // A connected socket is a referenced handle; without this the TUI could
+    // finish tearing down and still never reach natural exit, because one live
+    // socket remained in the event loop. I/O still works — unref only affects
+    // keep-alive, and during a session stdin and the frame timer hold the loop.
+    (sock as unknown as { unref?: () => void }).unref?.();
+    let settled = false;
+    sock.once("connect", () => {
+      settled = true;
+      resolve(new Link(sock));
+    });
+    sock.once("error", () => {
+      sock.destroy();
+      if (!settled) resolve(null);
+    });
+  });
+}
+
+/**
+ * Is a live server answering on this socket path?
+ *
+ * Distinguishes "another daemon owns this" from "a socket FILE is left over" —
+ * the two states `existsSync` cannot tell apart. A leftover file (SIGKILL, a
+ * crashed daemon) accepts no connection, so the caller may safely replace it; a
+ * live one answers, and must not be displaced. The probe link is closed
+ * immediately: holding it would count as a connection.
+ */
+export async function socketAnswers(sockPath: string): Promise<boolean> {
+  if (!existsSync(sockPath)) return false;
+  const link = await connectIpc(sockPath);
+  if (!link) return false;
+  link.sock.destroy();
+  return true;
+}
