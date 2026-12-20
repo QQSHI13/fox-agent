@@ -34,22 +34,26 @@ afterEach(async () => {
   }
   // the daemon's children are grandchildren of the test process; the daemon's
   // death does not reap them, so clean up by name
-  Bun.spawnSync(["pkill", "-f", "mcp-server.ts"]);
+  Bun.spawnSync(["pkill", "-f", SCOPE]);
   rmSync(home, { recursive: true, force: true });
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });
 
+/** Per-process token in the fixture's argv: parallel test files share machine-wide `ps`/`pkill`. */
+const SCOPE = `sc${process.pid}${Math.random().toString(36).slice(2, 6)}`;
+const FIXTURE_ARGS = ["run", FIXTURE, "--scope", SCOPE];
+
 function fixtureCfg() {
-  return { fix: { command: process.execPath, args: ["run", FIXTURE] } };
+  return { fix: { command: process.execPath, args: FIXTURE_ARGS } };
 }
 
-/** Live fixture processes: the observable form of "how many pools exist". */
+/** Live fixture processes for THIS file: the observable form of "how many pools exist". */
 function fixtureProcs(): number {
   return Bun.spawnSync(["ps", "-eo", "args"])
     .stdout.toString()
     .split("\n")
-    .filter((l) => l.includes("mcp-server.ts")).length;
+    .filter((l) => l.includes("mcp-server.ts") && l.includes(SCOPE)).length;
 }
 
 /**
@@ -204,7 +208,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   test("a changed config for the same server name replaces the child, not the pool", async () => {
     const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
     await startDaemon(poolSocketPath());
-    const v1 = { fix: { command: process.execPath, args: ["run", FIXTURE] } };
+    const v1 = { fix: { command: process.execPath, args: FIXTURE_ARGS } };
     const a = await poolTools(v1);
     expect(await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "v1" } }, {} as never)).toMatchObject({
       ok: true,
@@ -213,7 +217,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(fixtureProcs()).toBe(1);
 
     // same name, different config: the slot's child is replaced, not joined
-    const v2 = { fix: { command: process.execPath, args: ["run", FIXTURE], env: { FOX_POOL_TEST_MARKER: "2" } } };
+    const v2 = { fix: { command: process.execPath, args: FIXTURE_ARGS, env: { FOX_POOL_TEST_MARKER: "2" } } };
     const b = await poolTools(v2);
     expect(await b!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "v2" } }, {} as never)).toMatchObject({
       ok: true,
@@ -284,7 +288,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
 
     // instance B declares `fix` PLUS a second server. The daemon must
     // accumulate, not restart: `fix` is untouched, so its child count stays 1.
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: ["run", FIXTURE] } };
+    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
     const b = await poolTools(both);
     expect(b).not.toBeNull();
     // two DIFFERENT server names => two children; the point is that `fix` was
@@ -306,7 +310,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     const sockPath = poolSocketPath();
     await startDaemon(sockPath);
 
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: ["run", FIXTURE] } };
+    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
     await poolTools(both); // bring fix2 up in the pool
 
     const onlyFix = await poolTools(fixtureCfg());
@@ -328,7 +332,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // the readiness probe's cached link is not one of this test's clients
     closePool();
 
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: ["run", FIXTURE] } };
+    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
     const a = await rawClient(sockPath);
     await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
     const b = await rawClient(sockPath);
@@ -360,7 +364,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     await startDaemon(sockPath);
     closePool();
 
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: ["run", FIXTURE] } };
+    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
     const a = await rawClient(sockPath);
     await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
     const b = await rawClient(sockPath);

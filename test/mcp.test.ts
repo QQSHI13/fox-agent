@@ -41,18 +41,24 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
+/**
+ * Per-process token carried in the fixture's argv, so a parallel test file's
+ * children cannot be counted (or killed) here: `ps` matches are machine-wide.
+ */
+const SCOPE = `sc${process.pid}${Math.random().toString(36).slice(2, 6)}`;
+
 /** The fixture as an McpServerConfig. `bun run <file>` — it is TypeScript. */
 function fixtureCfg(name = "fix") {
-  return { [name]: { command: process.execPath, args: ["run", FIXTURE] } };
+  return { [name]: { command: process.execPath, args: ["run", FIXTURE, "--scope", SCOPE] } };
 }
 
-/** Live processes running the fixture, so a leak is observable. */
+/** Live processes running THIS file's fixture, so a leak is observable. */
 function fixtureProcs(): number {
   const p = Bun.spawnSync(["ps", "-eo", "args"]);
   return p.stdout
     .toString()
     .split("\n")
-    .filter((l) => l.includes("mcp-server.ts")).length;
+    .filter((l) => l.includes("mcp-server.ts") && l.includes(SCOPE)).length;
 }
 
 describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
