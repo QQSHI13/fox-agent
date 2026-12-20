@@ -92,13 +92,14 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     case "progress": {
       // the client only attaches a progressToken when it asked for progress —
       // mirror that: no token, no notifications, just the result
-      const token = (req.params as { _meta?: { progressToken?: number } })._meta?.progressToken;
+      const token = (req.params as { _meta?: { progressToken?: number | string } })._meta?.progressToken;
       if (token !== undefined) {
+        // NO sleep between the notifications and the result on purpose: a real
+        // server writes its last progress line and then the result back-to-back.
+        // The old SDK `onprogress` option lost that notification (its handler
+        // was deleted when the response arrived, before the queued notification
+        // was dispatched), and this burst is what makes the test catch it.
         for (const [i, message] of ["step one", "step two"].entries()) {
-          // a real server reports progress as work happens, never in one burst;
-          // back-to-back writes in the same tick also get coalesced somewhere
-          // in the bun stdio pipe and the client then sees only the first
-          await Bun.sleep(50);
           await server.notification({
             method: "notifications/progress",
             params: { progressToken: token, progress: i + 1, total: 2, message },

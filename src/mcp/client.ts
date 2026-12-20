@@ -214,6 +214,16 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
         );
       });
       const client = new sdk.Client({ name: "fox-agent", version: VERSION });
+      // Our own progress tokens, not the SDK's `onprogress` option: the SDK
+      // deletes its progress handler synchronously in `_onresponse`, while it
+      // dispatches notifications one microtask LATER in `_onnotification` —
+      // so a progress notification that arrived just before the result was
+      // looked up against an empty table and dropped. (Real servers write the
+      // last progress line and the result back-to-back, so this hit often
+      // enough to flake a test.) The handler below stays registered for the
+      // client's lifetime; only the per-call token is removed.
+      const progressCallbacks = new Map<string, (p: { progress?: number; total?: number; message?: string }) => void>();
+      let progressSeq = 0;
 
       // one entry is one transport: remote (streamable HTTP) or local (stdio child)
       let transport: { connect: (t: unknown) => Promise<void>; close?: () => Promise<void> } & Record<string, unknown>;
@@ -252,6 +262,20 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       live.pid = (transport as { pid?: number | null }).pid ?? undefined;
       const res = await withTimeout(client.listTools(), MCP_DIAL_TIMEOUT_MS, `mcp '${slot.name}' listTools`);
 
+      // Register our lifetime progress handler once per connection. Tokens are
+      // ours (not the SDK's numeric message ids), so a notification that lands
+      // after the response still finds its callback — or at worst a deleted one.
+      try {
+        const { ProgressNotificationSchema } = await import("@modelcontextprotocol/sdk/types.js");
+        client.setNotificationHandler(ProgressNotificationSchema, async (n) => {
+          const p = n.params as { progressToken?: string | number; progress?: number; total?: number; message?: string };
+          if (p.progressToken === undefined) return;
+          progressCallbacks.get(String(p.progressToken))?.(p);
+        });
+      } catch {
+        // an SDK without the schema export: progress is a no-op, calls still work
+      }
+
       // one mapping for the dial and for a mid-life tools/list_changed refresh,
       // so the two can never disagree about what a tool looks like
       const mapTools = (list: typeof res.tools): ServerTool[] =>
@@ -260,23 +284,25 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
           description: tool.description ?? tool.name,
           schema: (tool.inputSchema as Record<string, unknown>) ?? { type: "object" },
           call: async (args: unknown, onProgress?: (delta: string) => void, retried = false): Promise<ToolResult> => {
+            const token = onProgress ? `fox-progress-${++progressSeq}` : undefined;
+            if (token && onProgress) {
+              progressCallbacks.set(token, (p) => {
+                const frac = typeof p.progress === "number" ? `${p.progress}/${p.total ?? "?"}` : "";
+                const msg = [frac, p.message].filter(Boolean).join(" ");
+                if (msg) onProgress(`mcp ${slot.name}/${tool.name}: ${msg}\n`);
+              });
+            }
             try {
               const r = await withTimeout(
                 client.callTool(
-                  { name: tool.name, arguments: args as Record<string, unknown> },
-                  undefined,
-                  // forward the server's progress notifications as live output —
-                  // a browser navigation or long build shows its heartbeat in the
-                  // TUI instead of a silent multi-minute wait
                   {
-                    onprogress: onProgress
-                      ? (p: { progress?: number; total?: number; message?: string }) => {
-                          const frac = typeof p.progress === "number" ? `${p.progress}/${p.total ?? "?"}` : "";
-                          const msg = [frac, p.message].filter(Boolean).join(" ");
-                          if (msg) onProgress(`mcp ${slot.name}/${tool.name}: ${msg}\n`);
-                        }
-                      : undefined,
+                    name: tool.name,
+                    arguments: args as Record<string, unknown>,
+                    // our token rides the request's `_meta`; no `onprogress`
+                    // option, so the SDK leaves the token we set alone
+                    ...(token ? { _meta: { progressToken: token } } : {}),
                   },
+                  undefined,
                 ),
                 MCP_CALL_TIMEOUT_MS,
                 `mcp '${slot.name}/${tool.name}'`,
@@ -301,6 +327,8 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
               const fresh = slot.tools.find((t) => t.name === tool.name);
               if (up && fresh) return fresh.call(args, onProgress, true);
               return fail(`error: mcp '${slot.name}/${tool.name}' call failed: ${(e as Error).message}`);
+            } finally {
+              if (token) progressCallbacks.delete(token);
             }
           },
         }));
