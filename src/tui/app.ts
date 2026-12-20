@@ -35,6 +35,7 @@ import { sessionRows, setPickerWheelStep } from "./pickerui.ts";
 import { VERSION } from "../core/version.ts";
 import type { AgentEvent } from "../core/events.ts";
 import { steer, peekSteer, withdrawSteer, attachHost, detachHost, abortTurn, adoptTurnController } from "../loop/steer.ts";
+import { abortRemote, attachRemote, detachRemote, peekRemote, runningRemote, sessionEndRemote, steerRemote, subscribeSession } from "../owner/client.ts";
 import { pollDisplayStamp, projectDisplay, replacedContent, type DisplayNode } from "../context/display.ts";
 import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
@@ -1538,9 +1539,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * the flag; the poll in run() keeps it current — a second TUI becomes fully
    * usable the moment the other process's turn ends.
    */
-  function refreshLock(id: string, announce = true) {
-    const holder = foreignLock(id);
-    const ro = !!holder;
+  /** Steers the owner daemon has queued for this session, mirrored on the poll. */
+  let remoteSteers: string[] = [];
+
+  function applyReadOnly(ro: boolean, id: string, announce: boolean, who?: string) {
     if (ro === state.readOnly) return;
     state.readOnly = ro;
     bumpStats(); // the status bar's readOnly segment just changed meaning
@@ -1563,9 +1565,55 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // at any moment) — float it in the command-output plane like /todo so one
       // keypress dismisses it and it never enters the transcript
       setCmdOut(
-        `a turn is running in ${holder!.kind} (pid ${holder!.pid}) on session ${id} — read-only until it finishes: drafting works, /todo /sessions /usage /help work, but nothing sends or writes`,
+        `a turn is running in ${who ?? "another window"} on session ${id} — read-only until it finishes: drafting works, /todo /sessions /usage /help work, but nothing sends or writes`,
       );
     }
+  }
+
+  /**
+   * Daemon mode: ask the owner whether a turn is live here (the socket
+   * equivalent of the PID-file probe). A turn THIS window is running does not
+   * make it read-only — the daemon runs it on our behalf.
+   */
+  async function refreshLockRemote(id: string, announce = true) {
+    const running = await runningRemote(id);
+    if (state.sessionId !== id) return; // switched while the request was in flight
+    applyReadOnly(running && !tui.busy && !tui.ac, id, announce, "the owner daemon");
+  }
+
+  function refreshLock(id: string, announce = true) {
+    if (state.config?.ownerDaemon) {
+      void refreshLockRemote(id, announce).catch(() => {});
+      return;
+    }
+    const holder = foreignLock(id);
+    applyReadOnly(!!holder, id, announce, holder ? `${holder.kind} (pid ${holder.pid})` : undefined);
+  }
+
+  /** Mirror the owner's parked steers for the dock rows (daemon mode). */
+  async function peekRefresh(id: string) {
+    const steers = await peekRemote(id);
+    if (state.sessionId !== id) return;
+    const changed = steers.length !== remoteSteers.length || steers.some((s, i) => s !== remoteSteers[i]);
+    remoteSteers = steers;
+    if (changed) bumpCmdOut();
+  }
+
+  /** Queue text for the running turn — locally, or on the owner daemon. */
+  function sendSteer(id: string, text: string) {
+    if (state.config?.ownerDaemon) {
+      remoteSteers.push(text);
+      void steerRemote(id, text).catch(() => {});
+      return;
+    }
+    steer(id, text);
+  }
+
+  /** Abort the live turn: our own controller if this process holds it, else the owner's. */
+  function interruptTurn() {
+    if (!state.sessionId) return;
+    if (abortTurn(state.sessionId, "user interrupt")) return;
+    if (state.config?.ownerDaemon) void abortRemote(state.sessionId).catch(() => {});
   }
 
   /**
@@ -1591,10 +1639,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       void import("../plugins/load.ts").then((m) => m.fireSessionEnd(state.sessionId, "switch")).catch(() => {});
       unpinSession(state.sessionId);
       releaseLock(state.sessionId);
-      detachHost(state.sessionId);
+      detachTuiHost(state.sessionId);
+      if (state.config?.ownerDaemon) void sessionEndRemote(state.sessionId).catch(() => {});
     }
     state.pendingSession = false;
     state.readOnly = false;
+    remoteSteers = [];
     state.sessionId = id;
     sessionV(id);
     pinSession(id);
@@ -1650,7 +1700,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       return flash("withdrawn — enter resends, esc drops");
     }
     if (state.sessionId) {
-      const s = withdrawSteer(state.sessionId);
+      // daemon mode has no remote withdraw yet: take the back off the mirrored copy
+      const s = state.config?.ownerDaemon ? remoteSteers.pop() : withdrawSteer(state.sessionId);
       if (s !== undefined) {
         chsSet(s);
         bumpCmdOut();
@@ -2122,21 +2173,34 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // controller, so those keys did nothing at all. ACP does the same for
     // session/prompt (loop/steer.ts adoptTurnController).
     adoptTurnController(state.sessionId!, ctl);
-    beginTurnRender(raw);
+    // In daemon mode the turn's events are painted by the session subscription
+    // (attachRemoteHost, which brackets its own beginTurnRender/endTurnRender),
+    // so this generator only drives the request and forwards the raw events.
+    const remoteDaemon = state.config?.ownerDaemon === true;
+    if (!remoteDaemon) beginTurnRender(raw);
     try {
       // F3: lazy-import the turn loop — it pulls the whole provider/agent graph
       // (~52ms) but is only needed when a turn actually runs, not to paint or
       // accept input. VERSION comes from core/version.ts (light), not here.
       const { runTurn } = await import("../loop/agent.ts");
-      for await (const ev of runTurn(state.sessionId, state.provider, raw, signal, state.config, uiBridge, "tui", extra?.continuationParentId)) {
-        renderEvent(ev);
+      for await (const ev of runTurn(
+        state.sessionId,
+        state.provider,
+        raw,
+        signal,
+        state.config,
+        remoteDaemon ? undefined : uiBridge,
+        "tui",
+        extra?.continuationParentId,
+      )) {
+        if (!remoteDaemon) renderEvent(ev);
         yield ev; // painted; the consumer (typed turn or core's steer dispatch) decides what next
       }
     } catch (e) {
       if (signal.aborted) push("error", "[interrupted]");
       else reportError(`fox-agent error: ${(e as Error).message ?? e}`, e);
     } finally {
-      endTurnRender(signal.aborted);
+      if (!remoteDaemon) endTurnRender(signal.aborted);
     }
   }
 
@@ -2193,7 +2257,57 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * it looks. The busy/banner bracket comes from the two hooks because the
    * renderer is now a plain sink rather than a generator the client drives.
    */
+  /** Unsubscribe handlers installed by `attachRemoteHost`, by session. */
+  const remoteOffs = new Map<string, () => void>();
+  /** True between a remote turn's first event and its `done`/`turn_end`. */
+  let streaming = false;
+
+  /**
+   * Daemon mode: follow the session's turns on the owner instead of hosting
+   * them here. Every window subscribed renders the same broadcast turn live;
+   * `streaming` brackets the render scratch the way begin/endTurnRender does
+   * for a locally driven turn.
+   */
+  async function attachRemoteHost(id: string) {
+    const off = await subscribeSession(id, (msg) => {
+      if (msg.sessionId !== id) return;
+      if (msg.type === "event") {
+        const ev = msg.event as AgentEvent;
+        if (!streaming) {
+          streaming = true;
+          bumpCmdOut(); // the steering float disappears as the text is claimed
+          beginTurnRender(ev.type === "user" ? ev.text : "");
+        }
+        renderEvent(ev);
+        if (ev.type === "done") {
+          streaming = false;
+          endTurnRender(ev.reason === "aborted");
+        }
+      } else if (msg.type === "turn_end" && streaming) {
+        streaming = false;
+        endTurnRender(msg.reason === "aborted");
+      }
+    });
+    remoteOffs.set(id, off);
+    await attachRemote(id, state.provider, state.config);
+  }
+
+  /** Drop this window's daemon subscription/host for a session. */
+  function detachTuiHost(id: string) {
+    const off = remoteOffs.get(id);
+    if (off) {
+      off();
+      remoteOffs.delete(id);
+    }
+    if (state.config?.ownerDaemon) void detachRemote(id).catch(() => {});
+    else detachHost(id);
+  }
+
   function attachTuiHost(id: string) {
+    if (state.config?.ownerDaemon) {
+      void attachRemoteHost(id).catch(() => {});
+      return;
+    }
     attachHost(id, {
       provider: () => state.provider,
       config: () => state.config,
@@ -2377,7 +2491,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     for (const d of pluginRegionEffects.values()) d.dispose();
     pluginRegionEffects.clear();
     try {
-      if (state.sessionId) abortTurn(state.sessionId, "user interrupt");
+      interruptTurn();
     } catch {}
     // Start the tool teardown NOW, so the slow closers (MCP children, the
     // polite LSP exit window, plugin session-end hooks) overlap the terminal
@@ -2783,7 +2897,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         return;
       }
       if (tui.busy) {
-        if (state.sessionId) abortTurn(state.sessionId, "user interrupt");
+        interruptTurn();
         return;
       }
       // `return` matters: without it this fell through to the ctrl+d branch
@@ -2805,14 +2919,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           tui.buf = [];
           tui.cur = 0;
           tui.inputMod.bumpRev();
-          steer(state.sessionId, raw);
+          sendSteer(state.sessionId, raw);
           // the steering stack just grew, which shrinks the transcript viewport
           bumpQueue();
           return flash("steering — delivered after the current tool");
         }
         if (!raw && queued.length) {
           const [m] = queued.splice(0, 1);
-          steer(state.sessionId, m.raw);
+          sendSteer(state.sessionId, m.raw);
           bumpQueue(); // one queue row out, one steering row in: same height, new text
           return flash("steering queued message — delivered after the current tool");
         }
@@ -2890,7 +3004,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         clearSel();
         return;
       }
-      if (tui.busy) if (state.sessionId) abortTurn(state.sessionId, "user interrupt");
+      if (tui.busy) interruptTurn();
       return;
     }
     // Page/home/end keys are transcript-first: they scroll (pgup/pgdn by a
@@ -3404,7 +3518,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    */
   function pendingLines(): string[] {
     const lines = queued.map((q, i) => `queued ${i + 1}/${queued.length}: ${oneLine(q.raw)}`);
-    const steers = state.sessionId ? peekSteer(state.sessionId) : [];
+    const steers = state.sessionId ? (state.config?.ownerDaemon ? remoteSteers : peekSteer(state.sessionId)) : [];
     steers.forEach((s, i) => lines.push(`steering ${i + 1}/${steers.length}: ${oneLine(s)}`));
     return lines;
   }
@@ -5488,6 +5602,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             }
             // last: the flag may flip to false because the owner's turn ended
             refreshLock(state.sessionId!, false);
+            if (state.config?.ownerDaemon) void peekRefresh(state.sessionId!).catch(() => {});
           } catch {}
         };
         mirror(); // seed lastStamp before the first frame, so history is not "new"
