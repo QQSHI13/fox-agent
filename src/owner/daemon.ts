@@ -2,18 +2,16 @@
  * The session OWNER daemon: one process per machine (per FOX_AGENT_HOME) that
  * owns a `TurnOwner` and runs turns for whichever client asks.
  *
- * This is Phase 2 of PLAN-single-owner.md, first increment. It is deliberately
- * small: a unix-socket server speaking the same NDJSON `Link` the MCP pool uses,
- * holding a `TurnOwner` instance (steer.ts) and driving `runTurnCore` through it.
- * Events are streamed back to the requesting connection; the turn is keyed by a
- * client-chosen `turnId`.
+ * Phase 2 of PLAN-single-owner.md. A unix-socket server speaking the same NDJSON
+ * `Link` the MCP pool uses, holding one `TurnOwner` instance (steer.ts) and
+ * driving `runTurnCore` through it. A turn is keyed by a client-chosen `turnId`,
+ * and its events are BROADCAST to every connection subscribed to that session —
+ * that is what makes two windows render one turn live.
  *
  * Why a daemon at all: today every fox process has its own module-level steer
  * state and a PID-file lock (`store/lock.ts`) to keep two writers from
  * interleaving one session's transcript. Once one process owns every turn, that
- * state is in-process state and the lock has nothing left to arbitrate. This
- * increment builds the owner; routing the front ends through it and deleting
- * the lock come next.
+ * state is in-process state and the lock has nothing left to arbitrate.
  *
  * Spawn: on demand, same shape as the MCP pool — the client probes for an
  * answering socket first so a live daemon is never displaced, and a socket file
@@ -41,6 +39,14 @@ export function ownerSocketPath(): string {
 /** Wire protocol version: a client/binary mismatch must be told, not misread. */
 export const OWNER_PROTO = 1;
 
+/** One connected client: the channel plus what it subscribed to. */
+interface Conn {
+  link: Link;
+  sock: Socket;
+  /** sessions this client asked to receive live events for */
+  sessions: Set<string>;
+}
+
 export async function runOwnerDaemon(sockPath: string): Promise<void> {
   // Never displace a live owner: probe for an answer, don't just trust the file.
   if (await socketAnswers(sockPath)) process.exit(0);
@@ -50,15 +56,45 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
   const owner = new TurnOwner();
   const turns = new Map<string, AbortController>();
-  const conns = new Set<Socket>();
+  const conns = new Set<Conn>();
+  /** sessionId -> connections that want every turn event on that session */
+  const subs = new Map<string, Set<Conn>>();
+  /** sessionId -> the connection whose `attach` installed the current host */
+  const hostOwner = new Map<string, Conn>();
+
+  const subscribe = (conn: Conn, sessionId: string) => {
+    conn.sessions.add(sessionId);
+    let set = subs.get(sessionId);
+    if (!set) subs.set(sessionId, (set = new Set()));
+    set.add(conn);
+  };
+
+  /** Broadcast one turn event to every subscriber of the session (and the asker). */
+  const publish = (sessionId: string, payload: Record<string, unknown>, asker?: Conn) => {
+    for (const c of subs.get(sessionId) ?? []) c.link.notify({ sessionId, ...payload });
+    // the client that asked for the turn sees its own events even if it never
+    // subscribed (a one-shot `-p` run has no reason to subscribe first)
+    if (asker && !subs.get(sessionId)?.has(asker)) asker.link.notify({ sessionId, ...payload });
+  };
 
   const srv = createServer((sock) => {
-    conns.add(sock);
+    let conn!: Conn;
     const link = new Link(sock, async (msg) => {
       const method = String(msg.method ?? "");
       const sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
 
       if (method === "ping") return { ok: true, pid: process.pid, proto: OWNER_PROTO };
+
+      if (method === "subscribe") {
+        if (sessionId) subscribe(conn, sessionId);
+        return { ok: true };
+      }
+
+      if (method === "unsubscribe") {
+        conn.sessions.delete(sessionId);
+        subs.get(sessionId)?.delete(conn);
+        return { ok: true };
+      }
 
       if (method === "turn") {
         const turnId = String(msg.turnId ?? "");
@@ -72,6 +108,7 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         // The owner's abortTurn() reads this map; runTurnCore itself never
         // registers a controller — whoever starts a turn must.
         owner.adoptTurnController(sessionId, ctl);
+        subscribe(conn, sessionId);
         void (async () => {
           let reason = "error";
           try {
@@ -85,14 +122,14 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
                 : {}),
             })) {
               if (ev.type === "done") reason = ev.reason;
-              link.notify({ type: "event", turnId, sessionId, event: ev });
+              publish(sessionId, { type: "event", turnId, event: ev }, conn);
             }
           } catch (e) {
             reason = `error ${(e as Error).message ?? e}`;
-            link.notify({ type: "error", turnId, sessionId, message: reason });
+            publish(sessionId, { type: "error", turnId, message: reason }, conn);
           } finally {
             turns.delete(turnId);
-            link.notify({ type: "turn_end", turnId, sessionId, reason });
+            publish(sessionId, { type: "turn_end", turnId, reason }, conn);
           }
         })();
         return { ok: true, proto: OWNER_PROTO };
@@ -111,20 +148,24 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
       if (method === "attach") {
         // A client that wants steered/continuation turns streamed to it: the
-        // host's sink forwards every turn event on this connection.
+        // host's sink forwards every turn event to every subscriber, so a
+        // steered turn started by core is visible to ALL windows on the session.
         const provider = msg.provider as ProviderConfig | undefined;
         if (!provider) throw new Error("attach requires provider");
         const host: SessionHost = {
           provider: () => provider,
           config: () => msg.config as Config | undefined,
-          sink: (ev) => link.notify({ type: "event", sessionId, event: ev }),
+          sink: (ev) => publish(sessionId, { type: "event", event: ev }),
         };
         owner.attachHost(sessionId, host);
+        hostOwner.set(sessionId, conn);
+        subscribe(conn, sessionId);
         return { ok: true };
       }
 
       if (method === "detach") {
         owner.detachHost(sessionId);
+        if (hostOwner.get(sessionId) === conn) hostOwner.delete(sessionId);
         return { ok: true };
       }
 
@@ -139,13 +180,25 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
       throw new Error(`unknown owner method ${method}`);
     });
-    sock.on("close", () => {
-      conns.delete(sock);
-      void link;
-    });
-    sock.on("error", () => {
-      conns.delete(sock);
-    });
+    conn = { link, sock, sessions: new Set() };
+    conns.add(conn);
+
+    const drop = () => {
+      conns.delete(conn);
+      for (const s of conn.sessions) subs.get(s)?.delete(conn);
+      // A client that dies while it owns a session's host must not leave the
+      // owner rendering into a dead socket — a steered turn would pump into
+      // nothing and the queue would never drain. Detach so the next client's
+      // `attach` takes over cleanly.
+      for (const [s, ownerConn] of hostOwner) {
+        if (ownerConn === conn) {
+          owner.detachHost(s);
+          hostOwner.delete(s);
+        }
+      }
+    };
+    sock.on("close", drop);
+    sock.on("error", drop);
   });
 
   await new Promise<void>((resolve, reject) => {

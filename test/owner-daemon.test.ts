@@ -234,3 +234,60 @@ describe("owner client", () => {
     }
   }, 60_000);
 });
+
+describe("owner broadcasts one turn to every subscriber", () => {
+  test("two connections on one session both see the same turn live", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+
+      // the second window: connected and subscribed, but it does NOT ask for the turn
+      const watcher = await connectWithEvents();
+      await watcher.link.request({ method: "subscribe", sessionId: session.id }, 2_000);
+
+      // the first window starts the turn
+      const asker = await connectWithEvents();
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+      const res = (await asker.link.request(
+        { method: "turn", turnId: "b1", sessionId: session.id, text: "hello", provider },
+        10_000,
+      )) as { ok?: boolean };
+      expect(res.ok).toBe(true);
+
+      // wait for both to see the turn end (the watcher's turn_end is broadcast,
+      // not addressed to the asker only)
+      const deadline = Date.now() + 20_000;
+      while (
+        Date.now() < deadline &&
+        !(watcher.events.some((e) => e.type === "turn_end") && asker.events.some((e) => e.type === "turn_end"))
+      ) {
+        await Bun.sleep(25);
+      }
+
+      // BOTH saw the event stream — the thing that makes two windows live
+      const watcherTypes = watcher.events.filter((e) => e.type === "event").map((e) => (e.event as { type: string }).type);
+      const askerTypes = asker.events.filter((e) => e.type === "event").map((e) => (e.event as { type: string }).type);
+      expect(watcherTypes).toContain("text");
+      expect(watcherTypes).toContain("done");
+      expect(askerTypes).toContain("text");
+      expect(watcherTypes).toEqual(askerTypes); // same stream, same order
+
+      watcher.link.sock.destroy();
+      asker.link.sock.destroy();
+      (await import("../src/owner/client.ts")).closeOwner();
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+});
