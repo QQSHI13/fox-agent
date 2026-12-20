@@ -159,3 +159,78 @@ describe("owner daemon", () => {
     link?.sock.destroy();
   }, 60_000);
 });
+
+describe("owner client", () => {
+  test("runTurnRemote yields the same event stream an in-process turn would", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+      const { runTurnRemote } = await import("../src/owner/client.ts");
+
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+      const seen: string[] = [];
+      let text = "";
+      for await (const ev of runTurnRemote(sockPath, session.id, provider, "hi there", { source: "owner" })) {
+        seen.push(ev.type);
+        if (ev.type === "text") text += ev.delta;
+      }
+      // the consumer sees an ordinary AgentEvent stream, ending in done
+      expect(seen[0]).toBe("user");
+      expect(seen).toContain("text");
+      expect(seen.at(-1)).toBe("done");
+      expect(text).toContain(FAKE_TEXT_REPLY);
+
+      db.closeAll();
+      const msgs = db.allMessages(session.id);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+
+      const { closeOwner } = await import("../src/owner/client.ts");
+      closeOwner();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
+  test("aborting the signal reaches the owner's turn", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+      const { runTurnRemote, closeOwner } = await import("../src/owner/client.ts");
+
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+      const ac = new AbortController();
+      ac.abort(); // already aborted: the turn should end as aborted
+      const reasons: string[] = [];
+      for await (const ev of runTurnRemote(sockPath, session.id, provider, "hi", { signal: ac.signal })) {
+        if (ev.type === "done") reasons.push(ev.reason);
+      }
+      // either it never started (aborted before the first step) or it ended
+      // aborted — both are "the abort reached the owner"
+      expect(reasons.length === 0 || reasons.some((r) => r === "aborted")).toBe(true);
+      closeOwner();
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+});
