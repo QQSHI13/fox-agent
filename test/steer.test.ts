@@ -366,3 +366,25 @@ describe("steer: wakes (a landed result needs a turn)", () => {
     expect(reply?.parent_id).toBe(landed);
   });
 });
+
+// Phase 2's precondition: the state is an OWNER's, not module globals, so two
+// owners (a daemon plus an in-process default, or two tests) cannot see each
+// other's queues or turn registry.
+describe("steer: state belongs to an owner instance", () => {
+  test("two TurnOwners keep separate queues and turn registries", async () => {
+    const { TurnOwner, defaultOwner } = await import("../src/loop/steer.ts");
+    const other = new TurnOwner();
+    const otherSid = `${SID}-other`;
+    other.steer(otherSid, "only mine");
+    expect(other.peekSteer(otherSid)).toEqual(["only mine"]);
+    // the module-level (default) owner never saw it
+    expect(defaultOwner.peekSteer(otherSid)).toEqual([]);
+    expect(hasSteer(otherSid)).toBe(false);
+    // and turn state is separate too
+    other.turnStarted(otherSid);
+    expect(other.turnRunning(otherSid)).toBe(true);
+    expect(turnRunning(otherSid)).toBe(false);
+    other.releaseSteer(otherSid);
+    expect(other.isQuiescent(otherSid)).toBe(true);
+  });
+});

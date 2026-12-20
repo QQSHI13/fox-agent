@@ -41,119 +41,20 @@
  * the turn it starts a continuation turn. It rides the same queue, pump and
  * dispatch machinery as a steer so the delivery guarantees above apply
  * unchanged.
+ *
+ * State ownership
+ * ---------------
+ * Every map lives on a `TurnOwner` instance, not in module scope: Phase 2
+ * makes ONE owner a process and has every client talk to it (PLAN-single-owner
+ * §Phase 2). The exported bare functions are the in-process default owner —
+ * exactly the state this module always had, just held in an object so a second
+ * owner (a daemon, a test) can exist beside it.
  */
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { UiBridge } from "../core/ui.ts";
 import type { ProviderConfig, ChatFn } from "../providers/types.ts";
 import { runTurnCore } from "./turn.ts";
-
-const pending = new Map<string, string[]>();
-
-/** Queue text for this session's agent. Starts a turn if none is running. */
-export function steer(sessionId: string, text: string): void {
-  push(sessionId, text);
-  // asking again is the right retry signal after a failed dispatch
-  blocked.delete(sessionId);
-  pump(sessionId);
-}
-
-/**
- * Snapshot of this session's still-undelivered steers, oldest first.
- *
- * A UI renders these above its input dock so a steered message stays visible
- * until it is consumed. Read-only: a drainer must use `drainSteer`, which is
- * the atomic claim (peeking and then taking can race another drainer).
- */
-export function peekSteer(sessionId: string): string[] {
-  const q = pending.get(sessionId);
-  return q ? [...q] : [];
-}
-
-/** True without allocating — for a per-frame poll. */
-export function hasSteer(sessionId: string): boolean {
-  return (pending.get(sessionId)?.length ?? 0) > 0;
-}
-
-/**
- * Withdraw the most recently steered message (the back of the queue) before a
- * turn consumes it, so a UI can hand it back to the editor. Undefined when
- * there is nothing to withdraw — the queue is empty, or a turn already drained
- * it into the context.
- */
-export function withdrawSteer(sessionId: string): string | undefined {
-  const q = pending.get(sessionId);
-  if (!q?.length) return undefined;
-  const text = q.pop();
-  if (!q.length) pending.delete(sessionId);
-  return text;
-}
-
-/**
- * Atomically take everything steered since the last claim. The caller owns the
- * returned texts and must deliver them, or put them back with `requeueSteer`.
- */
-export function drainSteer(sessionId: string): string[] {
-  const q = pending.get(sessionId);
-  if (!q?.length) return [];
-  pending.delete(sessionId);
-  return q;
-}
-
-/** Put texts back at the FRONT of the queue (a failed delivery, oldest first). */
-export function requeueSteer(sessionId: string, texts: string[]): void {
-  if (!texts.length) return;
-  const q = pending.get(sessionId) ?? [];
-  pending.set(sessionId, [...texts, ...q]);
-}
-
-// ---- wakes: a durable message needs a turn, not a user message -----------
-
-const wakes = new Map<string, string[]>();
-
-/**
- * Notify the steering layer that a durable message just landed outside any
- * turn — today, the result of an auto-backgrounded tool call. The message
- * itself is NOT queued (it is already in the transcript); what is queued is
- * the obligation to run a turn that reads it.
- *
- * `parentId` is the landed message's id: the continuation turn starts its
- * step chain from it, so lineage reflects that the reply answers the result.
- */
-export function notifyTurn(sessionId: string, parentId: string): void {
-  const q = wakes.get(sessionId);
-  if (q) q.push(parentId);
-  else wakes.set(sessionId, [parentId]);
-  // asking again is the right retry signal after a failed dispatch
-  blocked.delete(sessionId);
-  pump(sessionId);
-}
-
-/** Atomically take every wake queued since the last claim. */
-export function drainWakes(sessionId: string): string[] {
-  const q = wakes.get(sessionId);
-  if (!q?.length) return [];
-  wakes.delete(sessionId);
-  return q;
-}
-
-/** Put wakes back (a failed delivery), preserving their order. */
-export function requeueWakes(sessionId: string, parentIds: string[]): void {
-  if (!parentIds.length) return;
-  const q = wakes.get(sessionId) ?? [];
-  wakes.set(sessionId, [...parentIds, ...q]);
-}
-
-function hasWakes(sessionId: string): boolean {
-  return (wakes.get(sessionId)?.length ?? 0) > 0;
-}
-
-/** True when anything is waiting for a turn: steered text or a landed result. */
-export function hasPending(sessionId: string): boolean {
-  return hasSteer(sessionId) || hasWakes(sessionId);
-}
-
-// ---- session hosts: how to talk to the model, and where output goes -------
 
 /**
  * What a client contributes to a session it owns.
@@ -182,284 +83,424 @@ export interface SessionHost {
   onTurnEnd?: (reason: string, error?: unknown) => void;
 }
 
-const hosts = new Map<string, SessionHost>();
+/** One owner of every session's turn lifecycle. */
+export class TurnOwner {
+  private readonly pending = new Map<string, string[]>();
+  private readonly wakes = new Map<string, string[]>();
+  private readonly hosts = new Map<string, SessionHost>();
+  private readonly running = new Map<string, number>();
+  private readonly controllers = new Map<string, AbortController>();
+  private readonly background = new Map<string, number>();
+  private readonly quiesceWaiters = new Map<string, Array<() => void>>();
+  /** A session whose last dispatch threw: do not spin on it. */
+  private readonly blocked = new Set<string>();
+  /** Sessions with a dispatch already scheduled — one pump at a time. */
+  private readonly dispatching = new Set<string>();
 
-/** Attach a client to a session. Starts a turn if a steer is already waiting. */
-export function attachHost(sessionId: string, host: SessionHost): void {
-  hosts.set(sessionId, host);
-  pump(sessionId);
-}
+  // ---- steer queue --------------------------------------------------------
 
-export function detachHost(sessionId: string): void {
-  hosts.delete(sessionId);
-  blocked.delete(sessionId);
-  dispatching.delete(sessionId);
-}
-
-/** Drop every pending wake for a session (tests, teardown). */
-export function resetWakes(sessionId: string): void {
-  wakes.delete(sessionId);
-}
-
-// ---- turn registry -------------------------------------------------------
-
-/**
- * Turns in flight per session, by depth.
- *
- * Counted, not a set: everything between `runTurnCore` and the caller can nest
- * — a host's own `turn` implementation usually *wraps* `runTurnCore`, and
- * `startTurn` brackets the whole dispatch itself. With a set, the inner release
- * would clear the flag while the outer turn was still running, which is exactly
- * how a second turn could start on top of a live one.
- */
-const running = new Map<string, number>();
-const controllers = new Map<string, AbortController>();
-
-export function turnStarted(sessionId: string): void {
-  running.set(sessionId, (running.get(sessionId) ?? 0) + 1);
-  dispatching.delete(sessionId); // this turn will drain whatever is parked
-}
-
-export function turnEnded(sessionId: string): void {
-  const n = (running.get(sessionId) ?? 0) - 1;
-  if (n > 0) {
-    running.set(sessionId, n);
-    return;
+  /** Queue text for this session's agent. Starts a turn if none is running. */
+  steer(sessionId: string, text: string): void {
+    this.push(sessionId, text);
+    // asking again is the right retry signal after a failed dispatch
+    this.blocked.delete(sessionId);
+    this.pump(sessionId);
   }
-  running.delete(sessionId);
-  controllers.delete(sessionId);
-  // a steer that arrived after the turn's last step boundary has no turn left
-  // to reach — start one for it
-  pump(sessionId);
-  checkQuiescent(sessionId);
-}
 
-export function turnRunning(sessionId: string): boolean {
-  return (running.get(sessionId) ?? 0) > 0;
-}
+  /**
+   * Snapshot of this session's still-undelivered steers, oldest first.
+   *
+   * A UI renders these above its input dock so a steered message stays visible
+   * until it is consumed. Read-only: a drainer must use `drainSteer`, which is
+   * the atomic claim (peeking and then taking can race another drainer).
+   */
+  peekSteer(sessionId: string): string[] {
+    const q = this.pending.get(sessionId);
+    return q ? [...q] : [];
+  }
 
-/**
- * Adopt an externally created controller as the session's interrupt handle.
- *
- * A client that starts a turn itself (`session/prompt` in ACP) unifies two
- * cancellation sources — the protocol's `session/cancel` and the request's own
- * signal — into one controller it owns. Registering it here means `abortTurn`
- * reaches that turn too, so every cancel path is one call rather than each
- * client keeping its own map.
- */
-export function adoptTurnController(sessionId: string, ctl: AbortController): void {
-  controllers.set(sessionId, ctl);
-}
+  /** True without allocating — for a per-frame poll. */
+  hasSteer(sessionId: string): boolean {
+    return (this.pending.get(sessionId)?.length ?? 0) > 0;
+  }
 
-/**
- * Abort the running turn for this session, if any. Here rather than in each
- * client so a cancel path (TUI esc, ACP `session/cancel`) is one
- * implementation.
- */
-export function abortTurn(sessionId: string, reason = "cancelled"): boolean {
-  const ctl = controllers.get(sessionId);
-  if (!ctl) return false;
-  ctl.abort();
-  return true;
-}
+  /**
+   * Withdraw the most recently steered message (the back of the queue) before a
+   * turn consumes it, so a UI can hand it back to the editor. Undefined when
+   * there is nothing to withdraw — the queue is empty, or a turn already drained
+   * it into the context.
+   */
+  withdrawSteer(sessionId: string): string | undefined {
+    const q = this.pending.get(sessionId);
+    if (!q?.length) return undefined;
+    const text = q.pop();
+    if (!q.length) this.pending.delete(sessionId);
+    return text;
+  }
 
-// ---- background work -----------------------------------------------------
-//
-// A session is not finished while a detached eval is still running: the job
-// will steer on completion, which is what wakes the agent up. The count lives
-// here (not in the repl tool) so quiescence is one predicate, and so the repl
-// can report its own lifecycle without this module importing it.
+  /**
+   * Atomically take everything steered since the last claim. The caller owns the
+   * returned texts and must deliver them, or put them back with `requeueSteer`.
+   */
+  drainSteer(sessionId: string): string[] {
+    const q = this.pending.get(sessionId);
+    if (!q?.length) return [];
+    this.pending.delete(sessionId);
+    return q;
+  }
 
-const background = new Map<string, number>();
+  /** Put texts back at the FRONT of the queue (a failed delivery, oldest first). */
+  requeueSteer(sessionId: string, texts: string[]): void {
+    if (!texts.length) return;
+    const q = this.pending.get(sessionId) ?? [];
+    this.pending.set(sessionId, [...texts, ...q]);
+  }
 
-/** A detached eval started: the session is not idle until it ends. */
-export function backgroundStarted(sessionId: string): void {
-  background.set(sessionId, (background.get(sessionId) ?? 0) + 1);
-}
+  private push(sessionId: string, text: string): void {
+    const q = this.pending.get(sessionId);
+    if (q) q.push(text);
+    else this.pending.set(sessionId, [text]);
+  }
 
-/** Pair to `backgroundStarted`. Re-checks quiescence: this may be the last one. */
-export function backgroundEnded(sessionId: string): void {
-  const n = (background.get(sessionId) ?? 0) - 1;
-  if (n > 0) background.set(sessionId, n);
-  else background.delete(sessionId);
-  checkQuiescent(sessionId);
-}
+  // ---- wakes: a durable message needs a turn, not a user message ----------
 
-/** Live detached evals for this session. */
-export function backgroundCount(sessionId: string): number {
-  return background.get(sessionId) ?? 0;
-}
+  /**
+   * Notify the steering layer that a durable message just landed outside any
+   * turn — today, the result of an auto-backgrounded tool call. The message
+   * itself is NOT queued (it is already in the transcript); what is queued is
+   * the obligation to run a turn that reads it.
+   *
+   * `parentId` is the landed message's id: the continuation turn starts its
+   * step chain from it, so lineage reflects that the reply answers the result.
+   */
+  notifyTurn(sessionId: string, parentId: string): void {
+    const q = this.wakes.get(sessionId);
+    if (q) q.push(parentId);
+    else this.wakes.set(sessionId, [parentId]);
+    // asking again is the right retry signal after a failed dispatch
+    this.blocked.delete(sessionId);
+    this.pump(sessionId);
+  }
 
-// ---- quiescence ----------------------------------------------------------
+  /** Atomically take every wake queued since the last claim. */
+  drainWakes(sessionId: string): string[] {
+    const q = this.wakes.get(sessionId);
+    if (!q?.length) return [];
+    this.wakes.delete(sessionId);
+    return q;
+  }
 
-/**
- * Nothing left to do: no turn, no queued steer, no live background job.
- *
- * One-shot surfaces wait for this before finishing. `fox -p`, an ACP prompt and
- * an ACP prompt all want the same semantics — "answer, and keep going
- * while the answer is still producing work" — and that is exactly this
- * predicate, so it cannot drift between them.
- */
-export function isQuiescent(sessionId: string): boolean {
-  return !turnRunning(sessionId) && !hasPending(sessionId) && !dispatching.has(sessionId) && backgroundCount(sessionId) === 0;
-}
+  /** Put wakes back (a failed delivery), preserving their order. */
+  requeueWakes(sessionId: string, parentIds: string[]): void {
+    if (!parentIds.length) return;
+    const q = this.wakes.get(sessionId) ?? [];
+    this.wakes.set(sessionId, [...parentIds, ...q]);
+  }
 
-const quiesceWaiters = new Map<string, Array<() => void>>();
+  private hasWakes(sessionId: string): boolean {
+    return (this.wakes.get(sessionId)?.length ?? 0) > 0;
+  }
 
-/** Resolve once the session is quiescent (immediately if it already is). */
-export function waitQuiescent(sessionId: string): Promise<void> {
-  if (isQuiescent(sessionId)) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const list = quiesceWaiters.get(sessionId) ?? [];
-    list.push(resolve);
-    quiesceWaiters.set(sessionId, list);
-  });
-}
+  /** True when anything is waiting for a turn: steered text or a landed result. */
+  hasPending(sessionId: string): boolean {
+    return this.hasSteer(sessionId) || this.hasWakes(sessionId);
+  }
 
-function checkQuiescent(sessionId: string): void {
-  if (!isQuiescent(sessionId)) return;
-  const waiters = quiesceWaiters.get(sessionId);
-  if (!waiters?.length) return;
-  quiesceWaiters.delete(sessionId);
-  for (const resolve of waiters) resolve();
-}
+  // ---- session hosts: how to talk to the model, and where output goes ------
 
-/**
- * Drop every trace of a session. Undelivered text is RETURNED, not silently
- * discarded — the caller decides whether to persist it or report it.
- */
-export function releaseSteer(sessionId: string): string[] {
-  const left = drainSteer(sessionId);
-  hosts.delete(sessionId);
-  running.delete(sessionId);
-  controllers.delete(sessionId);
-  dispatching.delete(sessionId);
-  blocked.delete(sessionId);
-  wakes.delete(sessionId);
-  background.delete(sessionId);
-  const waiters = quiesceWaiters.get(sessionId);
-  quiesceWaiters.delete(sessionId);
-  for (const resolve of waiters ?? []) resolve();
-  return left;
-}
+  /** Attach a client to a session. Starts a turn if a steer is already waiting. */
+  attachHost(sessionId: string, host: SessionHost): void {
+    this.hosts.set(sessionId, host);
+    this.pump(sessionId);
+  }
 
-// ---- dispatch ------------------------------------------------------------
+  detachHost(sessionId: string): void {
+    this.hosts.delete(sessionId);
+    this.blocked.delete(sessionId);
+    this.dispatching.delete(sessionId);
+  }
 
-/** A session whose last dispatch threw: do not spin on it. */
-const blocked = new Set<string>();
-/** Sessions with a dispatch already scheduled — one pump at a time. */
-const dispatching = new Set<string>();
+  /** Drop every pending wake for a session (tests, teardown). */
+  resetWakes(sessionId: string): void {
+    this.wakes.delete(sessionId);
+  }
 
-function push(sessionId: string, text: string): void {
-  const q = pending.get(sessionId);
-  if (q) q.push(text);
-  else pending.set(sessionId, [text]);
-}
+  // ---- turn registry -------------------------------------------------------
 
-/**
- * Ensure something will consume the queue: a running turn already will (it
- * drains at its next step boundary), otherwise start one.
- *
- * Runs on a macrotask, never inline. `steer` is called from a tool completion
- * (repl), a key handler (TUI ctrl+s) and the turn loop's own exit path, so
- * inline work here would re-enter the turn machinery mid-frame — the exact
- * failure that got eabab95 reverted. The delay also lets a steer landing
- * during a turn's final peeks be picked up by that turn.
- */
-function pump(sessionId: string): void {
-  if (turnRunning(sessionId)) return; // a turn owns the queue
-  if (dispatching.has(sessionId)) return;
-  if (blocked.has(sessionId)) return;
-  if (!hasPending(sessionId)) return;
-  if (!hosts.has(sessionId)) return; // nobody to render it yet: stay queued
-  dispatching.add(sessionId);
-  setTimeout(() => {
-    dispatching.delete(sessionId);
-    // re-check: the world moved during the macrotask
-    if (turnRunning(sessionId) || blocked.has(sessionId) || !hasPending(sessionId)) {
-      checkQuiescent(sessionId);
+  /**
+   * Turns in flight per session, by depth.
+   *
+   * Counted, not a set: everything between `runTurnCore` and the caller can nest
+   * — `startTurn` brackets the whole dispatch itself and `runTurnCore` brackets
+   * its own body. With a set, the inner release would clear the flag while the
+   * outer turn was still running, which is exactly how a second turn could
+   * start on top of a live one.
+   */
+  turnStarted(sessionId: string): void {
+    this.running.set(sessionId, (this.running.get(sessionId) ?? 0) + 1);
+    this.dispatching.delete(sessionId); // this turn will drain whatever is parked
+  }
+
+  turnEnded(sessionId: string): void {
+    const n = (this.running.get(sessionId) ?? 0) - 1;
+    if (n > 0) {
+      this.running.set(sessionId, n);
       return;
     }
-    void startTurn(sessionId);
-  }, 0);
+    this.running.delete(sessionId);
+    this.controllers.delete(sessionId);
+    // a steer that arrived after the turn's last step boundary has no turn left
+    // to reach — start one for it
+    this.pump(sessionId);
+    this.checkQuiescent(sessionId);
+  }
+
+  turnRunning(sessionId: string): boolean {
+    return (this.running.get(sessionId) ?? 0) > 0;
+  }
+
+  /**
+   * Adopt an externally created controller as the session's interrupt handle.
+   *
+   * A client that starts a turn itself (`session/prompt` in ACP) unifies two
+   * cancellation sources — the protocol's `session/cancel` and the request's own
+   * signal — into one controller it owns. Registering it here means `abortTurn`
+   * reaches that turn too, so every cancel path is one call rather than each
+   * client keeping its own map.
+   */
+  adoptTurnController(sessionId: string, ctl: AbortController): void {
+    this.controllers.set(sessionId, ctl);
+  }
+
+  /**
+   * Abort the running turn for this session, if any. Here rather than in each
+   * client so a cancel path (TUI esc, ACP `session/cancel`) is one
+   * implementation.
+   */
+  abortTurn(sessionId: string, reason = "cancelled"): boolean {
+    const ctl = this.controllers.get(sessionId);
+    if (!ctl) return false;
+    ctl.abort();
+    return true;
+  }
+
+  // ---- background work -----------------------------------------------------
+  //
+  // A session is not finished while a detached eval is still running: the job
+  // will steer on completion, which is what wakes the agent up. The count lives
+  // here (not in the repl tool) so quiescence is one predicate, and so the repl
+  // can report its own lifecycle without this module importing it.
+
+  /** A detached eval started: the session is not idle until it ends. */
+  backgroundStarted(sessionId: string): void {
+    this.background.set(sessionId, (this.background.get(sessionId) ?? 0) + 1);
+  }
+
+  /** Pair to `backgroundStarted`. Re-checks quiescence: this may be the last one. */
+  backgroundEnded(sessionId: string): void {
+    const n = (this.background.get(sessionId) ?? 0) - 1;
+    if (n > 0) this.background.set(sessionId, n);
+    else this.background.delete(sessionId);
+    this.checkQuiescent(sessionId);
+  }
+
+  /** Live detached evals for this session. */
+  backgroundCount(sessionId: string): number {
+    return this.background.get(sessionId) ?? 0;
+  }
+
+  // ---- quiescence ----------------------------------------------------------
+
+  /**
+   * Nothing left to do: no turn, no queued steer, no live background job.
+   *
+   * One-shot surfaces wait for this before finishing. `fox -p`, an ACP prompt and
+   * an ACP prompt all want the same semantics — "answer, and keep going
+   * while the answer is still producing work" — and that is exactly this
+   * predicate, so it cannot drift between them.
+   */
+  isQuiescent(sessionId: string): boolean {
+    return !this.turnRunning(sessionId) && !this.hasPending(sessionId) && !this.dispatching.has(sessionId) && this.backgroundCount(sessionId) === 0;
+  }
+
+  /** Resolve once the session is quiescent (immediately if it already is). */
+  waitQuiescent(sessionId: string): Promise<void> {
+    if (this.isQuiescent(sessionId)) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const list = this.quiesceWaiters.get(sessionId) ?? [];
+      list.push(resolve);
+      this.quiesceWaiters.set(sessionId, list);
+    });
+  }
+
+  private checkQuiescent(sessionId: string): void {
+    if (!this.isQuiescent(sessionId)) return;
+    const waiters = this.quiesceWaiters.get(sessionId);
+    if (!waiters?.length) return;
+    this.quiesceWaiters.delete(sessionId);
+    for (const resolve of waiters) resolve();
+  }
+
+  /**
+   * Drop every trace of a session. Undelivered text is RETURNED, not silently
+   * discarded — the caller decides whether to persist it or report it.
+   */
+  releaseSteer(sessionId: string): string[] {
+    const left = this.drainSteer(sessionId);
+    this.hosts.delete(sessionId);
+    this.running.delete(sessionId);
+    this.controllers.delete(sessionId);
+    this.dispatching.delete(sessionId);
+    this.blocked.delete(sessionId);
+    this.wakes.delete(sessionId);
+    this.background.delete(sessionId);
+    const waiters = this.quiesceWaiters.get(sessionId);
+    this.quiesceWaiters.delete(sessionId);
+    for (const resolve of waiters ?? []) resolve();
+    return left;
+  }
+
+  // ---- dispatch ------------------------------------------------------------
+
+  /**
+   * Ensure something will consume the queue: a running turn already will (it
+   * drains at its next step boundary), otherwise start one.
+   *
+   * Runs on a macrotask, never inline. `steer` is called from a tool completion
+   * (repl), a key handler (TUI ctrl+s) and the turn loop's own exit path, so
+   * inline work here would re-enter the turn machinery mid-frame — the exact
+   * failure that got eabab95 reverted. The delay also lets a steer landing
+   * during a turn's final peeks be picked up by that turn.
+   */
+  private pump(sessionId: string): void {
+    if (this.turnRunning(sessionId)) return; // a turn owns the queue
+    if (this.dispatching.has(sessionId)) return;
+    if (this.blocked.has(sessionId)) return;
+    if (!this.hasPending(sessionId)) return;
+    if (!this.hosts.has(sessionId)) return; // nobody to render it yet: stay queued
+    this.dispatching.add(sessionId);
+    setTimeout(() => {
+      this.dispatching.delete(sessionId);
+      // re-check: the world moved during the macrotask
+      if (this.turnRunning(sessionId) || this.blocked.has(sessionId) || !this.hasPending(sessionId)) {
+        this.checkQuiescent(sessionId);
+        return;
+      }
+      void this.startTurn(sessionId);
+    }, 0);
+  }
+
+  /**
+   * Drain the queue into one turn and drive it.
+   *
+   * This is the ONLY place a turn starts without a client asking for it, and it
+   * is why core — not the client — owns the decision. Steered text is a normal
+   * user message: `runTurnCore` persists it as a user node and (with `quiet`
+   * unset) emits the `user` event, so every client renders it the same way it
+   * renders a typed message. A wake contributes no text — its message is
+   * already durable — it only makes the turn a continuation (see
+   * `TurnOptions.continuationParentId`).
+   */
+  private async startTurn(sessionId: string): Promise<void> {
+    const host = this.hosts.get(sessionId);
+    if (!host || this.turnRunning(sessionId)) return;
+    const texts = this.drainSteer(sessionId);
+    const drainedWakes = this.drainWakes(sessionId);
+    if (!texts.length && !drainedWakes.length) {
+      this.checkQuiescent(sessionId);
+      return;
+    }
+    const text = texts.join("\n");
+    // several results can land in one window; the newest names the parent of the
+    // replying step. The older ones are still in the view — the model reads them.
+    const continuationParentId = drainedWakes[drainedWakes.length - 1];
+    const ctl = new AbortController();
+    this.controllers.set(sessionId, ctl);
+    const cfg = host.config?.();
+    let reason = "stop";
+    host.onTurnStart?.(text);
+    // Bracket the whole dispatch as well as runTurnCore bracketing itself: a turn
+    // nobody registered is a turn whose session looks idle — the precondition for
+    // a second one starting. Both brackets are depth-counted (turnStarted/
+    // turnEnded), so the nesting is safe.
+    this.turnStarted(sessionId);
+    try {
+      // Core ALWAYS drives the turn. A client supplies a sink (how events look),
+      // not a turn generator — the old `host.turn` escape hatch let frontends run
+      // their own loop inside their renderer, which is what kept the turn, its
+      // ownership and its painting tangled together.
+      const stream = runTurnCore(sessionId, host.provider(), text, ctl.signal, {
+        maxSteps: cfg?.maxSteps,
+        source: "steer",
+        retryLimit: cfg?.retryLimit,
+        compactWarnAt: cfg?.compactWarnAt,
+        compactCtxOnlyAt: cfg?.compactCtxOnlyAt,
+        projectInstructions: cfg?.projectInstructions,
+        config: cfg,
+        chat: host.chat,
+        ui: host.ui,
+        ...(continuationParentId ? { continuationParentId } : {}),
+      });
+      for await (const ev of stream) {
+        if (ev.type === "done") reason = ev.reason;
+        if (!host.sink) continue;
+        try {
+          // awaited: a sink may be async (ACP notifies over its connection), and
+          // an un-awaited promise would reorder updates against the next event.
+          await host.sink(ev);
+        } catch (e) {
+          // a broken renderer must not eat the turn's remaining events
+        }
+      }
+    } catch (e) {
+      // Delivery failed: put everything back so it is answered later, and stop
+      // retrying until something changes (a new steer, or a new host).
+      this.requeueSteer(sessionId, texts);
+      this.requeueWakes(sessionId, drainedWakes);
+      this.blocked.add(sessionId);
+      host.onTurnEnd?.("error", e);
+      this.checkQuiescent(sessionId);
+      return;
+    } finally {
+      this.turnEnded(sessionId);
+    }
+    host.onTurnEnd?.(reason);
+    // turnEnded() (inside runTurnCore's finally) already pumped; check again so
+    // a waiter that arrived during the last step is not left hanging
+    this.checkQuiescent(sessionId);
+  }
 }
 
 /**
- * Drain the queue into one turn and drive it.
+ * The in-process owner every in-process client shares.
  *
- * This is the ONLY place a turn starts without a client asking for it, and it
- * is why core — not the client — owns the decision. Steered text is a normal
- * user message: `runTurnCore` persists it as a user node and (with `quiet`
- * unset) emits the `user` event, so every client renders it the same way it
- * renders a typed message. A wake contributes no text — its message is
- * already durable — it only makes the turn a continuation (see
- * `TurnOptions.continuationParentId`).
+ * The daemon (Phase 2) creates its own `TurnOwner` and clients talk to it over
+ * a socket instead of calling these; until then this is the one instance a
+ * process has, and the bare exports below are its methods.
  */
-async function startTurn(sessionId: string): Promise<void> {
-  const host = hosts.get(sessionId);
-  if (!host || turnRunning(sessionId)) return;
-  const texts = drainSteer(sessionId);
-  const drainedWakes = drainWakes(sessionId);
-  if (!texts.length && !drainedWakes.length) {
-    checkQuiescent(sessionId);
-    return;
-  }
-  const text = texts.join("\n");
-  // several results can land in one window; the newest names the parent of the
-  // replying step. The older ones are still in the view — the model reads them.
-  const continuationParentId = drainedWakes[drainedWakes.length - 1];
-  const ctl = new AbortController();
-  controllers.set(sessionId, ctl);
-  const cfg = host.config?.();
-  let reason = "stop";
-  host.onTurnStart?.(text);
-  // Bracket the whole dispatch as well as runTurnCore bracketing itself: a turn
-  // nobody registered is a turn whose session looks idle — the precondition for
-  // a second one starting. Both brackets are depth-counted (turnStarted/
-  // turnEnded), so the nesting is safe.
-  turnStarted(sessionId);
-  try {
-    // Core ALWAYS drives the turn. A client supplies a sink (how events look),
-    // not a turn generator — the old `host.turn` escape hatch let frontends run
-    // their own loop inside their renderer, which is what kept the turn, its
-    // ownership and its painting tangled together.
-    const stream = runTurnCore(sessionId, host.provider(), text, ctl.signal, {
-      maxSteps: cfg?.maxSteps,
-      source: "steer",
-      retryLimit: cfg?.retryLimit,
-      compactWarnAt: cfg?.compactWarnAt,
-      compactCtxOnlyAt: cfg?.compactCtxOnlyAt,
-      projectInstructions: cfg?.projectInstructions,
-      config: cfg,
-      chat: host.chat,
-      ui: host.ui,
-      ...(continuationParentId ? { continuationParentId } : {}),
-    });
-    for await (const ev of stream) {
-      if (ev.type === "done") reason = ev.reason;
-      if (!host.sink) continue;
-      try {
-        // awaited: a sink may be async (ACP notifies over its connection), and
-        // an un-awaited promise would reorder updates against the next event.
-        await host.sink(ev);
-      } catch (e) {
-        // a broken renderer must not eat the turn's remaining events
-      }
-    }
-  } catch (e) {
-    // Delivery failed: put everything back so it is answered later, and stop
-    // retrying until something changes (a new steer, or a new host).
-    requeueSteer(sessionId, texts);
-    requeueWakes(sessionId, drainedWakes);
-    blocked.add(sessionId);
-    host.onTurnEnd?.("error", e);
-    checkQuiescent(sessionId);
-    return;
-  } finally {
-    turnEnded(sessionId);
-  }
-  host.onTurnEnd?.(reason);
-  // turnEnded() (inside runTurnCore's finally) already pumped; check again so
-  // a waiter that arrived during the last step is not left hanging
-  checkQuiescent(sessionId);
-}
+export const defaultOwner = new TurnOwner();
+
+export const steer = (sessionId: string, text: string): void => defaultOwner.steer(sessionId, text);
+export const peekSteer = (sessionId: string): string[] => defaultOwner.peekSteer(sessionId);
+export const hasSteer = (sessionId: string): boolean => defaultOwner.hasSteer(sessionId);
+export const withdrawSteer = (sessionId: string): string | undefined => defaultOwner.withdrawSteer(sessionId);
+export const drainSteer = (sessionId: string): string[] => defaultOwner.drainSteer(sessionId);
+export const requeueSteer = (sessionId: string, texts: string[]): void => defaultOwner.requeueSteer(sessionId, texts);
+export const notifyTurn = (sessionId: string, parentId: string): void => defaultOwner.notifyTurn(sessionId, parentId);
+export const drainWakes = (sessionId: string): string[] => defaultOwner.drainWakes(sessionId);
+export const requeueWakes = (sessionId: string, parentIds: string[]): void => defaultOwner.requeueWakes(sessionId, parentIds);
+export const hasPending = (sessionId: string): boolean => defaultOwner.hasPending(sessionId);
+export const attachHost = (sessionId: string, host: SessionHost): void => defaultOwner.attachHost(sessionId, host);
+export const detachHost = (sessionId: string): void => defaultOwner.detachHost(sessionId);
+export const resetWakes = (sessionId: string): void => defaultOwner.resetWakes(sessionId);
+export const turnStarted = (sessionId: string): void => defaultOwner.turnStarted(sessionId);
+export const turnEnded = (sessionId: string): void => defaultOwner.turnEnded(sessionId);
+export const turnRunning = (sessionId: string): boolean => defaultOwner.turnRunning(sessionId);
+export const adoptTurnController = (sessionId: string, ctl: AbortController): void => defaultOwner.adoptTurnController(sessionId, ctl);
+export const abortTurn = (sessionId: string, reason = "cancelled"): boolean => defaultOwner.abortTurn(sessionId, reason);
+export const backgroundStarted = (sessionId: string): void => defaultOwner.backgroundStarted(sessionId);
+export const backgroundEnded = (sessionId: string): void => defaultOwner.backgroundEnded(sessionId);
+export const backgroundCount = (sessionId: string): number => defaultOwner.backgroundCount(sessionId);
+export const isQuiescent = (sessionId: string): boolean => defaultOwner.isQuiescent(sessionId);
+export const waitQuiescent = (sessionId: string): Promise<void> => defaultOwner.waitQuiescent(sessionId);
+export const releaseSteer = (sessionId: string): string[] => defaultOwner.releaseSteer(sessionId);
