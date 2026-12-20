@@ -9,7 +9,7 @@
 // never drift, while this shell starts in the session directory and then keeps
 // whatever cwd it has been walked to. That persistence is the whole point —
 // `cd build && make` has to still be in build/ on the next call.
-import { openSync, readSync, fstatSync, closeSync, statSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
+import { openSync, readSync, fstatSync, closeSync, readFileSync, statSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolDef } from "../../providers/types.ts";
 import type { ToolContext, ToolResult, PtyState } from "../../core/tool.ts";
@@ -173,7 +173,7 @@ async function spawnSession(sessionId: string, cwd: string): Promise<PtyState> {
   // start the byte cursor past the shell's own startup noise (prompt, terminal
   // integration escapes) so the first drain returns the command's output, not a
   // banner the model has to read around
-  const cursor = await waitForShell(logPath);
+  const cursor = await waitForShell(name, logPath);
   // Where the shell *actually* is, which is not always where we asked. tmux does
   // not fail when -c names a missing or unreadable directory — it quietly falls
   // back to $HOME — so trusting the requested path would make PtyState.cwd, the
@@ -186,22 +186,43 @@ async function spawnSession(sessionId: string, cwd: string): Promise<PtyState> {
 }
 
 /**
- * Wait for a freshly spawned shell to be ready for input.
+ * Wait for a freshly spawned shell to be ready for input: a round-trip probe.
  *
  * `tmux new-session` returns as soon as the pane exists — the shell has not yet run
- * its rc files or drawn a prompt. Keys sent into that window are buffered by the
- * tty and do eventually run, so nothing is lost, but the *echo* of those
- * keystrokes hits the log immediately while the command's real output only
- * appears whenever the shell finally gets to it. `waitForQuiet` then sees the
- * echo go quiet and returns before the command ran, and its output surfaces on
- * the following call instead. Waiting for the first prompt is what keeps a
- * command's output attached to the call that issued it.
+ * its rc files or reached its read loop. Keys sent into that window are buffered by
+ * the tty and do eventually run, but the *echo* of those keystrokes hits the log
+ * immediately while the command's real output only appears whenever the shell
+ * finally gets to it.
+ *
+ * The old readiness check — "log has bytes, then 200 ms of silence" — was a guess
+ * that lost: a zsh startup under load writes in bursts separated by 300+ ms
+ * (measured: 30/143/481 ms on an idle box), so the quiet window closed while the
+ * shell was still initializing. The first command's echo arrived in this call and
+ * its output in the next one, which is the flake that hit every pty test at once.
+ *
+ * A sentinel the shell must PRINT is the only honest signal: the echo of the typed
+ * line contains the pieces, never the joined marker, so seeing the marker proves
+ * the shell reached its read loop and executed a command.
  */
-async function waitForShell(logPath: string): Promise<number> {
-  const deadline = Date.now() + 3_000;
-  while (Date.now() < deadline && fileSize(logPath) === 0) await Bun.sleep(25);
-  await waitForQuiet(logPath, 200);
-  return fileSize(logPath);
+async function waitForShell(name: string, logPath: string): Promise<number> {
+  const nonce = `rd${Math.random().toString(36).slice(2, 10)}`;
+  const marker = `RD${nonce}`;
+  // split the nonce so the typed echo cannot contain the rendered marker
+  const probe = `printf 'RD%s%s\\n' '${nonce.slice(0, 5)}' '${nonce.slice(5)}'\n`;
+  await tmux("send-keys", "-t", paneTarget(name), "-l", probe);
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    await Bun.sleep(25);
+    let text = "";
+    try {
+      text = readFileSync(logPath, "utf8");
+    } catch {}
+    if (text.includes(marker)) {
+      await waitForQuiet(logPath, 200);
+      return fileSize(logPath);
+    }
+  }
+  throw new PtyUnavailable(`pty unavailable: the shell in ${name} did not answer a readiness probe`);
 }
 
 /**
