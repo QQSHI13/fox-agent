@@ -7,7 +7,7 @@ import { classifyProviderError, diagnoseProviderError, FoxError, isTimeout, isTr
 import type { AgentEvent } from "../core/events.ts";
 import type { Tool, ToolContext, ToolResult, PtyState } from "../core/tool.ts";
 import { validateArgs } from "../core/tool.ts";
-import { backgroundEnded, backgroundStarted, drainSteer, drainWakes, hasPending, requeueWakes, turnEnded, turnStarted, steer } from "./steer.ts";
+import { defaultOwner, type TurnOwner } from "./steer.ts";
 import { acquireTurnLock, releaseTurnLock, foreignLock } from "../store/lock.ts";
 import type { Config } from "../core/config.ts";
 import { defaultConfig, effectiveConfigPath } from "../core/config.ts";
@@ -71,6 +71,15 @@ export interface TurnOptions {
    * only surface that never sets it explicitly.
    */
   source?: string;
+  /**
+   * Which owner holds this turn's state (queues, registry, controllers).
+   *
+   * Absent = the in-process default, which is what every in-process client
+   * shares. The owner daemon (owner/daemon.ts) passes its own instance so a
+   * turn it drives is bracketed in ITS registry — the precondition for turning
+   * the lock off (PLAN-single-owner §Phase 2).
+   */
+  owner?: TurnOwner;
   /**
    * Set when this turn answers a message that already landed outside any turn
    * (a backgrounded tool result; see loop/steer.ts `notifyTurn`). The user
@@ -516,7 +525,8 @@ export async function* runTurnCore(
         : "a turn is already running for this session",
     );
   }
-  turnStarted(sessionId);
+  const owner = opts.owner ?? defaultOwner;
+  owner.turnStarted(sessionId);
   // The full-content projection is worth keeping resident for the whole turn
   // (every step re-renders it), but not one second longer: an idle TUI would
   // otherwise hold every body of every settled message for display that now
@@ -526,7 +536,7 @@ export async function* runTurnCore(
   try {
     yield* turnBody(sessionId, cfg, userText, signal, opts);
   } finally {
-    turnEnded(sessionId);
+    owner.turnEnded(sessionId);
     releaseTurnLock(sessionId);
     releaseModelView(sessionId);
     // the assembled-history cache holds a whole visible transcript, not just
@@ -544,6 +554,7 @@ async function* turnBody(
 ): AsyncGenerator<AgentEvent> {
   const session = getSession(sessionId);
   if (!session) throw new FoxError(`no session ${sessionId}`);
+  const owner = opts.owner ?? defaultOwner;
 
   const chat = opts.chat ?? resolveChat;
   const effCfg = opts.config ?? fallbackConfig(cfg, opts);
@@ -713,17 +724,17 @@ async function* turnBody(
   // answer it now rather than leave it for a later turn).
   const persistParkedSteers = (parentId: string): boolean => {
     let drained = false;
-    for (const text of drainSteer(sessionId)) {
+    for (const text of owner.drainSteer(sessionId)) {
       drained = true;
       appendMessage(sessionId, { parent_id: parentId, role: "user", content: text, tokens: estTok(text) });
     }
     // Wakes are not persisted — their messages already landed, that is the
     // point — but an ending turn must not swallow them either: put them back
     // so `turnEnded`'s pump starts the continuation turn that reads them.
-    const parked = drainWakes(sessionId);
+    const parked = owner.drainWakes(sessionId);
     if (parked.length) {
       drained = true;
-      requeueWakes(sessionId, parked);
+      owner.requeueWakes(sessionId, parked);
     }
     return drained;
   };
@@ -778,12 +789,12 @@ async function* turnBody(
     // would split a call/result pair. A wake (a backgrounded result that just
     // landed) needs no new message — it only moves the chain parent to the
     // landed result, which the next call's request will then contain.
-    for (const text of drainSteer(sessionId)) {
+    for (const text of owner.drainSteer(sessionId)) {
       const node = appendMessage(sessionId, { parent_id: stepParentId, role: "user", content: text, tokens: estTok(text) });
       stepParentId = node.id;
       if (!quiet) yield { type: "steered", text };
     }
-    for (const parentId of drainWakes(sessionId)) stepParentId = parentId;
+    for (const parentId of owner.drainWakes(sessionId)) stepParentId = parentId;
 
     // Measure context size ONCE this step and share it with the header —
     // re-walking the view here would compute the same number twice.
@@ -1035,7 +1046,7 @@ async function* turnBody(
       // something is waiting, instead of peeking once and stranding input that
       // arrives after the final reply resolved. The cap still bounds it: an
       // over-cap turn ends without consuming it.
-      if (hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
+      if (owner.hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
       // Input can arrive in the window between the peek above and the turn's
       // return. Re-peek rather than persist-and-continue: `persistParkedSteers`
       // DRAINS the queue, so a `continue` after it finds nothing at the top of
@@ -1044,7 +1055,7 @@ async function* turnBody(
       // ignored" bug). Re-peeking lets `continue` reach the top-of-loop drain,
       // which injects it as a real step-boundary user message AND emits
       // `steered`, so the next call answers it in this turn.
-      if (hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
+      if (owner.hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
       // A background job can finish on the macrotask right AFTER the reply
       // resolved — its completion steer or wake queues a tick later than the
       // synchronous peeks above, so they miss it and the turn ends with the
@@ -1052,7 +1063,7 @@ async function* turnBody(
       // macrotask before giving up so a just-finished job's input lands, then
       // re-check once.
       await new Promise((r) => setTimeout(r, 0));
-      if (hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
+      if (owner.hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
       // Actually ending (nothing waiting, or the cap refuses the extra step):
       // persist whatever steered text is parked so it survives to be answered
       // next turn, and requeue any wakes so the pump below starts one.
@@ -1104,9 +1115,9 @@ async function* turnBody(
           // Steer/background lifecycle: the loop owns the session's turn state,
           // so only it can populate these. Tools (repl) call them to notify the
           // agent when a detached job finishes; bare ToolContexts get undefined.
-          steer: (text) => steer(sessionId, text),
-          backgroundStarted: () => backgroundStarted(sessionId),
-          backgroundEnded: () => backgroundEnded(sessionId),
+          steer: (text) => owner.steer(sessionId, text),
+          backgroundStarted: () => owner.backgroundStarted(sessionId),
+          backgroundEnded: () => owner.backgroundEnded(sessionId),
           // Session-scoped state for this tool, namespaced by the tool's own
           // name so a plugin cannot read or clobber the harness's keys
           // (`todos`, `children`, `live`) or another plugin's. Tool names are
