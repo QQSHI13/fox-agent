@@ -292,6 +292,34 @@ describe("owner broadcasts one turn to every subscriber", () => {
   }, 60_000);
 });
 
+describe("owner control helpers", () => {
+  test("steer, peek, running and sessionEnd go over the wire", async () => {
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const session = db.createSession(work, "test-model");
+    const { steerRemote, peekRemote, runningRemote, sessionEndRemote, closeOwner } = await import("../src/owner/client.ts");
+
+    // nothing is running and no steers are parked yet
+    expect(await runningRemote(session.id, sockPath)).toBe(false);
+    expect(await peekRemote(session.id, sockPath)).toEqual([]);
+
+    // a steer parks on the owner's queue (no host attached, so no turn starts)
+    expect(await steerRemote(session.id, "parked text", sockPath)).toBe(true);
+    expect(await peekRemote(session.id, sockPath)).toEqual(["parked text"]);
+    expect(await runningRemote(session.id, sockPath)).toBe(false);
+
+    // session teardown answers ok and is repeatable across sessions
+    expect(await sessionEndRemote(session.id, sockPath)).toBe(true);
+    const second = db.createSession(work, "test-model");
+    expect(await sessionEndRemote(second.id, sockPath)).toBe(true);
+
+    closeOwner();
+    db.closeAll();
+  }, 60_000);
+});
+
 describe("subscribeSession", () => {
   test("a second window receives a turn it did not start", async () => {
     const fake = startFakeProvider("text");

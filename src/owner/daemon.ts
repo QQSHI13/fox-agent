@@ -24,6 +24,7 @@ import { agentHome } from "../core/paths.ts";
 import { Link, socketAnswers } from "../core/ipc.ts";
 import { TurnOwner, type SessionHost } from "../loop/steer.ts";
 import { runTurnCore } from "../loop/turn.ts";
+import { sessionTeardown } from "../tools/index.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { ProviderConfig } from "../providers/types.ts";
@@ -166,6 +167,14 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       if (method === "detach") {
         owner.detachHost(sessionId);
         if (hostOwner.get(sessionId) === conn) hostOwner.delete(sessionId);
+        return { ok: true };
+      }
+
+      if (method === "sessionEnd") {
+        // Only the session-scoped cleanup (plugin hooks, pty/tmux, repl).
+        // MCP and LSP are process-wide singletons: closing them here would take
+        // every other session's tools down with it.
+        await sessionTeardown(sessionId);
         return { ok: true };
       }
 

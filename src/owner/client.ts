@@ -100,6 +100,57 @@ export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise
   return null;
 }
 
+/** One request over the cached owner link; undefined when there is no owner. */
+async function ownerCall(
+  sockPath: string,
+  msg: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  const link = await connectOrSpawnOwner(sockPath);
+  if (!link) return undefined;
+  const res = await link.request(msg, 2_000);
+  return res && typeof res === "object" ? (res as Record<string, unknown>) : undefined;
+}
+
+export async function abortRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+  const res = await ownerCall(sockPath, { method: "abort", sessionId });
+  return res?.ok === true;
+}
+
+export async function steerRemote(sessionId: string, text: string, sockPath = ownerSocketPath()): Promise<boolean> {
+  const res = await ownerCall(sockPath, { method: "steer", sessionId, text });
+  return res?.ok === true;
+}
+
+export async function peekRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<string[]> {
+  const res = await ownerCall(sockPath, { method: "peek", sessionId });
+  return Array.isArray(res?.steers) ? (res.steers as string[]) : [];
+}
+
+export async function runningRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+  const res = await ownerCall(sockPath, { method: "running", sessionId });
+  return res?.running === true;
+}
+
+export async function sessionEndRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+  const res = await ownerCall(sockPath, { method: "sessionEnd", sessionId });
+  return res?.ok === true;
+}
+
+export async function attachRemote(
+  sessionId: string,
+  provider: ProviderConfig,
+  config: Config | undefined,
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
+  const res = await ownerCall(sockPath, { method: "attach", sessionId, provider, ...(config ? { config } : {}) });
+  return res?.ok === true;
+}
+
+export async function detachRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+  const res = await ownerCall(sockPath, { method: "detach", sessionId });
+  return res?.ok === true;
+}
+
 export interface RemoteTurnOptions {
   signal?: AbortSignal;
   config?: Config;

@@ -245,9 +245,20 @@ export function resetShutdownForTests(): void {
   shutdownInFlight = null;
 }
 
-/** Cleanup live pty + MCP children + language servers when a session ends. */
-export async function shutdownTools(sessionId: string): Promise<void> {
-  if (shutdownInFlight) return shutdownInFlight;
+/**
+ * Per-session teardown: the parts of shutdown that belong to ONE session.
+ *
+ * Plugin `onSessionEnd` hooks, the pty chain join + tmux kill, and the repl
+ * scratchpad are all keyed by session id, so a long-lived owner daemon (one
+ * process serving many sessions) must be able to run this for session A and
+ * again later for session B. `shutdownTools` cannot: its `shutdownInFlight`
+ * latch is for a one-shot process's exit path.
+ *
+ * Process-wide singletons (MCP pool/children, LSP) are deliberately NOT here —
+ * they outlive any one session in the daemon, so only the exit wrapper closes
+ * them.
+ */
+export async function sessionTeardown(sessionId: string): Promise<void> {
   const { fireSessionEnd } = await import("../plugins/load.ts");
   // plugin cleanup hooks first (the bundled pty plugin kills its tmux session
   // here), then the harness's own children
@@ -259,6 +270,12 @@ export async function shutdownTools(sessionId: string): Promise<void> {
   await cleanupPty(ptySessionName(sessionId)); // belt and braces when no registry was ever built
   const { cleanupRepl } = await import("../plugins/bundled/repl.ts");
   cleanupRepl(sessionId); // drops the scratchpad AND any repl jobs still running under it
+}
+
+/** Cleanup live pty + MCP children + language servers when a session ends. */
+export async function shutdownTools(sessionId: string): Promise<void> {
+  if (shutdownInFlight) return shutdownInFlight;
+  await sessionTeardown(sessionId);
   closePool(); // drop cached pool sockets: they hold the event loop open, and closing
   // them is what lets the daemon's own idle timer start counting
   closeMcp(); // detached: hands the terminal back while children reap in the background
