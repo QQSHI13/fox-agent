@@ -13,6 +13,7 @@ $FOX_AGENT_HOME (default ~/.local/share/fox-agent)
   index.db              session list (id, cwd, model, title, timestamps)
   sessions/<id>.db      messages + view ops + refs + usage + kv for one session
   owner.sock            the session owner daemon's socket (created with ownerDaemon on, the default)
+  owner.reload          the owner's reload marker while it swaps binaries in place
   pty/                  tmux pipe-pane output logs
   docs/                 agent docs materialized from the binary
 ```

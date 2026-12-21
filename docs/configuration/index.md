@@ -94,6 +94,7 @@ Model, theme and reasoning effort have their own commands (`/model`, `/theme`,
 | `[agents.<name>]` | — | `task` delegation targets: `command` (+ `args`, `env`) spawns an ACP child. `default` is fox-agent itself and is always available |
 | `[mcpServers.<name>]` | — | MCP servers to spawn; their tools join the registry |
 | `mcpSharedPool` | `true` | Share one long-lived MCP pool across turns instead of re-spawning servers per turn |
+| `ownerDaemon` | `true` | One long-lived owner process runs every turn for a `FOX_AGENT_HOME` (see [sessions](../agent/sessions-acp.md)). `/reload` reloads it in place |
 | `[lsp.<name>]` | — | Extra language servers beyond the three built in |
 
 ### Extensions

@@ -11,7 +11,7 @@
  * concurrent turn on the same session.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
@@ -436,4 +436,135 @@ describe("subscribeSession", () => {
       (await import("../src/store/db.ts")).closeAll();
     }
   }, 60_000);
+});
+
+describe("owner reload", () => {
+  /** How many owner daemons are running for THIS test's socket path. */
+  function ownerProcs(): number {
+    return Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim().split("\n").filter(Boolean).length;
+  }
+
+  test("force reload swaps in place and the SAME pid answers ping afterwards", async () => {
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const { ownerReload, waitOwnerReload, closeOwner } = await import("../src/owner/client.ts");
+
+    const link = await connectOwner();
+    const before = (await link!.request({ method: "ping" }, 2_000)) as { pid?: number };
+    link!.sock.destroy();
+    expect(before.pid).toBe(daemon!.pid);
+
+    // `force` because the on-disk entry file is the one the daemon booted from —
+    // a real reload follows a rebuild, which changes its size/mtime.
+    expect(await ownerReload({ force: true }, sockPath)).toBe(true);
+    expect(await waitOwnerReload(sockPath)).toBe(true);
+
+    // execve keeps the PID: the daemon that answers after the reload is the
+    // SAME process, now running the code on disk, not a second daemon.
+    const after = await connectOwner();
+    const pong = (await after!.request({ method: "ping" }, 2_000)) as { ok?: boolean; pid?: number };
+    after!.sock.destroy();
+    expect(pong.ok).toBe(true);
+    expect(pong.pid).toBe(before.pid);
+    expect(ownerProcs()).toBe(1);
+    closeOwner();
+  }, 60_000);
+
+  test("reload with no rebuild on disk is a no-op and leaves the daemon alive", async () => {
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const link = await connectOwner();
+    const pong = (await link!.request({ method: "reload" }, 3_000)) as { ok?: boolean; reloaded?: boolean };
+    // the build id the daemon booted with is still the one on disk, so the
+    // daemon refuses to pay for an exec that would change nothing
+    expect(pong).toMatchObject({ ok: true, reloaded: false });
+    await Bun.sleep(200);
+    const again = (await link!.request({ method: "ping" }, 2_000)) as { ok?: boolean; pid?: number };
+    expect(again.ok).toBe(true);
+    expect(again.pid).toBe(daemon!.pid);
+    link!.sock.destroy();
+  }, 60_000);
+
+  test("a client waits through a reload marker instead of spawning a second daemon", async () => {
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const { connectOrSpawnOwner, closeOwner } = await import("../src/owner/client.ts");
+    const pid = daemon!.pid;
+    const { connectIpc } = await import("../src/core/ipc.ts");
+
+    // Simulate the window inside a swap: the marker says `starting` for a LIVE
+    // pid and the socket path is gone (the daemon unlinks it before execve).
+    // The client must poll for the same daemon instead of spawning one.
+    const bak = `${sockPath}.bak`;
+    renameSync(sockPath, bak);
+    writeFileSync(join(home, "owner.reload"), JSON.stringify({ phase: "starting", pid }));
+    const pending = connectOrSpawnOwner(sockPath);
+    await Bun.sleep(200);
+    renameSync(bak, sockPath);
+    const link = await pending;
+    expect(link).not.toBeNull();
+    const pong = (await link!.request({ method: "ping" }, 2_000)) as { pid?: number };
+    expect(pong.pid).toBe(pid);
+    expect(ownerProcs()).toBe(1);
+    link!.sock.destroy();
+    closeOwner();
+
+    // and the marker `failed` bails out immediately instead of waiting 45 s
+    renameSync(sockPath, bak);
+    writeFileSync(join(home, "owner.reload"), JSON.stringify({ phase: "failed", pid }));
+    const t0 = Date.now();
+    const none = await connectOrSpawnOwner(sockPath);
+    expect(none).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    renameSync(bak, sockPath);
+    expect(await connectIpc(sockPath)).not.toBeNull();
+  }, 60_000);
+
+  test("a runTurnRemote stream cut off by a daemon swap ends with an error, not a hang", async () => {
+    // A fake owner speaks the minimum protocol: ping, an ACK for `turn`, then
+    // the socket dies without ever sending `turn_end` — exactly what the client
+    // sees when the owner execve's mid-turn.
+    const { createServer } = await import("node:net");
+    const fakeSock = join(home, "fake-owner.sock");
+    const srv = createServer((sock) => {
+      let buf = "";
+      sock.on("data", (b: Buffer) => {
+        buf += b.toString();
+        let i: number;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const msg = JSON.parse(buf.slice(0, i)) as { id?: number; method?: string };
+          buf = buf.slice(i + 1);
+          if (typeof msg.id !== "number") continue;
+          if (msg.method === "ping") {
+            sock.write(JSON.stringify({ id: msg.id, result: { ok: true, pid: process.pid, proto: 1 } }) + "\n");
+          } else if (msg.method === "turn") {
+            sock.write(JSON.stringify({ id: msg.id, result: { ok: true, proto: 1 } }) + "\n");
+            // the swap: connection dies with the turn in flight
+            setTimeout(() => sock.destroy(), 50);
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => srv.listen(fakeSock, resolve));
+    try {
+      const { runTurnRemote, closeOwner } = await import("../src/owner/client.ts");
+      const provider = { baseUrl: "http://127.0.0.1:1", apiKey: "x", model: "m", provider: "openai-compatible" };
+      let err: Error | null = null;
+      try {
+        for await (const _ev of runTurnRemote(fakeSock, "sess-1", provider, "hi")) {
+          // nothing: the fake never sends an event
+        }
+      } catch (e) {
+        err = e as Error;
+      }
+      expect(err?.message).toContain("restarted mid-turn");
+      closeOwner();
+    } finally {
+      srv.close();
+      if (existsSync(fakeSock)) rmSync(fakeSock, { force: true });
+    }
+  }, 30_000);
 });

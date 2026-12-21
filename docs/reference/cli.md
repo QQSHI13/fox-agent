@@ -109,7 +109,7 @@ in a session and the list on this page cannot disagree.
 | `/theme [name]` | Color theme; bare opens a searchable chooser |
 | `/settings [key[=value]]` | Scalar config knobs — see below |
 | `/plugin [on\|off\|add\|rm\|info]` | Manage plugins |
-| `/reload` | Re-read config and re-apply model, theme, caps and plugins |
+| `/reload` | Re-read config and re-apply model, theme, caps and plugins; also asks the MCP pool and the session owner daemon to reload themselves in place |
 | `/upgrade [beta\|<version>]` | Self-update |
 | `/init [focus]` | Analyze the repo and write or update `AGENTS.md` |
 

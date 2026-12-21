@@ -31,6 +31,15 @@ import { selfCommand } from "./selfexec.ts";
  */
 export const POOL_FLAG = "--mcp-pool";
 
+/**
+ * The internal argv flag that starts the session OWNER daemon.
+ *
+ * Same reasoning as POOL_FLAG: defined here because `ownerDaemonArgv` below
+ * builds the reload argv, and `owner/daemon.ts` re-exports it so the spawner
+ * and the reload cannot disagree about the flag.
+ */
+export const OWNER_FLAG = "--owner-daemon";
+
 /** Flags that select a session. Dropped before the resume selector is added. */
 const SESSION_FLAGS = new Set(["-c", "--continue"]);
 
@@ -67,6 +76,18 @@ export function restartArgv(sessionId: string): { command: string; args: string[
 export function daemonArgv(sockPath: string): { command: string; args: string[] } {
   const self = selfCommand();
   return { command: self.command, args: [...self.args, POOL_FLAG, sockPath] };
+}
+
+/**
+ * The argv that relaunches this fox-agent as the session OWNER daemon.
+ *
+ * The same shape as {@link daemonArgv} with the owner's flag: daemon-shaped
+ * (no `-c <id>`), socket path only. Used by the owner's in-place reload
+ * (`owner/daemon.ts` scheduleReload), which execve's itself with this argv.
+ */
+export function ownerDaemonArgv(sockPath: string): { command: string; args: string[] } {
+  const self = selfCommand();
+  return { command: self.command, args: [...self.args, OWNER_FLAG, sockPath] };
 }
 
 /** The pure half of {@link restartArgv}, so both run modes are testable. */

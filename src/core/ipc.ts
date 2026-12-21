@@ -37,11 +37,25 @@ export class Link {
     sock.on("error", () => this.teardown());
   }
 
+  /**
+   * Called once when the channel dies (peer closed, error, or local destroy).
+   *
+   * Pending REQUESTS already resolve with undefined on teardown, but a caller
+   * waiting for an unsolicited notification (a turn event stream) has nothing
+   * else to wake it — without this hook it would wait forever on a dead
+   * socket. At most one owner: both current users (runTurnRemote) chain any
+   * previous handler themselves.
+   */
+  public onClose?: () => void;
+
   private teardown() {
     if (this.closed) return;
     this.closed = true;
     for (const done of this.pending.values()) done(undefined);
     this.pending.clear();
+    try {
+      this.onClose?.();
+    } catch {}
   }
 
   /**

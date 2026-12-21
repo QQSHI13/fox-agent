@@ -35,7 +35,7 @@ import { sessionRows, setPickerWheelStep } from "./pickerui.ts";
 import { VERSION } from "../core/version.ts";
 import type { AgentEvent } from "../core/events.ts";
 import { steer, peekSteer, withdrawSteer, attachHost, detachHost, abortTurn, adoptTurnController } from "../loop/steer.ts";
-import { abortRemote, attachRemote, detachRemote, peekRemote, runningRemote, sessionEndRemote, steerRemote, subscribeSession } from "../owner/client.ts";
+import { abortRemote, attachRemote, detachRemote, peekRemote, ownerReload, waitOwnerReload, runningRemote, sessionEndRemote, steerRemote, subscribeSession } from "../owner/client.ts";
 import { pollDisplayStamp, projectDisplay, replacedContent, type DisplayNode } from "../context/display.ts";
 import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
@@ -1330,6 +1330,21 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
               }
             })
             .catch(() => {});
+          // And the session owner: same story — a long-lived daemon that would
+          // otherwise keep executing the old code until someone pkills it. It
+          // no-ops on an unchanged build id, so this costs nothing when there
+          // is nothing new. After a real swap this window's subscription sits
+          // on the dead link, so re-subscribe (and re-attach the host) on the
+          // new process; the TurnOwner's steer queue is lost with the exec and
+          // the next peekRefresh repopulates the dock from the fresh daemon.
+          void import("../owner/client.ts")
+            .then(async () => {
+              const started = await ownerReload().catch(() => false);
+              if (!started) return;
+              await waitOwnerReload().catch(() => false);
+              if (state.sessionId && state.config?.ownerDaemon) await resubscribeRemote(state.sessionId).catch(() => {});
+            })
+            .catch(() => {});
           for (const w of loaded.warnings) push("info", `! ${w}`);
         } catch (e) {
           // A broken plugin file must not take /reload down with it — the rest
@@ -2294,6 +2309,22 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     }
     if (state.config?.ownerDaemon) void detachRemote(id).catch(() => {});
     else detachHost(id);
+  }
+
+  /**
+   * Re-establish the owner subscription + host after the daemon swapped itself
+   * in place (/reload, or a newer client asking an old owner to swap). The old
+   * link died with the exec, so the subscription `attachRemoteHost` installed
+   * lives on a dead socket; without this the window would render nothing for
+   * steered turns until the session is switched.
+   */
+  async function resubscribeRemote(id: string) {
+    const off = remoteOffs.get(id);
+    if (off) {
+      off();
+      remoteOffs.delete(id);
+    }
+    await attachRemoteHost(id);
   }
 
   function attachTuiHost(id: string) {

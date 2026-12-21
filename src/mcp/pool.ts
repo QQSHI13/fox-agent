@@ -29,15 +29,16 @@
  * Those are ~3.4 MiB of private memory per instance and a protocol each; the MCP
  * pool is ~58 MiB per instance and needs only two messages.
  */
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { Link, connectIpc, socketAnswers } from "../core/ipc.ts";
-import { dirname, join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { childEnv } from "../core/childenv.ts";
 import { canSelfExec, selfCommand } from "../core/selfexec.ts";
 import { daemonArgv, POOL_FLAG } from "../core/restart.ts";
+import { daemonBuildId, readReloadMarker, reloadMarkerPath, writeReloadMarker } from "../core/daemonbuild.ts";
 import { pidAlive } from "../core/proc.ts";
+import { join } from "node:path";
 import type { McpServerConfig } from "../core/config.ts";
 import type { Tool, ToolContext, ToolResult } from "../core/tool.ts";
 import type { McpToolInfo } from "./client.ts";
@@ -82,7 +83,8 @@ export function poolSocketPath(): string {
 }
 
 /**
- * Marker written while the daemon swaps binaries (drain → unlink → execve).
+ * Marker name (→ `<agentHome>/mcp-pool.reload`) written while the daemon
+ * swaps binaries (drain → unlink → execve).
  *
  * A client that finds the socket gone has two bad options without it: spawn a
  * second daemon (its bind fails, but it races the reload) or fall back to
@@ -90,59 +92,10 @@ export function poolSocketPath(): string {
  * handshake per server, the exact cost the pool exists to remove. The marker
  * says "a reload is in progress, wait for it" so the client waits instead.
  */
-type ReloadMarker = { phase: "starting" | "ready" | "failed"; pid: number };
+const POOL_RELOAD_MARKER = "mcp-pool";
 
 function poolReloadMarkerPath(): string {
-  return join(agentHome(), "mcp-pool.reload");
-}
-
-function writeReloadMarker(m: ReloadMarker): void {
-  try {
-    writeFileSync(poolReloadMarkerPath(), JSON.stringify(m));
-  } catch {}
-}
-
-function readReloadMarker(): ReloadMarker | null {
-  try {
-    const m = JSON.parse(readFileSync(poolReloadMarkerPath(), "utf8")) as ReloadMarker;
-    return m && typeof m.phase === "string" && typeof m.pid === "number" ? m : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Identity of the code this process is running, from the file it was loaded
- * from: the executable itself when compiled, the entry file from source. A
- * rebuilt binary changes size/mtime, which is what a reload compares.
- */
-function daemonBuildId(): string {
-  try {
-    const { command, args } = selfCommand();
-    if (!args.length) {
-      // Compiled: the executable IS the code.
-      const st = statSync(command);
-      return `${st.size}-${Math.trunc(st.mtimeMs)}`;
-    }
-    // From source the daemon loads many files, not just the entry: using the
-    // entry's stat alone missed every edit outside cli.ts, so a dev `/reload`
-    // silently did nothing. The newest mtime + total size across src/ is the
-    // honest identity of the code the daemon would load next.
-    const dir = dirname(args[0]!);
-    let newest = 0;
-    let total = 0;
-    for (const f of readdirSync(dir, { recursive: true }) as string[]) {
-      if (!f.endsWith(".ts")) continue;
-      try {
-        const st = statSync(join(dir, f));
-        if (st.mtimeMs > newest) newest = st.mtimeMs;
-        total += st.size;
-      } catch {}
-    }
-    return `${total}-${Math.trunc(newest)}`;
-  } catch {
-    return "unknown";
-  }
+  return reloadMarkerPath(POOL_RELOAD_MARKER);
 }
 
 /**
@@ -287,7 +240,7 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   const scheduleReload = () => {
     if (reloading) return;
     reloading = true;
-    writeReloadMarker({ phase: "starting", pid: process.pid });
+    writeReloadMarker(POOL_RELOAD_MARKER, { phase: "starting", pid: process.pid });
     void (async () => {
       const deadline = Date.now() + RELOAD_DRAIN_MS;
       while (inflight > 0 && Date.now() < deadline) await Bun.sleep(25);
@@ -304,7 +257,7 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       } catch {}
       const execve = process.execve;
       if (typeof execve !== "function") {
-        writeReloadMarker({ phase: "failed", pid: process.pid });
+        writeReloadMarker(POOL_RELOAD_MARKER, { phase: "failed", pid: process.pid });
         reloading = false;
         return;
       }
@@ -317,12 +270,12 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
         // Bun throws (ENOENT/EACCES/…) rather than returning on failure, so a
         // bare call left an unhandled rejection: the daemon died without ever
         // writing the `failed` marker clients wait on.
-        writeReloadMarker({ phase: "failed", pid: process.pid });
+        writeReloadMarker(POOL_RELOAD_MARKER, { phase: "failed", pid: process.pid });
         reloading = false;
         return;
       }
       // execve only RETURNS on failure in some runtimes
-      writeReloadMarker({ phase: "failed", pid: process.pid });
+      writeReloadMarker(POOL_RELOAD_MARKER, { phase: "failed", pid: process.pid });
       reloading = false;
     })();
   };
@@ -439,9 +392,9 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   // This process may BE a daemon that just exec'd itself to reload: the marker
   // still says `starting` from the previous life (execve keeps the PID), so
   // flip it to `ready`. Clients waiting on it can stop waiting and connect.
-  const reloaded = readReloadMarker();
+  const reloaded = readReloadMarker(POOL_RELOAD_MARKER);
   if (reloaded && reloaded.pid === process.pid && reloaded.phase === "starting") {
-    writeReloadMarker({ pid: reloaded.pid, phase: "ready" });
+    writeReloadMarker(POOL_RELOAD_MARKER, { pid: reloaded.pid, phase: "ready" });
   }
   armIdle();
   // the listening socket alone keeps this process alive
@@ -615,7 +568,7 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
   // marker FIRST: waiting for the same daemon to come back beats spawning a
   // second one (whose bind would fail) and beats falling back to local MCP
   // children (58 MiB and a 30-45 s handshake per server).
-  const marker = readReloadMarker();
+  const marker = readReloadMarker(POOL_RELOAD_MARKER);
   if (marker && marker.phase === "starting" && pidAlive(marker.pid)) {
     const deadline = Date.now() + RELOAD_WAIT_MS;
     while (Date.now() < deadline) {
@@ -627,7 +580,7 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
       }
       // the reload failed (execve threw, or the new binary exited): stop
       // waiting and fall through to the spawn path rather than hang 45 s
-      const now = readReloadMarker();
+      const now = readReloadMarker(POOL_RELOAD_MARKER);
       if (!now || now.phase === "failed" || !pidAlive(now.pid)) break;
     }
   }

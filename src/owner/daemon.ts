@@ -22,6 +22,8 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { Link, socketAnswers } from "../core/ipc.ts";
+import { OWNER_FLAG, ownerDaemonArgv } from "../core/restart.ts";
+import { daemonBuildId, readReloadMarker, reloadMarkerPath, writeReloadMarker } from "../core/daemonbuild.ts";
 import { TurnOwner, type SessionHost } from "../loop/steer.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
@@ -29,15 +31,36 @@ import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { ProviderConfig } from "../providers/types.ts";
 
-/** argv flag that starts the owner daemon (spawner and reload agree on it). */
-export const OWNER_FLAG = "--owner-daemon";
+/** argv flag that starts the owner daemon. Defined in core/restart.ts (where
+ * `ownerDaemonArgv` builds the reload argv; defining it here would be a cycle)
+ * and re-exported so the spawner and the reload cannot disagree. */
+export { OWNER_FLAG };
 
 /** The owner's socket. One fixed name — the owner is per FOX_AGENT_HOME. */
 export function ownerSocketPath(): string {
   return join(agentHome(), "owner.sock");
 }
 
-/** Wire protocol version: a client/binary mismatch must be told, not misread. */
+/**
+ * Marker name (→ `<agentHome>/owner.reload`) written while the owner swaps
+ * binaries (drain → unlink → execve) — the same protocol the MCP pool speaks,
+ * on its own file because the two daemons reload independently.
+ */
+const OWNER_RELOAD_MARKER = "owner";
+
+/** How long a reload lets in-flight turns finish before it execs anyway. */
+const RELOAD_DRAIN_MS = 30_000;
+
+/**
+ * Wire protocol version: a client/binary mismatch must be told, not misread.
+ *
+ * Still 1 after `reload` and `ping.build` were added: the change is additive.
+ * An old daemon ignores the unknown `build` field and refuses `reload` with a
+ * clear "unknown owner method" error (the client treats that as "cannot
+ * reload", not as a broken socket), so a new client can still USE an old
+ * owner — and bumping here would turn every binary upgrade into the very
+ * "restart both" refusal the reload exists to avoid.
+ */
 export const OWNER_PROTO = 1;
 
 /** One connected client: the channel plus what it subscribed to. */
@@ -78,124 +101,248 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
     if (asker && !subs.get(sessionId)?.has(asker)) asker.link.notify({ sessionId, ...payload });
   };
 
+  // A reload drains both: requests being handled right now (`inflight`) and
+  // turns running on the owner (`activeTurns`, whether a client asked for them
+  // or core dispatched a steered one). The execve waits for both to reach 0 or
+  // for RELOAD_DRAIN_MS, whichever comes first.
+  let inflight = 0;
+  let activeTurns = 0;
+  let reloading = false;
+  // The build this process booted with — a reload that sees the same id would
+  // exec onto identical code, so it answers `reloaded: false` unless forced.
+  const bootBuild = daemonBuildId();
+
+  /**
+   * Swap this owner onto the binary on disk: mark, drain, unlink, execve.
+   *
+   * The marker goes down FIRST so a client that finds the socket gone waits for
+   * the reload instead of spawning a second owner (whose bind would fail and
+   * whose start would race the swap). Then drain: requests and turns already
+   * running get RELOAD_DRAIN_MS to finish, and the exec goes ahead without them
+   * afterwards — a turn cut off there loses its turn state (the TurnOwner's
+   * attached hosts and steer queues are process memory, not SQLite, so they
+   * are gone after an exec no matter when it happens; only the rows already
+   * appended survive). That is the accepted cost of an in-place swap.
+   *
+   * MCP and LSP are deliberately NOT touched: they are process-wide and belong
+   * to the MCP pool daemon (`mcp/pool.ts`), which reloads on its own terms.
+   *
+   * execve keeps the PID, so the marker's pid stays valid across the swap and
+   * the new process (same runOwnerDaemon) rewrites the phase to `ready`.
+   */
+  const scheduleReload = () => {
+    if (reloading) return;
+    reloading = true;
+    writeReloadMarker(OWNER_RELOAD_MARKER, { phase: "starting", pid: process.pid });
+    void (async () => {
+      // One macrotask before anything is torn down: the reload ACK is written
+      // by the request loop AFTER this function returns, and an immediate
+      // unlink + execve would cut it off — the client would see a closed link
+      // instead of `reloaded: true`. (The pool is saved from this by awaiting
+      // closeMcpAwait; the owner has nothing to close, so it yields explicitly.)
+      await Bun.sleep(25);
+      // Take the socket path away from NEW clients for the length of the swap.
+      // Existing connections keep their fds (an unlink does not close them), so
+      // in-flight turns still stream while draining — but a fresh dial fails
+      // and reads the `starting` marker instead of landing on a daemon that is
+      // about to be replaced under it.
+      try {
+        rmSync(sockPath, { force: true });
+      } catch {}
+      const deadline = Date.now() + RELOAD_DRAIN_MS;
+      while ((inflight > 0 || activeTurns > 0) && Date.now() < deadline) await Bun.sleep(25);
+      try {
+        srv.close();
+      } catch {}
+      // A reload that could not happen leaves this process with no listen
+      // socket at all, so there is nothing left for it to serve: write the
+      // marker clients poll on and exit, and the next client spawns a fresh
+      // owner rather than talking to a zombie.
+      const fail = () => {
+        writeReloadMarker(OWNER_RELOAD_MARKER, { phase: "failed", pid: process.pid });
+        setTimeout(() => process.exit(1), 10);
+      };
+      const execve = process.execve;
+      if (typeof execve !== "function") {
+        fail();
+        return;
+      }
+      const { command, args } = ownerDaemonArgv(sockPath);
+      // Daemon-shaped argv (no `-c <sessionId>`): built in core/restart.ts so the
+      // spawner's shape and the reload's cannot drift.
+      try {
+        execve.call(process, command, [command, ...args], process.env as Record<string, string>);
+      } catch {
+        // Bun throws (ENOENT/EACCES/…) rather than returning on failure, so a
+        // bare call left an unhandled rejection: the daemon died without ever
+        // writing the `failed` marker clients wait on.
+        fail();
+        return;
+      }
+      // execve only RETURNS on failure in some runtimes
+      fail();
+    })();
+  };
+
   const srv = createServer((sock) => {
+    // `srv` is assigned below; scheduleReload only runs once a request arrives,
+    // long after the server exists.
     let conn!: Conn;
     const link = new Link(sock, async (msg) => {
       const method = String(msg.method ?? "");
       const sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
 
-      if (method === "ping") return { ok: true, pid: process.pid, proto: OWNER_PROTO };
-
-      if (method === "subscribe") {
-        if (sessionId) subscribe(conn, sessionId);
-        return { ok: true };
+      if (method === "ping") {
+        // `build` is the identity of the code THIS process actually booted —
+        // `bootBuild`, not a fresh daemonBuildId(): after a rebuild the files on
+        // disk are new while this process still runs the old code, and a fresh
+        // id would claim the swap had already happened. A client compares it
+        // with the build on disk and asks for a reload when they differ — the
+        // upgrade path without a manual pkill.
+        return { ok: true, pid: process.pid, proto: OWNER_PROTO, build: bootBuild };
       }
 
-      if (method === "unsubscribe") {
-        conn.sessions.delete(sessionId);
-        subs.get(sessionId)?.delete(conn);
-        return { ok: true };
+      if (method === "reload") {
+        // Parity with the MCP pool: an unchanged build id is a no-op unless
+        // forced. The exec drops every attached host and steer queue in the
+        // TurnOwner (they live only in this process); a turn that is still
+        // running past RELOAD_DRAIN_MS is cut off lost — its rows already
+        // written stay in SQLite, but it never reaches `done`. The plan treats
+        // the owner as the source of truth for live turns and a reload as a
+        // deliberate interruption, so losing them is the accepted cost.
+        if (msg.force !== true && daemonBuildId() === bootBuild) {
+          return { ok: true, reloaded: false, proto: OWNER_PROTO };
+        }
+        scheduleReload();
+        return { ok: true, reloaded: true, proto: OWNER_PROTO };
       }
 
-      if (method === "turn") {
-        const turnId = String(msg.turnId ?? "");
-        const text = String(msg.text ?? "");
-        const provider = msg.provider as ProviderConfig | undefined;
-        const config = msg.config as Config | undefined;
-        if (!turnId || !sessionId || !provider) throw new Error("turn requires turnId, sessionId and provider");
-        if (owner.turnRunning(sessionId)) throw new Error("a turn is already running for this session");
-        const ctl = new AbortController();
-        turns.set(turnId, ctl);
-        // The owner's abortTurn() reads this map; runTurnCore itself never
-        // registers a controller — whoever starts a turn must.
-        owner.adoptTurnController(sessionId, ctl);
-        subscribe(conn, sessionId);
-        void (async () => {
-          let reason = "error";
-          try {
-            for await (const ev of runTurnCore(sessionId, provider, text, ctl.signal, {
-              owner,
-              config,
-              // a client ships only its config; the per-turn knobs the facade
-              // normally copies out of it are derived here so a routed turn
-              // behaves exactly like the in-process one it replaced
-              maxSteps: config?.maxSteps,
-              retryLimit: config?.retryLimit,
-              compactWarnAt: config?.compactWarnAt,
-              compactCtxOnlyAt: config?.compactCtxOnlyAt,
-              projectInstructions: config?.projectInstructions,
-              source: typeof msg.source === "string" ? (msg.source as string) : "owner",
-              lockKind: typeof msg.lockKind === "string" ? (msg.lockKind as string) : undefined,
-              ...(typeof msg.continuationParentId === "string"
-                ? { continuationParentId: msg.continuationParentId }
-                : {}),
-            })) {
-              if (ev.type === "done") reason = ev.reason;
-              publish(sessionId, { type: "event", turnId, event: ev }, conn);
+      // Counted so a reload drains instead of cutting a live request off.
+      inflight++;
+      try {
+        if (method === "subscribe") {
+          if (sessionId) subscribe(conn, sessionId);
+          return { ok: true };
+        }
+
+        if (method === "unsubscribe") {
+          conn.sessions.delete(sessionId);
+          subs.get(sessionId)?.delete(conn);
+          return { ok: true };
+        }
+
+        if (method === "turn") {
+          const turnId = String(msg.turnId ?? "");
+          const text = String(msg.text ?? "");
+          const provider = msg.provider as ProviderConfig | undefined;
+          const config = msg.config as Config | undefined;
+          if (!turnId || !sessionId || !provider) throw new Error("turn requires turnId, sessionId and provider");
+          if (owner.turnRunning(sessionId)) throw new Error("a turn is already running for this session");
+          const ctl = new AbortController();
+          turns.set(turnId, ctl);
+          // The owner's abortTurn() reads this map; runTurnCore itself never
+          // registers a controller — whoever starts a turn must.
+          owner.adoptTurnController(sessionId, ctl);
+          subscribe(conn, sessionId);
+          void (async () => {
+            let reason = "error";
+            activeTurns++;
+            try {
+              for await (const ev of runTurnCore(sessionId, provider, text, ctl.signal, {
+                owner,
+                config,
+                // a client ships only its config; the per-turn knobs the facade
+                // normally copies out of it are derived here so a routed turn
+                // behaves exactly like the in-process one it replaced
+                maxSteps: config?.maxSteps,
+                retryLimit: config?.retryLimit,
+                compactWarnAt: config?.compactWarnAt,
+                compactCtxOnlyAt: config?.compactCtxOnlyAt,
+                projectInstructions: config?.projectInstructions,
+                source: typeof msg.source === "string" ? (msg.source as string) : "owner",
+                lockKind: typeof msg.lockKind === "string" ? (msg.lockKind as string) : undefined,
+                ...(typeof msg.continuationParentId === "string"
+                  ? { continuationParentId: msg.continuationParentId }
+                  : {}),
+              })) {
+                if (ev.type === "done") reason = ev.reason;
+                publish(sessionId, { type: "event", turnId, event: ev }, conn);
+              }
+            } catch (e) {
+              reason = `error ${(e as Error).message ?? e}`;
+              publish(sessionId, { type: "error", turnId, message: reason }, conn);
+            } finally {
+              activeTurns--;
+              turns.delete(turnId);
+              publish(sessionId, { type: "turn_end", turnId, reason }, conn);
             }
-          } catch (e) {
-            reason = `error ${(e as Error).message ?? e}`;
-            publish(sessionId, { type: "error", turnId, message: reason }, conn);
-          } finally {
-            turns.delete(turnId);
-            publish(sessionId, { type: "turn_end", turnId, reason }, conn);
-          }
-        })();
-        return { ok: true, proto: OWNER_PROTO };
+          })();
+          return { ok: true, proto: OWNER_PROTO };
+        }
+
+        if (method === "abort") return { ok: owner.abortTurn(sessionId, "cancelled") };
+
+        if (method === "steer") {
+          owner.steer(sessionId, String(msg.text ?? ""));
+          return { ok: true };
+        }
+
+        if (method === "peek") return { steers: owner.peekSteer(sessionId) };
+
+        if (method === "running") return { running: owner.turnRunning(sessionId) };
+
+        if (method === "attach") {
+          // A client that wants steered/continuation turns streamed to it: the
+          // host's sink forwards every turn event to every subscriber, so a
+          // steered turn started by core is visible to ALL windows on the session.
+          const provider = msg.provider as ProviderConfig | undefined;
+          if (!provider) throw new Error("attach requires provider");
+          const host: SessionHost = {
+            provider: () => provider,
+            config: () => msg.config as Config | undefined,
+            sink: (ev) => publish(sessionId, { type: "event", event: ev }),
+            // A steered turn started by core counts toward the reload drain
+            // exactly like one a client asked for.
+            onTurnStart: () => {
+              activeTurns++;
+            },
+            onTurnEnd: () => {
+              activeTurns--;
+            },
+          };
+          owner.attachHost(sessionId, host);
+          hostOwner.set(sessionId, conn);
+          subscribe(conn, sessionId);
+          return { ok: true };
+        }
+
+        if (method === "detach") {
+          owner.detachHost(sessionId);
+          if (hostOwner.get(sessionId) === conn) hostOwner.delete(sessionId);
+          return { ok: true };
+        }
+
+        if (method === "sessionEnd") {
+          // Only the session-scoped cleanup (plugin hooks, pty/tmux, repl).
+          // MCP and LSP are process-wide singletons: closing them here would take
+          // every other session's tools down with it.
+          await sessionTeardown(sessionId);
+          return { ok: true };
+        }
+
+        if (method === "release") {
+          return { left: owner.releaseSteer(sessionId) };
+        }
+
+        if (method === "shutdown") {
+          setTimeout(() => process.exit(0), 10);
+          return { ok: true };
+        }
+
+        throw new Error(`unknown owner method ${method}`);
+      } finally {
+        inflight--;
       }
-
-      if (method === "abort") return { ok: owner.abortTurn(sessionId, "cancelled") };
-
-      if (method === "steer") {
-        owner.steer(sessionId, String(msg.text ?? ""));
-        return { ok: true };
-      }
-
-      if (method === "peek") return { steers: owner.peekSteer(sessionId) };
-
-      if (method === "running") return { running: owner.turnRunning(sessionId) };
-
-      if (method === "attach") {
-        // A client that wants steered/continuation turns streamed to it: the
-        // host's sink forwards every turn event to every subscriber, so a
-        // steered turn started by core is visible to ALL windows on the session.
-        const provider = msg.provider as ProviderConfig | undefined;
-        if (!provider) throw new Error("attach requires provider");
-        const host: SessionHost = {
-          provider: () => provider,
-          config: () => msg.config as Config | undefined,
-          sink: (ev) => publish(sessionId, { type: "event", event: ev }),
-        };
-        owner.attachHost(sessionId, host);
-        hostOwner.set(sessionId, conn);
-        subscribe(conn, sessionId);
-        return { ok: true };
-      }
-
-      if (method === "detach") {
-        owner.detachHost(sessionId);
-        if (hostOwner.get(sessionId) === conn) hostOwner.delete(sessionId);
-        return { ok: true };
-      }
-
-      if (method === "sessionEnd") {
-        // Only the session-scoped cleanup (plugin hooks, pty/tmux, repl).
-        // MCP and LSP are process-wide singletons: closing them here would take
-        // every other session's tools down with it.
-        await sessionTeardown(sessionId);
-        return { ok: true };
-      }
-
-      if (method === "release") {
-        return { left: owner.releaseSteer(sessionId) };
-      }
-
-      if (method === "shutdown") {
-        setTimeout(() => process.exit(0), 10);
-        return { ok: true };
-      }
-
-      throw new Error(`unknown owner method ${method}`);
     });
     conn = { link, sock, sessions: new Set() };
     conns.add(conn);
@@ -226,6 +373,14 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
     });
     srv.listen(sockPath, resolve);
   });
+
+  // This process may BE an owner that just exec'd itself to reload: the marker
+  // still says `starting` from the previous life (execve keeps the PID), so
+  // flip it to `ready`. Clients waiting on it can stop waiting and connect.
+  const reloaded = readReloadMarker(OWNER_RELOAD_MARKER);
+  if (reloaded && reloaded.pid === process.pid && reloaded.phase === "starting") {
+    writeReloadMarker(OWNER_RELOAD_MARKER, { pid: reloaded.pid, phase: "ready" });
+  }
 
   // A signal that shuts the daemon down cleanly (tests, a user killing it).
   for (const sig of ["SIGTERM", "SIGINT"] as const) {

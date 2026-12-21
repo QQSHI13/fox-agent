@@ -15,12 +15,16 @@ import { existsSync } from "node:fs";
 import { connectIpc, Link } from "../core/ipc.ts";
 import { canSelfExec, selfCommand } from "../core/selfexec.ts";
 import { childEnv } from "../core/childenv.ts";
+import { daemonBuildId, readReloadMarker } from "../core/daemonbuild.ts";
+import { pidAlive } from "../core/proc.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { ProviderConfig } from "../providers/types.ts";
 import { OWNER_FLAG, OWNER_PROTO, ownerSocketPath } from "./daemon.ts";
 
 const CONNECT_DEADLINE_MS = 5_000;
+/** How long a client waits through an owner reload instead of spawning a second one. */
+const RELOAD_WAIT_MS = 45_000;
 
 /** One cached link per socket path: every client call shares it. */
 const links = new Map<string, Link>();
@@ -35,13 +39,30 @@ export function closeOwner(): void {
   links.clear();
 }
 
-async function connect(sockPath: string): Promise<Link | null> {
+/**
+ * The owner's reload marker (`<agentHome>/owner.reload`) — the same protocol the
+ * MCP pool speaks, on its own file. Read here so a client that finds the socket
+ * gone WAITS for the daemon that is swapping itself instead of spawning a second
+ * one (whose bind would fail, and whose spawn races the reload).
+ */
+function ownerReloadMarker() {
+  return readReloadMarker("owner");
+}
+
+/**
+ * One connection attempt: dial, ping, check the protocol version.
+ *
+ * Returns the build the daemon booted with alongside the link so the caller can
+ * decide whether the running owner is older than this client
+ * ({@link connect} asks it to reload itself when it is).
+ */
+async function connectOnce(sockPath: string): Promise<{ link: Link; build?: string } | null> {
   const link = await connectIpc(sockPath);
   if (!link) return null;
   // The owner speaks one protocol version. A mismatch must be reported, not
   // silently misread — an old client against a new daemon would otherwise get
   // fields it does not understand and appear to work until something breaks.
-  const pong = (await link.request({ method: "ping" }, 2_000)) as { ok?: boolean; proto?: number } | undefined;
+  const pong = (await link.request({ method: "ping" }, 2_000)) as { ok?: boolean; proto?: number; build?: string } | undefined;
   if (!pong?.ok) {
     link.sock.destroy();
     return null;
@@ -52,7 +73,61 @@ async function connect(sockPath: string): Promise<Link | null> {
       `the running fox-agent owner speaks protocol ${pong.proto}, this client speaks ${OWNER_PROTO} — restart both (quit the other windows and the owner)`,
     );
   }
-  return link;
+  return { link, ...(typeof pong.build === "string" ? { build: pong.build } : {}) };
+}
+
+/**
+ * Poll until the owner is back after a reload, up to RELOAD_WAIT_MS.
+ *
+ * The marker is the signal, not a ping: the OLD daemon keeps answering while
+ * it drains, so "something answers" is not "the swap happened". `starting`
+ * covers drain + execve + the new process binding; the new daemon flips it to
+ * `ready` right after its bind. Bails early when the marker says `failed` or
+ * its pid is gone, so a broken reload does not hang the caller for 45 s.
+ */
+async function waitForReloadedOwner(sockPath: string): Promise<Link | null> {
+  const deadline = Date.now() + RELOAD_WAIT_MS;
+  while (Date.now() < deadline) {
+    await Bun.sleep(50);
+    const m = ownerReloadMarker();
+    // no marker at all: nothing in flight that we can wait on
+    if (!m) break;
+    if (m.phase === "failed" || !pidAlive(m.pid)) break;
+    if (m.phase === "starting") continue;
+    const c = await connectOnce(sockPath);
+    if (c) return c.link;
+  }
+  return null;
+}
+
+/**
+ * Dial the owner, protocol-check it, and — when its build id differs from this
+ * client's — ask it to reload itself onto the binary on disk, then wait for the
+ * new process to answer.
+ *
+ * That is the upgrade path without a manual pkill: a rebuilt binary does
+ * nothing for a process that is already running old code, and the owner has no
+ * idle exit by design. The daemon's own `reload` handler no-ops when its
+ * on-disk build is the one it booted with, so an "old" answer from an old
+ * daemon (which does not know `reload` at all) is harmless.
+ */
+async function connect(sockPath: string): Promise<Link | null> {
+  const first = await connectOnce(sockPath);
+  if (!first) return null;
+  // Only a process that could itself BE the daemon compares build ids. Under
+  // `bun test` and in an embedder `daemonBuildId()` describes the embedder's
+  // entry, not fox-agent's code, so "they differ" would be meaningless — and
+  // would make every test connection ask a healthy owner to swap itself.
+  if (canSelfExec() && first.build && first.build !== daemonBuildId()) {
+    const res = (await first.link.request({ method: "reload" }, 5_000)) as { reloaded?: boolean } | undefined;
+    if (res?.reloaded === true) {
+      try {
+        first.link.sock.destroy();
+      } catch {}
+      return waitForReloadedOwner(sockPath);
+    }
+  }
+  return first.link;
 }
 
 /**
@@ -72,6 +147,30 @@ export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise
     return hit;
   }
 
+  // A daemon may be mid-reload (drain → unlink → execve). Its marker goes down
+  // before the socket disappears, so a client that finds no socket checks the
+  // marker FIRST: waiting for the same daemon to come back beats spawning a
+  // second one (whose bind would fail) — the same wait the MCP pool does. This
+  // runs BEFORE the canSelfExec check so a client that cannot spawn (tests, an
+  // embedder) still rides out a reload instead of concluding there is no owner.
+  const marker = ownerReloadMarker();
+  if (marker && marker.phase === "starting" && pidAlive(marker.pid)) {
+    const deadline = Date.now() + RELOAD_WAIT_MS;
+    while (Date.now() < deadline) {
+      await Bun.sleep(25);
+      const c = await connect(sockPath);
+      if (c) {
+        links.set(sockPath, c);
+        return c;
+      }
+      // the reload failed (execve threw, or the new binary exited): stop
+      // waiting and fall through to the spawn path rather than hang 45 s
+      const now = ownerReloadMarker();
+      if (!now || now.phase === "failed" || !pidAlive(now.pid)) break;
+    }
+  }
+
+
   if (!canSelfExec()) return null;
   const { command, args } = selfCommand();
   try {
@@ -87,7 +186,9 @@ export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise
     return null;
   }
 
+  // (connectOrSpawnOwner handles the marker wait itself; see above.)
   const deadline = Date.now() + CONNECT_DEADLINE_MS;
+
   while (Date.now() < deadline) {
     await Bun.sleep(25);
     if (!existsSync(sockPath)) continue;
@@ -98,6 +199,55 @@ export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise
     }
   }
   return null;
+}
+
+/**
+ * Ask the running owner to swap itself onto the binary on disk.
+ *
+ * Returns `true` when the daemon ACKed a reload (it drains in the background;
+ * the new process keeps the same PID and rewrites its marker to `ready`), and
+ * `false` when no owner is reachable OR the binary on disk is the one it is
+ * already running (it answers `reloaded: false` rather than paying a needless
+ * exec). NEVER spawns an owner just to reload it: with no live link answering,
+ * there is nothing to reload.
+ */
+export async function ownerReload(opts: { force?: boolean } = {}, sockPath = ownerSocketPath()): Promise<boolean> {
+  // No spawn here: use a raw dial, not connectOrSpawnOwner.
+  const cached = links.get(sockPath);
+  let link: Link | null = cached && !cached.closed ? cached : null;
+  if (!link) {
+    // connectOnce, not connect: this must not loop through the build-mismatch
+    // reload that connect() performs.
+    const once = await connectOnce(sockPath);
+    link = once?.link ?? null;
+  }
+  if (!link) return false;
+  const res = (await link.request({ method: "reload", ...(opts.force ? { force: true } : {}) }, 5_000)) as
+    | { ok?: boolean; reloaded?: boolean }
+    | undefined;
+  return res?.ok === true && res.reloaded === true;
+}
+
+/**
+ * Wait for an owner reload that is in progress to finish, then return a fresh
+ * link (cached for later calls).
+ *
+ * Called after an ACKed reload so a caller that holds a subscription (the TUI's
+ * `attachRemoteHost`) can re-subscribe on the NEW process. Without the wait the
+ * re-subscribe would dial the old daemon during its drain and then be cut off
+ * by the exec. Resolves false when the reload failed or timed out.
+ */
+export async function waitOwnerReload(sockPath = ownerSocketPath()): Promise<boolean> {
+  const link = await waitForReloadedOwner(sockPath);
+  if (!link) return false;
+  const prev = links.get(sockPath);
+  if (prev && prev !== link) {
+    try {
+      prev.sock.destroy();
+    } catch {}
+  }
+  links.set(sockPath, link);
+  return true;
 }
 
 /** One request over the cached owner link; undefined when there is no owner. */
@@ -219,6 +369,10 @@ export async function* runTurnRemote(
   const queue: AgentEvent[] = [];
   let ended = false;
   let endReason: string | undefined;
+  // Set when the CHANNEL dies mid-turn (a reload, a killed owner): the events
+  // will never arrive, so the generator must end with a clear error instead of
+  // waiting on `wake` forever.
+  let linkClosed = false;
   let wake: (() => void) | null = null;
   const notify = () => {
     const w = wake;
@@ -244,6 +398,13 @@ export async function* runTurnRemote(
     }
   };
   link.onEvent = onEvent;
+  const prevOnClose = link.onClose;
+  const onClose = () => {
+    prevOnClose?.();
+    linkClosed = true;
+    notify();
+  };
+  link.onClose = onClose;
 
   const onAbort = () => {
     // fire-and-forget: the owner's abortTurn ends the turn and a turn_end
@@ -279,6 +440,7 @@ export async function* runTurnRemote(
     for (;;) {
       while (queue.length) yield queue.shift()!;
       if (ended) break;
+      if (linkClosed) throw new Error("the owner daemon restarted mid-turn");
       await new Promise<void>((r) => (wake = r));
     }
     while (queue.length) yield queue.shift()!;
@@ -290,6 +452,7 @@ export async function* runTurnRemote(
   } finally {
     opts.signal?.removeEventListener("abort", onAbort);
     if (link.onEvent === onEvent) link.onEvent = prevOnEvent;
+    if (link.onClose === onClose) link.onClose = prevOnClose;
     release();
   }
 }
