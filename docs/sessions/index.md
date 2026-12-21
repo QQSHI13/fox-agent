@@ -12,7 +12,7 @@ database**, so it can be copied, deleted or corrupted without touching any other
 $FOX_AGENT_HOME (default ~/.local/share/fox-agent)
   index.db              session list (id, cwd, model, title, timestamps)
   sessions/<id>.db      messages + view ops + refs + usage + kv for one session
-  owner.sock            the session owner daemon's socket (with ownerDaemon on)
+  owner.sock            the session owner daemon's socket (created with ownerDaemon on, the default)
   pty/                  tmux pipe-pane output logs
   docs/                 agent docs materialized from the binary
 ```

@@ -153,8 +153,10 @@ export interface Config {
   /**
    * Run turns on the shared session owner daemon (`src/owner/daemon.ts`) rather
    * than in-process. Phase 2 of PLAN-single-owner: one process owns every turn,
-   * so two windows on one session cannot interleave writes. Off by default until
-   * every front end is routed.
+   * so two windows on one session cannot interleave writes. On by default; an
+   * explicit `false` (or `FOX_AGENT_OWNER_DAEMON=0`) keeps turns in-process.
+   * A turn that needs something the daemon cannot provide (a mock chat, an
+   * injected registry, a UI question bridge) still runs in-process.
    */
   ownerDaemon?: boolean;
   /** external agents (ACP `command`) available to the `task` tool, by name */
@@ -314,7 +316,7 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   requestTimeoutMs: 120_000,
   mcpServers: {},
   mcpSharedPool: true,
-  ownerDaemon: false,
+  ownerDaemon: true,
   agents: {},
   lsp: {},
   diagnostics: true,

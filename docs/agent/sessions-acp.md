@@ -33,6 +33,6 @@ ACP specifics worth keeping: fox-agent never sends `session/request_permission` 
 
 - ACP protocol changes under `src/acp/` additionally need the external acceptance check — the in-process tests cannot fake a real client.
 - Session DBs are per-session sqlite; copying one between homes requires re-stamping `session_id` columns (they key rows to the session id) and the `refs` row. Use `/export`+`/import` instead.
-- With `ownerDaemon` on, one owner process runs every turn for a `FOX_AGENT_HOME`; a window opens read-only while the owner reports a turn running for its session (`state.readOnly` is re-polled), and read-only commands keep working — sending waits. Without the daemon (the default) each process runs its own turns.
+- With `ownerDaemon` on (the default), one owner process runs every turn for a `FOX_AGENT_HOME`; a window opens read-only while the owner reports a turn running for its session (`state.readOnly` is re-polled), and read-only commands keep working — sending waits. `FOX_AGENT_OWNER_DAEMON=0` or `ownerDaemon = false` puts turns back in-process, one process per window.
 
 - `index.db` is rebuildable from `sessions/` — never treat it as the source of truth.
