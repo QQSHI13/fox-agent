@@ -34,6 +34,11 @@ function runCli(args: string[], env: Record<string, string> = {}) {
       // at a path in the tmp home that does not exist (see CLAUDE.md).
       FOX_AGENT_CONFIG: join(home, "config.toml"),
       FOX_AGENT_API_KEY: "test-key",
+      // The owner daemon is ON by default and has no idle exit: a `-p` run in a
+      // tmp home would leave a daemon behind pointing at a directory afterEach
+      // deletes, and they would pile up across runs. These tests are about the
+      // CLI's own answers, so turns stay in-process.
+      FOX_AGENT_OWNER_DAEMON: "0",
       // a closed port: an unintended turn shows up as a connection error, and a
       // silently-passing test cannot be hiding a real provider call
       FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
