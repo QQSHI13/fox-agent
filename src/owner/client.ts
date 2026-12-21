@@ -176,6 +176,7 @@ export async function subscribeSession(
 ): Promise<() => void> {
   const link = await connectOrSpawnOwner(sockPath);
   if (!link) return () => {};
+  const release = link.hold();
   const prev = link.onEvent;
   const onEvent = (msg: Record<string, unknown>) => {
     prev?.(msg);
@@ -186,6 +187,7 @@ export async function subscribeSession(
   return () => {
     if (link.onEvent === onEvent) link.onEvent = prev;
     void link.request({ method: "unsubscribe", sessionId }, 2_000);
+    release();
   };
 }
 
@@ -206,6 +208,10 @@ export async function* runTurnRemote(
 ): AsyncGenerator<AgentEvent> {
   const link = await connectOrSpawnOwner(sockPath);
   if (!link) throw new Error("no owner daemon and this process cannot start one");
+  // The cached link is unref'd so an idle one never keeps a process alive. A
+  // turn is not idle: events arrive on this channel until `turn_end`, so hold
+  // the event loop open for that long or a one-shot `-p` would exit first.
+  const release = link.hold();
 
   const turnId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   // Events for THIS turn, in arrival order. The link is shared by every client
@@ -284,5 +290,6 @@ export async function* runTurnRemote(
   } finally {
     opts.signal?.removeEventListener("abort", onAbort);
     if (link.onEvent === onEvent) link.onEvent = prevOnEvent;
+    release();
   }
 }

@@ -15,6 +15,7 @@ export class Link {
   private decoder = new TextDecoder();
   private pending = new Map<number, (v: unknown) => void>();
   private nextId = 1;
+  private holds = 0;
   closed = false;
 
   constructor(
@@ -41,6 +42,33 @@ export class Link {
     this.closed = true;
     for (const done of this.pending.values()) done(undefined);
     this.pending.clear();
+  }
+
+  /**
+   * Re-apply the socket's ref state from the hold count. A connected socket is
+   * created unref'd (see `connectIpc`) so an idle cached link never keeps a
+   * process alive; but while a request is in flight — or a caller is streaming
+   * on the channel — the process MUST stay alive, or a one-shot `fox -p` would
+   * exit before its own answer arrives.
+   */
+  private syncRef() {
+    if (this.closed) return;
+    const s = this.sock as unknown as { ref?: () => void; unref?: () => void };
+    if (this.holds > 0) s.ref?.();
+    else s.unref?.();
+  }
+
+  /** Keep the event loop alive until the returned release function is called. */
+  hold(): () => void {
+    this.holds++;
+    this.syncRef();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holds--;
+      this.syncRef();
+    };
   }
 
   private async dispatch(line: string) {
@@ -84,11 +112,16 @@ export class Link {
   request(msg: Record<string, unknown>, timeoutMs = 0): Promise<unknown> {
     if (this.closed) return Promise.resolve(undefined);
     const id = this.nextId++;
+    const release = this.hold();
     return new Promise((resolve) => {
-      this.pending.set(id, resolve);
+      const finish = (v: unknown) => {
+        release();
+        resolve(v);
+      };
+      this.pending.set(id, finish);
       if (timeoutMs > 0) {
         const t = setTimeout(() => {
-          if (this.pending.delete(id)) resolve({ error: `timed out after ${timeoutMs}ms` });
+          if (this.pending.delete(id)) finish({ error: `timed out after ${timeoutMs}ms` });
         }, timeoutMs);
         t.unref?.();
       }
