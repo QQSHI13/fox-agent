@@ -72,7 +72,10 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - name: build ${{ matrix.target }}
-        run: bun build --compile --bytecode --minify --target=${{ matrix.target }} ./src/cli.ts --outfile "out/${{ matrix.name }}"
+        # Through build.ts, like a local `bun run build`: the release binary
+        # then carries the same stubs and --trim as a local one, and the two
+        # cannot drift.
+        run: bun run build -- --target=${{ matrix.target }} --outfile "out/${{ matrix.name }}"
       - uses: actions/upload-artifact@v7
         with:
           name: binaries-${{ matrix.target }}
