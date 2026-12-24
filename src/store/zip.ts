@@ -13,7 +13,7 @@
  */
 
 import { deflateRawSync, inflateRawSync, createDeflateRaw, createInflateRaw } from "node:zlib";
-import { openSync, closeSync, readSync, writeSync, unlinkSync, statSync } from "node:fs";
+import { openSync, closeSync, readSync, writeSync, statSync } from "node:fs";
 
 /** Streaming chunk size. Peak memory for a stream is this, not the file size. */
 const CHUNK = 64 * 1024;

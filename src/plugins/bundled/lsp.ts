@@ -9,7 +9,6 @@
  * for the file exists, costs nothing until called, and turns off like any
  * bundled plugin (`disabledPlugins = ["lsp"]`).
  */
-import type { Tool } from "../../core/tool.ts";
 import type { ToolDef } from "../../providers/types.ts";
 import { ok, fail } from "../../core/tool.ts";
 import { relative, resolve } from "node:path";
@@ -56,7 +55,6 @@ export async function lspRun(args: any, ctx: import("../../core/tool.ts").ToolCo
   // reporting ZERO diagnostics with no error at all (see servers.ts). Silent,
   // and wrong in the direction that looks like success.
   const file: string = resolve(ctx.cwd, args.file);
-  const opts = { cwd: ctx.cwd };
   const at = { line: Number(args?.line ?? 1), character: Number(args?.character ?? 1) };
 
   switch (q) {

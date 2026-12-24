@@ -133,6 +133,7 @@ describe("compaction plugin — beforeContext auto-fold", () => {
     const ctx = await ctxFor(s.id, "warn", cfg());
     ctx.chat = (async function* () {
       throw new Error("boom");
+      yield undefined as never;
     }) as unknown as ChatFn;
     expect(await (await hook())(ctx)).toBeUndefined();
   });

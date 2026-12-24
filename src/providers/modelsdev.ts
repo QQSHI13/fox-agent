@@ -9,7 +9,7 @@
  * refresh lands — the network is never on the critical path of a render or a
  * budget check.
  */
-import { existsSync, readFile, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFile, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 

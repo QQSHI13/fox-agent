@@ -493,7 +493,7 @@ export async function poolTools(
         }
       };
 
-      let first = await attempt(link);
+      const first = await attempt(link);
       if (first !== "retry") return first;
       // the daemon is gone: evict the cached link and reconnect (respawning
       // the daemon if the socket is gone). The call request carries `servers`,

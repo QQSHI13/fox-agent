@@ -190,7 +190,7 @@ export function ownTerminal(): TerminalOwnership | null {
 
   /** Read from `offset` to the current end; advance past what was read. */
   const readNew = (): string => {
-    let size = 0;
+    let size: number;
     try {
       size = statSync(capturePath).size;
     } catch {
@@ -198,7 +198,7 @@ export function ownTerminal(): TerminalOwnership | null {
     }
     if (size <= offset) return "";
     const buf = new Uint8Array(size - offset);
-    let n = 0;
+    let n: number;
     try {
       n = readSync(capFd, buf, 0, buf.length, offset);
     } catch {

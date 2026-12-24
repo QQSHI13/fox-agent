@@ -57,7 +57,7 @@ describe("self docs", () => {
   });
 
   test("a stale stamp forces a rewrite", async () => {
-    const { ensureAgentDocs, agentDocsDir } = await import("../src/core/selfdocs.ts");
+    const { ensureAgentDocs } = await import("../src/core/selfdocs.ts");
     const d = ensureAgentDocs();
     const victim = join(d, "config.md");
     rmSync(victim);

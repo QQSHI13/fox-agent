@@ -122,7 +122,6 @@ export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: 
   let line: Seg[] = [];
   let lineW = 0;
   let rawIdx = 0; // input segs fully consumed so far
-  let lastRawEnd = 0; // raw segs consumed by PREVIOUS completed lines
 
   const push = (seg: Seg) => {
     line.push(seg);
@@ -131,7 +130,6 @@ export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: 
   const newline = () => {
     out.push(line);
     if (rawEnds) rawEnds.push(rawIdx);
-    lastRawEnd = rawIdx;
     line = [];
     lineW = 0;
   };

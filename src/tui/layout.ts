@@ -441,7 +441,7 @@ function assemble(
     }
   }
 
-  let idx = geo.itemTotal;
+  const idx = geo.itemTotal;
   if (inp.streamText !== null) {
     const streamRows = inp.renderStream(inp.streamText, w);
     const sFrom = Math.max(0, from - idx);
@@ -450,7 +450,6 @@ function assemble(
       rows.push(streamRows[r]);
       owner.push(-1);
     }
-    idx += streamRows.length;
   }
   return { rows, owner, winOffset };
 }

@@ -6,18 +6,12 @@ import type { Seg } from "../src/tui/wrap.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "markdown");
 
-const flat = (rows: Seg[][]) => rows.map((r) => r.map((s) => s.t ?? "").join("")).join("\n");
-
 /** Concatenated styled text of a single-rendered first row. */
 const text = (md: string) => renderMarkdown(md)[0].map((s) => s.t).join("");
 
 /** The seg whose text is exactly `t` in the first row. */
 const seg = (md: string, t: string): Seg | undefined =>
   renderMarkdown(md)[0].find((s) => s.t === t);
-
-/** Every seg whose text is exactly `t` in the first row. */
-const segs = (md: string, t: string): Seg[] =>
-  renderMarkdown(md)[0].filter((s) => s.t === t);
 
 describe("CommonMark flanking — underscore runs must not emphasize inside a word", () => {
   const cases = [

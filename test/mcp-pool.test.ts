@@ -420,7 +420,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // SAME process as before, running the code on disk, not a second daemon.
     const deadline = Date.now() + 30_000;
     let after: unknown = null;
-    let pidAfter = "";
+
     while (Date.now() < deadline) {
       await Bun.sleep(100);
       // the client path being tested: poolTools reconnects through the marker
@@ -432,7 +432,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
       }
     }
     expect(after).toMatchObject({ ok: true, output: "echo: after" });
-    pidAfter = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
+    const pidAfter = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
     expect(pidAfter).toBe(pidBefore);
     // and the reloaded daemon re-dialed ONE fixture child, not two
     await Bun.sleep(300);

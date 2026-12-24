@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { agentHome } from "./paths.ts";
@@ -187,7 +187,7 @@ export async function promptTrustDir(startCwd: string): Promise<string | null> {
     }
     if (kind === "change") {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
-      let next = "";
+      let next: string;
       try {
         next = ((await rl.question(`new working directory: `)) ?? "").trim();
       } finally {

@@ -51,7 +51,7 @@ export function parseArgv(argv: string[]): Parsed {
       // optionally followed by a session selector: `fox -c 2` or `fox -c <id>`.
       // A following flag is never the selector, so `-c -p '...'` still parses.
       const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("-")) flags.set("continue", next), i++;
+      if (next !== undefined && !next.startsWith("-")) { flags.set("continue", next); i++; }
       else flags.set("continue", true);
     }
     else if (a === "--no-tui") flags.set("no-tui", true);

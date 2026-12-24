@@ -52,7 +52,7 @@ function fixtureProcs(): number {
 
 describe.skipIf(!CAN_RUN)("mcpRemoveServers", () => {
   test("drops a removed server's slot, tools and child while the rest keep working", async () => {
-    const { mcpAddServers, mcpRemoveServers, mcpCatalog, mcpStatus, mcpTools } =
+    const { mcpAddServers, mcpRemoveServers, mcpCatalog, mcpStatus } =
       await import("../src/mcp/client.ts");
 
     const warnings = await mcpAddServers(fixtureCfg(["a", "b"]));

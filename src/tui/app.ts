@@ -4,13 +4,12 @@
 import { openTerm, type Term } from "./term.ts";
 import { clipRead, clipWrite, osc52Encode } from "./clipboard.ts";
 export { osc52Encode };
-import { appendFileSync, unlinkSync, writeFileSync, watch, type FSWatcher } from "node:fs";
+import { appendFileSync, watch, type FSWatcher } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { PushCompositor, Plane, charWidth, type Style } from "./screen.ts";
 import { computed, counter, effect, flushNow, setScheduler, signal, type Disposable } from "./reactive.ts";
-import { computeFrame, dockRows, itemEdgeSpan, scrollbarScrollTop, viewportHeight, chipGutter, contentOrigin, contentOriginForChip, contentWidth, scrollPositionLabel, type CountEntry, type Frame, type FrameInput, type Row, type TranscriptSource } from "./layout.ts";
+import { computeFrame, dockRows, itemEdgeSpan, scrollbarScrollTop, viewportHeight, contentOrigin, contentOriginForChip, contentWidth, scrollPositionLabel, type CountEntry, type Frame, type FrameInput, type TranscriptSource } from "./layout.ts";
 import { activePlugins, setRepaintHandler } from "../plugins/load.ts";
 import { setRestartHandler } from "../core/restart.ts";
 import type { TuiRegionPlane, TuiWrapOptions } from "../plugins/types.ts";
@@ -29,7 +28,7 @@ import { renderMarkdown } from "./markdown.ts";
 import { codeContRow, codeGutterRow, wrapCodeAware } from "./markdown.ts";
 import { createPlainRows, createStreamRows, isStreamRewind } from "./rows.ts";
 import { wrapProse, wrapSegs, wrapText, type Seg } from "./wrap.ts";
-import { createInputModule, type InputModule, type InputLayout, type VisualRow } from "./input.ts";
+import { createInputModule, type InputModule, type InputLayout } from "./input.ts";
 import { Picker, type PickerAction, type PickerRow } from "./picker.ts";
 import { sessionRows, setPickerWheelStep } from "./pickerui.ts";
 import { VERSION } from "../core/version.ts";
@@ -41,13 +40,11 @@ import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
 import { bundledDisabled } from "../plugins/bundled.ts";
 import { costSegment } from "../plugins/bundled/cost.ts";
-import { listSessions } from "../store/db.ts";
 import { sessionsDir } from "../core/paths.ts";
-import { allMessages, allMessagesLite, appendOps, applyViewOps, createSession, forkSession, getMessage, getSession, kvGet, kvSet, pinSession, unpinSession, type MessageRow } from "../store/db.ts";
+import { allMessagesLite, applyViewOps, createSession, forkSession, getMessage, getSession, kvGet, kvSet, pinSession, unpinSession, type MessageRow } from "../store/db.ts";
 
 import {
   runSlashCommand,
-  COMMANDS,
   matchCommands,
   helpText,
   providerDisplayName,
@@ -59,16 +56,15 @@ import {
   type PickerRequest,
   type PromptRequest,
 } from "../commands.ts";
-import { isCustomOption, resolveField, visibleOptions, type UiBridge, type UiStep } from "../core/ui.ts";
+import { resolveField, type UiBridge } from "../core/ui.ts";
 import { createWizard, type PromptState, type Wizard } from "./wizard.ts";
 import { childEnv } from "../core/childenv.ts";
 import { shellPath } from "../core/shell.ts";
 import { killTree } from "../tools/exec.ts";
 import { droppedPath, expandMentions } from "../core/mentions.ts";
 import { diagnoseProviderError } from "../core/errors.ts";
-import { isWindowsTerminal, isWSL } from "../core/wsl.ts";
 import { liveTheme, setTheme, theme, themeName, type Theme } from "./themes.ts";
-import { diffSegs, jsonSegs, statusSegs, pathSegs, wordDiff, ansiSegs, highlightVersion, setHighlightDone } from "./highlight.ts";
+import { diffSegs, jsonSegs, statusSegs, pathSegs, wordDiff, ansiSegs, highlightVersion } from "./highlight.ts";
 import { argsSummary, argsFull, argsJson, keepTail, diffTouchKeys } from "./helpers.ts";
 export { argsSummary, argsFull, argsJson, keepTail, diffTouchKeys };
 
@@ -833,7 +829,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   const bumpCmdOut = () => cmdOutV.bump();
   const bumpHintSel = () => hintSelV.bump();
   const bumpOverlay = () => overlayV.bump();
-  const bumpPrompt = () => promptV.bump();
   const bumpBusy = () => { busyV(displayBusy()); remoteBusyV(tui.remoteBusy); };
   /**
    * The queue/steering stack changed shape.
@@ -872,7 +867,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   // which is null until the first frame; the module only calls it on a hit-test.
   
   {
-    let dockGeomRef: () => { layout: InputLayout; caret: { visRow: number; colW: number }; shownCount: number; firstShown: number; inputTop: number };
+    const dockGeomRef: () => { layout: InputLayout; caret: { visRow: number; colW: number }; shownCount: number; firstShown: number; inputTop: number } = dockGeom;
     tui.inputMod = createInputModule({
       display: () => tui.buf.map((c) => c.c).join(""),
       isSecret: () => { const st = getPrompt()?.steps[getPrompt()!.idx]; return !!st?.secret; },
@@ -880,7 +875,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       markDirty: bumpBuf,
       dockGeom: () => dockGeomRef(),
     });
-    dockGeomRef = dockGeom as typeof dockGeomRef;
     // The dock's wrapped row count, and the ONLY dock state the transcript frame
     // legitimately depends on (a taller input box shrinks the viewport).
     //
@@ -3800,7 +3794,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   /** a line that opens or continues a JSON value — strings, braces, or keys */
   function looksLikeJson(line: string): boolean {
     const t = line.trim();
-    return /^[{\[}"]/.test(t) || /^"[^"]*"\s*:/.test(t) || /^\d+[},{]/.test(t);
+    return /^[{[}"]/.test(t) || /^"[^"]*"\s*:/.test(t) || /^\d+[},{]/.test(t);
   }
 
   /**
@@ -3964,7 +3958,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             }
           }
           for (let li = 0; li < lines.length; li++) {
-            let colored: Seg[] | null = null;
+            let colored: Seg[] | null;
             {
               const line = lines[li];
               const paired = pairOf.has(li) ? wordDiffSegs(line, lines[pairOf.get(li)!]) : null;
@@ -4569,12 +4563,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     return shown + (pend.length > shown ? 1 : 0);
   }
 
-  /** queued+steering stack height as the FRAME computed it (paint consumes
-   *  this; re-deriving differs when dockGeom's inputTop moved mid-turn) */
-  function queueRowsInFrame(fr: Frame): number {
-    return fr.queueH;
-  }
-
   // ---- region architecture ----
   // The old paint() re-derived the ENTIRE grid whenever anything was dirty —
   // including 7x/sec for the spinner, so a one-glyph rotation cost a full
@@ -4904,7 +4892,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // box empty (the "input box doesn't show text" report).
     const { layout, caret, shownCount, firstShown, inputTop } = dockGeom();
     void fr;
-    let pendingCaret: { x: number; y: number } | null = null;
+    let pendingCaret: { x: number; y: number } | null;
 
     // plane restamps fully: shrinking from 4 wrapped rows to 1 cannot leave
     // old text behind, because last frame's cells lived in the plane, not in
@@ -5144,7 +5132,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       }
     }
     let from = 0;
-    let right = "";
+    let right: string;
     for (;;) {
       right = segs.slice(from).join(" · ");
       if (Bun.stringWidth(right) <= avail || from >= segs.length) break;

@@ -35,7 +35,7 @@ describe("store", () => {
       "../src/store/db.ts"
     );
     const s = createSession("/w", "m1");
-    const m1 = appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 1 });
+    appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 1 });
     const m2 = appendMessage(s.id, { parent_id: null, role: "assistant", content: "two", tokens: 1 });
     const m3 = appendMessage(s.id, { parent_id: null, role: "user", content: "three", tokens: 1 });
     appendOps(s.id, [{ kind: "replace", id: m2.seq, content: "two!" }]);

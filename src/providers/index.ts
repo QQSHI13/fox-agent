@@ -3,7 +3,6 @@
 // anything that reaches it, like the turn loop) must not pull the AI SDK in
 // until a request is actually made. Tests inject their own ChatFn and pay nothing.
 import type { ChatFn, ProviderConfig } from "./types.ts";
-import { lookupModel } from "./models.ts";
 import { FoxError } from "../core/errors.ts";
 import { VERSION } from "../core/version.ts";
 import { BUNDLED_PROVIDER_NAMES, bundledProviderFns, isAnthropic } from "./bundled.ts";

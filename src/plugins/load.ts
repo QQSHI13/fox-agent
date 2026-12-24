@@ -143,14 +143,14 @@ async function importPlugin(href: string, fresh: boolean, raw: string): Promise<
           },
         }],
       });
-      if (!res.success) throw new Error(res.logs.map(String).join("; ") || "could not bundle");
+      if (!res.success) throw new Error(res.logs.map(String).join("; ") || "could not bundle", { cause: e });
       const out = join(dir, "plugin.mjs");
       await Bun.write(out, await res.outputs[0]!.text());
       // imported, not copied into memory: the module keeps its own state, and
       // the temp dir is removed once the import has been evaluated
       return await import(`${pathToFileURL(out).href}${fresh ? `?foxreload=${Date.now()}` : ""}`);
     } catch (inner) {
-      throw new Error(`${(e as Error).message} (and the SDK-shim fallback failed: ${(inner as Error).message}) for '${raw}'`);
+      throw new Error(`${(e as Error).message} (and the SDK-shim fallback failed: ${(inner as Error).message}) for '${raw}'`, { cause: inner });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -185,7 +185,7 @@ function expand(p: string, cwd: string): string {
  * warning about this plugin is keyed on: an unnamed export would produce
  * diagnostics that cannot be traced back to a file.
  */
-function validate(mod: unknown, path: string): { plugin: FoxPlugin } | { error: string } {
+function validate(mod: unknown): { plugin: FoxPlugin } | { error: string } {
   const candidate = (mod as { default?: unknown })?.default ?? mod;
   if (!candidate || typeof candidate !== "object") return { error: "module has no default export object" };
   const p = candidate as Partial<FoxPlugin>;
@@ -451,7 +451,7 @@ export async function loadPlugins(
       file.skipReason = w;
       continue;
     }
-    const res = validate(mod, p.path);
+    const res = validate(mod);
     if ("error" in res) {
       const w = `plugin '${p.raw}' invalid: ${res.error}`;
       warnings.push(w);

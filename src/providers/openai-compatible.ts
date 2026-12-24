@@ -45,7 +45,6 @@ export async function* streamChat(
   for (const t of tools) toolSet[t.name] = { description: t.description, inputSchema: jsonSchema(t.parameters as never) };
 
   const wd = startWatchdog(cfg.requestTimeoutMs, signal);
-  const started = Date.now();
   // true once any part has arrived: a failure after that point cut off an
   // answer that has already streamed, which the turn can resume
   let sawPart = false;
@@ -81,7 +80,6 @@ export async function* streamChat(
     // Pulling the iterator by hand and racing each next() against the signal
     // returns the moment the caller aborts, not the moment the provider sends.
     const iter = result.fullStream[Symbol.asyncIterator]();
-    let aborted = false;
     const abortPromise = new Promise<never>((_, rej) => {
       if (wd.signal?.aborted) return rej(new Error("aborted"));
       wd.signal?.addEventListener("abort", () => rej(new Error("aborted")), { once: true });

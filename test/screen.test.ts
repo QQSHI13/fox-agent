@@ -264,7 +264,6 @@ describe("planes", () => {
     const { Screen } = await import("../src/tui/screen.ts");
     const scr = new Screen({ write: () => {} } as any);
     scr.resize(10, 1);
-    const base = scr.sgr({});
     const lateButLow = scr.createPlane("late", 0);   // created second...
     const earlyButHigh = scr.createPlane("early", 5); // ...but lower z... wait, reversed on purpose
     earlyButLowText(lateButLow, earlyButHigh, scr);

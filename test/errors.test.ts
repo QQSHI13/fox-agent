@@ -100,7 +100,7 @@ describe("code bugs are not disguised as provider faults", () => {
   test("a real TypeError is reported as internal, with detail off-transcript", () => {
     let caught: unknown;
     try {
-      (undefined as unknown as { foo: { bar: number } }).foo.bar;
+      void (undefined as unknown as { foo: { bar: number } }).foo.bar;
     } catch (e) {
       caught = e;
     }

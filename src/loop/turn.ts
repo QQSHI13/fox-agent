@@ -19,7 +19,7 @@ import { renderContext, stripEchoedMarkers, dropRenderCache } from "../context/r
 import { projectView, visibleNodes, retainModelView, releaseModelView } from "../context/view.ts";
 import { truncateToolResult, resolvePresentationCap } from "../context/truncate.ts";
 import { checkBudget, sessionContextTokens, type BudgetThresholds } from "../context/budget.ts";
-import { cutHead, cutTail } from "../core/text.ts";
+import { cutHead } from "../core/text.ts";
 
 export interface TurnOptions {
   maxSteps?: number;
@@ -274,12 +274,15 @@ async function* drainStep(
       if (n > 0 && !continuing) {
         // a RESTART re-streams from zero — a kept accumulator duplicated
         // reasoning into the persisted think node
-        (acc.text = ""), (acc.calls = []), (acc.usage = null), (acc.finish = ""), (acc.reasoning = "");
+        acc.text = "";
+        acc.calls = [];
+        acc.usage = null;
+        acc.finish = "";
+        acc.reasoning = "";
       }
       for await (const ev of attempt()) yield ev;
       return acc;
     } catch (e) {
-      const err = e as Error;
       // ORDER MATTERS: an idle timeout is not a user interrupt. It must fall
       // through to the retry path below, so test it before the abort checks.
       // And only OUR abort counts: an HTTP client that throws AbortError for
@@ -544,7 +547,7 @@ async function* turnBody(
 
   const chat = opts.chat ?? resolveChat;
   const effCfg = opts.config ?? fallbackConfig(cfg, opts);
-  let setupWarnings: string[] = [];
+  let setupWarnings: string[];
   let tools: Map<string, Tool>;
   let agents = effCfg.agents;
   let plugins: FoxPlugin[] = opts.pluginsOverride ?? [];

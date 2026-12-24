@@ -1,0 +1,18 @@
+# Lint / format configuration for `bun lint` (Bun 1.5+).
+#
+# `bun lint` reads this file; `bun lint --no-script` is required here because
+# package.json's `lint` script runs the type checker (bun check), and the
+# built-in command would otherwise delegate to it.
+#
+# Rules turned off, and why:
+#   no-control-regex        the TUI parses ANSI/terminal control bytes by
+#                           design (clipboard, keys, highlight, wrap); matching
+#                           \x1b / \x00..\x1f is the point, not an accident.
+#   no-explicit-any         CLAUDE.md allows `any` at a genuine boundary (tool
+#                           args, JSON-RPC messages, process.stdout casts); the
+#                           rule cannot tell those from careless uses.
+# Everything else stays on, at warn.
+[lint.rules]
+"no-empty" = ["warn", { allowEmptyCatch = true }]
+"no-control-regex" = "off"
+"@typescript-eslint/no-explicit-any" = "off"

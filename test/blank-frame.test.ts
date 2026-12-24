@@ -15,7 +15,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Row } from "../src/tui/layout.ts";
 import type { Item } from "../src/view/model.ts";
-import type { VirtualTranscriptDeps } from "../src/tui/transcript.ts";
 
 let dir: string;
 
@@ -202,7 +201,7 @@ describe("blank transcript repro", () => {
     // append-only store never rewrites: the projection replaces)
     db.appendOps(s.id, [{ kind: "replace" as const, id: bigSeq, content: "short now", version: 1 }]);
     rig.transcript.refresh();
-    for (const k of rig.transcript.takeInvalidatedKeys()) rig.bump();
+    for (const _k of rig.transcript.takeInvalidatedKeys()) rig.bump();
     rig.bump();
 
     for (let f = 0; f < 3; f++) expectCovered(rig.frame(true), `after replace frame ${f}`);

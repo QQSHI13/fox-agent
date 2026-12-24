@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync, rmSync, chmodSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Database } from "bun:sqlite";
-import { zipFilesTo, unzipEntry, unzipEntryToFile, zipHasEntry, isZip, assertPlausibleSize, type ZipEntry } from "./zip.ts";
+import { zipFilesTo, unzipEntry, unzipEntryToFile, zipHasEntry, isZip } from "./zip.ts";
 import { sessionDbPath, sessionsDir, assertSafeSessionId } from "../core/paths.ts";
 import { indexDb, getSession, closeSessionHandle, sessionDb } from "./db.ts";
 
@@ -132,7 +132,7 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
     mf = JSON.parse(new TextDecoder().decode(unzipEntry(raw, MANIFEST))) as Manifest;
   } catch (e) {
     // an unreadable or absent manifest entry: same "not our archive" refusal
-    throw new Error(`${basename(zipPath)}: unreadable manifest (${(e as Error).message})`);
+    throw new Error(`${basename(zipPath)}: unreadable manifest (${(e as Error).message})`, { cause: e });
   }
   if (mf.format !== FORMAT) throw new Error(`${basename(zipPath)}: format ${mf.format} not understood (this fox reads ${FORMAT})`);
   assertSafeSessionId(mf.id);
@@ -145,7 +145,7 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
     await unzipEntryToFile(raw, DB_ENTRY, probePath);
   } catch (e) {
     rmSync(probePath, { force: true });
-    throw new Error(`${basename(zipPath)}: ${(e as Error).message}`);
+    throw new Error(`${basename(zipPath)}: ${(e as Error).message}`, { cause: e });
   }
   const probe = new Database(probePath, { readonly: true });
   try {

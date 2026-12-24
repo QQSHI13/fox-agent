@@ -6,7 +6,6 @@ import type { ToolDef } from "../providers/types.ts";
 import { lookupModel } from "../providers/models.ts";
 import type { ToolContext, ToolResult } from "../core/tool.ts";
 import { fail, ok } from "../core/tool.ts";
-import { cutHead } from "../core/text.ts";
 import { sniffBinary } from "../core/fs.ts";
 import { applyEdits, syntaxWarning, type EditOp } from "./patch.ts";
 import { diagnose } from "../lsp/client.ts";
@@ -384,7 +383,7 @@ export function walkGrep(re: RegExp, root: string, include: string | undefined, 
     if (out.length >= limit && truncated) return; // already full AND noted: stop
     if (depth > MAX_DEPTH) return;
     // resolve the real path so a symlink loop (ln -s . loop) terminates
-    let real = dir;
+    let real: string;
     try {
       real = realpathSync(dir);
     } catch {

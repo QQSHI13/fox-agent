@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "node:fs";
-import { estimateTokens } from "../providers/models.ts";
 import { ensureLayout, agentHome, indexDbPath, sessionDbPath } from "../core/paths.ts";
 
 export type Role = "system" | "user" | "assistant" | "tool" | "think";

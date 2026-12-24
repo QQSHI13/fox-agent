@@ -6,7 +6,7 @@
  * upgrade path, and overwriting a source tree's bin/ would lie about it.
  */
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, renameSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { VERSION } from "./version.ts";
 import { isatty } from "node:tty";
@@ -162,10 +162,11 @@ export function promoteBinary(target: string, tmp: string, tag: string): void {
       throw new Error(
         `upgrade could not install ${tag} (${(e as Error).message}) AND could not restore the previous binary ` +
           `(${(restoreErr as Error).message}) — it is preserved at ${backup}; move it back to ${target} by hand`,
+        { cause: restoreErr },
       );
     }
     try { unlinkSync(tmp); } catch { /* the next attempt writes a fresh one */ }
-    throw new Error(`upgrade could not install ${tag}: ${(e as Error).message} — previous binary restored`);
+    throw new Error(`upgrade could not install ${tag}: ${(e as Error).message} — previous binary restored`, { cause: e });
   }
 }
 
@@ -263,7 +264,7 @@ export async function upgrade(
     if (!sumsRes.ok) throw new Error(`HTTP ${sumsRes.status}`);
     sumsText = await sumsRes.text();
   } catch (e) {
-    throw new Error(`could not download checksums — refusing to install unverified binary: ${e}`);
+    throw new Error(`could not download checksums — refusing to install unverified binary: ${e}`, { cause: e });
   }
 
   const wantLine = sumsText.split("\n").find((l) => l.trim().endsWith(` ${asset}`));

@@ -94,7 +94,7 @@ const base: FrameInput = {
   W: 100, H: 30, scrollTop: 0, stick: true, scrollbar: true,
   items: [], streamText: null,
   renderItem: (it: any, w: number) => [{ segs: [{ t: `x`.repeat(Math.min(20, w)) }] }],
-  countItem: (it: any, _w: number) => 1,
+  countItem: (_it: any, _w: number) => 1,
   renderStream: (text: string, w: number) => text.split("\n").map((l: string) => ({ segs: [{ t: l.slice(0, w) }] })),
   countStream: (text: string) => text.split("\n").length,
   inputRows: 1, caretRow: 0, INPUT_MAX_ROWS: 8, pendingCount: 0,

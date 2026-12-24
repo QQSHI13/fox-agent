@@ -489,7 +489,6 @@ export class Screen {
           }
           line += `\x1b[${y + 1};${x + 1}H`;
           physX = x;
-          anchorNext = false;
         }
         const s = this.styles[this.sty[base + x]] ?? {};
         const href = s.href ?? "";

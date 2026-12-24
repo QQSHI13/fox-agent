@@ -8,10 +8,10 @@
  * paying for them to print a version string was most of `fox --version`'s cost.
  */
 import { createSession, getSession, latestSessionFor, setSessionModel } from "./store/db.ts";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { effectiveConfigPath, loadConfig, resolveProfile, type Config } from "./core/config.ts";
 import type { ProviderConfig } from "./providers/types.ts";
-import { ConfigError, errMsg } from "./core/errors.ts";
+import { errMsg } from "./core/errors.ts";
 import { assertNever } from "./core/events.ts";
 
 import { runTurnRouted } from "./owner/route.ts";
@@ -21,7 +21,6 @@ import { setActiveEndpoint } from "./providers/models.ts";
 import {
   cliColor,
   completeSlashCommand,
-  formatSessionList,
   helpText,
   providerDisplayName,
   relTime,
@@ -35,8 +34,7 @@ import {
 import { shutdownTools } from "./tools/index.ts";
 import { VERSION } from "./core/version.ts";
 import { expandMentions } from "./core/mentions.ts";
-import { commandHelp, usage, findCommand, registerCommand, CLI_COMMANDS } from "./cli/registry.ts";
-import { registerBuiltins } from "./cli/builtins.ts";
+import { commandHelp, usage, findCommand } from "./cli/registry.ts";
 import type { Parsed } from "./cli/argv.ts";
 
 
@@ -166,7 +164,7 @@ export async function run(parsed: Parsed): Promise<void> {
     try {
       const { loadConfig: loadCfg } = await import("./core/config.ts");
       const { bundledPlugins, bundledDisabled } = await import("./plugins/bundled.ts");
-      const { loadPlugins: loadPlugs, setActivePlugins, activePlugins } = await import("./plugins/load.ts");
+      const { loadPlugins: loadPlugs, setActivePlugins } = await import("./plugins/load.ts");
       const cfgPath = effectiveConfigPath((parsed.flags.get("config") as string) || undefined);
       const pcfg = loadCfg({ cwd: process.cwd(), configPath: cfgPath });
       const disabled = pcfg.disabledPlugins ?? [];
@@ -317,7 +315,6 @@ export async function run(parsed: Parsed): Promise<void> {
       configOverrides.cwd = trusted;
       note(`working directory: ${cwd}`);
     }
-    trustedDir = true;
     configOverrides.trusted = true;
   } else if (!trustedDir) {
     // Non-interactive: fail safe, not silent. Project [mcpServers/agents/lsp/
@@ -393,7 +390,7 @@ export async function run(parsed: Parsed): Promise<void> {
   // ---- TUI ----
   if (tuiMode) {
     /** set when `/restart` asks for a re-exec; consumed after tool shutdown */
-    let restartTo: string | null = null;
+    let restartTo: string | null;
     try {
       // Plugins must be active BEFORE the first frame, not after the first turn.
       //

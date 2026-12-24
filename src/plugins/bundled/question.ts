@@ -9,7 +9,6 @@
  * clear message instead of blocking on an answer that can never come — the
  * model is told to decide on its own, which is the correct default there.
  */
-import type { Tool } from "../../core/tool.ts";
 import type { ToolDef } from "../../providers/types.ts";
 import { ok, fail } from "../../core/tool.ts";
 import type { UiStep } from "../../core/ui.ts";

@@ -39,7 +39,6 @@ function mockChat(scripts: Script[] | ((n: number) => Script)) {
   };
   return { fn, calls, count: () => n };
 }
-const ABORT = Symbol("abort");
 
 const textDone = (t: string): Script => [
   { type: "text", delta: t },
@@ -300,6 +299,7 @@ describe("turn manager", () => {
   test("non-retriable provider error ends turn with error reason", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
+    // eslint-disable-next-line require-yield
     const badKey = async function* (): AsyncGenerator<any> {
       throw Object.assign(new Error("invalid api key"), { statusCode: 401 });
     };
@@ -365,6 +365,7 @@ describe("turn manager", () => {
     const s = t.createSession("/w", "m1");
     const ac = new AbortController();
     const { steer } = await import("../src/loop/steer.ts");
+    // eslint-disable-next-line require-yield
     const slow = async function* (): AsyncGenerator<any> {
       steer(s.id, "wait, also do this");
       ac.abort();

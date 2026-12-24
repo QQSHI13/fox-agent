@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createInputModule, type InputModule } from "../src/tui/input.ts";
 
 function inputFor(text: string, width = 20): InputModule {
-  let mod: InputModule;
-  mod = createInputModule({
+  const mod: InputModule = createInputModule({
     display: () => text,
     isSecret: () => false,
     width: () => width,

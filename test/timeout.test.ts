@@ -237,6 +237,7 @@ describe("runTurnCore with a timing-out provider", () => {
     const s = createSession(process.cwd(), "m");
 
     let calls = 0;
+    // eslint-disable-next-line require-yield
     const chat: ChatFn = async function* () {
       calls++;
       throw new ProviderTimeoutError(3_000);
@@ -273,9 +274,10 @@ describe("runTurnCore with a timing-out provider", () => {
     const s = createSession(process.cwd(), "m");
 
     let calls = 0;
+    // eslint-disable-next-line require-yield
     const chat: ChatFn = async function* () {
       calls++;
-      (undefined as unknown as { foo: { bar: number } }).foo.bar; // genuine bug
+      void (undefined as unknown as { foo: { bar: number } }).foo.bar; // genuine bug
     };
 
     const events: AgentEvent[] = [];
@@ -305,6 +307,7 @@ describe("runTurnCore with a timing-out provider", () => {
     const s = createSession(process.cwd(), "m");
 
     const ac = new AbortController();
+    // eslint-disable-next-line require-yield
     const chat: ChatFn = async function* () {
       ac.abort();
       const err = new Error("aborted");
@@ -482,9 +485,8 @@ describe("runTurnCore with a timing-out provider", () => {
     const { classifyProviderError } = await import("../src/core/errors.ts");
     const s = createSession(process.cwd(), "m");
 
-    let calls = 0;
+    // eslint-disable-next-line require-yield
     const chat: ChatFn = async function* () {
-      calls++;
       // a gateway shedding load: 429 with "wait 30s"
       const e = Object.assign(new Error("HTTP 429: Too Many Requests"), {
         statusCode: 429,

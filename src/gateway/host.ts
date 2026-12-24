@@ -11,7 +11,7 @@
  * This is the plugin/host boundary in one place: everything a plugin can reach
  * is listed in `FoxHostApi` below.
  */
-import { listSessions, getSession, allMessagesLite, createSession, appendMessage, sessionUsage, lastPromptTokens } from "../store/db.ts";
+import { listSessions, getSession, allMessagesLite, createSession, sessionUsage, lastPromptTokens } from "../store/db.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { resolveChat } from "../providers/index.ts";
 import { VERSION } from "../core/version.ts";
@@ -96,7 +96,6 @@ export interface FoxHostApi {
 }
 
 declare global {
-  // eslint-disable-next-line no-var
   var foxHost: FoxHostApi | undefined;
 }
 

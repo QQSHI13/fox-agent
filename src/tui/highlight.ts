@@ -2,7 +2,7 @@
 // diff coloring for tool output. Deliberately dependency-free and line-local
 // (no cross-line state): good enough to read, cheap enough to run per frame.
 import type { Seg } from "./wrap.ts";
-import { liveTheme, theme, type Theme } from "./themes.ts";
+import { liveTheme, theme } from "./themes.ts";
 
 // the rich colors are optional theme fields — presets that predate them and
 // plugin themes fall back to the nearest established color
@@ -439,28 +439,6 @@ export function wordDiff(oldLine: string, newLine: string): { del: Seg[]; add: S
 
 const ANSI_RE = /\x1b\[([0-9;]*)m/g;
 
-/** nearest basic ANSI color for a theme hex (used to translate tool colors) */
-function hexToAnsi(hex: string): number | null {
-  if (!hex?.startsWith("#")) return null;
-  const v = parseInt(hex.slice(1), 16);
-  if (!Number.isFinite(v)) return null;
-  const r = (v >> 16) & 255;
-  const g = (v >> 8) & 255;
-  const b = v & 255;
-  // grayscale shortcut: 24 shades at the ends of the ramp
-  if (Math.abs(r - g) < 12 && Math.abs(g - b) < 12) {
-    const lum = Math.round((r + g + b) / 3);
-    if (lum < 8) return 0;
-    if (lum > 247) return 15;
-    if (lum > 232) return 7;
-    return 232 + Math.min(23, Math.floor((lum - 8) / 10));
-  }
-  const ri = r > 127 ? 1 : 0;
-  const gi = g > 127 ? 1 : 0;
-  const bi = b > 127 ? 1 : 0;
-  return [0, 4, 2, 6, 1, 5, 3, 7][ri | (gi << 1) | (bi << 2)] ?? 7;
-}
-
 /**
  * Convert ANSI-colored tool output into themed Segs: SGR color codes map to
  * the live theme's nearest slots (fg/bg/bold/italic/strike), all other escape
@@ -498,7 +476,9 @@ export function ansiSegs(text: string): Seg[] {
         bold = italic = strike = false;
         plainFromHere = false;
       } else if (c === 1) bold = true;
-      else if (c === 2) {} // dim: fold into fg if set, else ignore
+      else if (c === 2) {
+        // dim: fold into fg if set, else ignore
+      }
       else if (c === 3) italic = true;
       else if (c === 9) strike = true;
       else if (c === 22) bold = false;

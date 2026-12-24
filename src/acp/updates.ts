@@ -13,7 +13,7 @@
  * - `done` is not an update at all; it becomes `PromptResponse.stopReason`,
  *   which is what `stopReasonFor` below is for.
  */
-import type { SessionUpdate, StopReason, ToolKind, PlanEntry, PlanEntryStatus } from "@agentclientprotocol/sdk/unstable";
+import type { SessionUpdate, StopReason, ToolKind, PlanEntryStatus } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "../core/events.ts";
 import { assertNever } from "../core/events.ts";
 import type { TodoItem } from "../plugins/bundled/todo.ts";

@@ -913,7 +913,7 @@ describe("/settings", () => {
     expect(readFileSync(cfgPath, "utf8")).toContain("compactWarnAt = 0.7"); // persisted
 
     // a boolean knob, applied live to the running TUI the same way
-    const set2 = tt.runSlashCommand("/settings tuiScrollbar=false", state)!;
+    tt.runSlashCommand("/settings tuiScrollbar=false", state);
     expect(state.config.tuiScrollbar).toBe(false);
 
     const reset = tt.runSlashCommand("/settings compactWarnAt=", state)!;

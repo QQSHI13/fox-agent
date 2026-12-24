@@ -97,6 +97,7 @@ describe("media offloading: turn integration", () => {
       for (const ev of script) yield ev;
     };
     for await (const _ of turn.runTurnCore(s.id, { baseUrl: "http://localhost:9", apiKey: "k", model: "test-model" }, "look", undefined, { chat, registryOverride: registry, quiet: true })) {
+      // drain the turn to completion
     }
 
     // the STORED row is ref-only: no base64 in the message table

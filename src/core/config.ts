@@ -7,7 +7,7 @@ import { presetById } from "../providers/modelsdev.ts";
 import { isReasoningEffort, type ReasoningEffort } from "./reasoning.ts";
 import type { SkillInfo } from "../skills/load.ts";
 import { loadSkills } from "../skills/load.ts";
-import { findUp, loadProjectInstructions, readTextFile } from "./discovery.ts";
+import { findUp, loadProjectInstructions } from "./discovery.ts";
 
 export interface McpServerConfig {
   /** stdio transport: the server process to spawn */

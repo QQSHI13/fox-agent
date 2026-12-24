@@ -32,7 +32,7 @@ import type { UiStep } from "./core/ui.ts";
 import { activePlugins, isPluginPathDisabled, loadPlugins } from "./plugins/load.ts";
 import { bundledDisabled, bundledPlugins } from "./plugins/bundled.ts";
 import { BUNDLED_PROVIDER_PLUGIN_NAMES, bundledProviderPlugins } from "./providers/bundled.ts";
-import { addPluginPath, defaultConfig, effectiveConfigPath, globalConfigPath, removePluginPath, setPluginDisabled, SETTINGS, settingValue, type SettingSpec } from "./core/config.ts";
+import { addPluginPath, defaultConfig, effectiveConfigPath, removePluginPath, setPluginDisabled, SETTINGS, settingValue, type SettingSpec } from "./core/config.ts";
 import { dirname, join } from "node:path";
 
 /**

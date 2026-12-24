@@ -184,8 +184,8 @@ describe("hostile input", () => {
     const out = md('[x](https://e.com "t")');
     expect(out).toContain('title="t"');
     // an escape attempt inside the title stays inside the escaped attribute
-    const evil = md('[x](https://e.com "a\">onmouseover=\"alert(1)")');
-    expect(evil).not.toContain('onmouseover=\"');
+    const evil = md('[x](https://e.com "a">onmouseover="alert(1)")');
+    expect(evil).not.toContain('onmouseover="');
   });
 
   test("attribute values in a table/link are escaped", () => {

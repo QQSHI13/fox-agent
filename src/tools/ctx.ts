@@ -1,4 +1,4 @@
-import { appendOps, applyViewOps, getMessage, type ViewOp } from "../store/db.ts";
+import { applyViewOps, getMessage, type ViewOp } from "../store/db.ts";
 import { projectView } from "../context/view.ts";
 import type { ToolDef } from "../providers/types.ts";
 import type { ToolContext, ToolResult } from "../core/tool.ts";

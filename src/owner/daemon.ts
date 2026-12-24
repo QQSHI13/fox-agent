@@ -23,11 +23,10 @@ import { join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { Link, socketAnswers } from "../core/ipc.ts";
 import { OWNER_FLAG, ownerDaemonArgv } from "../core/restart.ts";
-import { daemonBuildId, readReloadMarker, reloadMarkerPath, writeReloadMarker } from "../core/daemonbuild.ts";
+import { daemonBuildId, readReloadMarker, writeReloadMarker } from "../core/daemonbuild.ts";
 import { TurnOwner, type SessionHost } from "../loop/steer.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
-import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { ProviderConfig } from "../providers/types.ts";
 
@@ -187,7 +186,6 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   const srv = createServer((sock) => {
     // `srv` is assigned below; scheduleReload only runs once a request arrives,
     // long after the server exists.
-    let conn!: Conn;
     const link = new Link(sock, async (msg) => {
       const method = String(msg.method ?? "");
       const sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
@@ -344,7 +342,7 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         inflight--;
       }
     });
-    conn = { link, sock, sessions: new Set() };
+    const conn: Conn = { link, sock, sessions: new Set() };
     conns.add(conn);
 
     const drop = () => {

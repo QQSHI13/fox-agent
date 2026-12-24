@@ -277,7 +277,7 @@ export class TurnOwner {
    * client so a cancel path (TUI esc, ACP `session/cancel`) is one
    * implementation.
    */
-  abortTurn(sessionId: string, reason = "cancelled"): boolean {
+  abortTurn(sessionId: string, _reason = "cancelled"): boolean {
     const ctl = this.controllers.get(sessionId);
     if (!ctl) return false;
     ctl.abort();
@@ -452,7 +452,7 @@ export class TurnOwner {
           // awaited: a sink may be async (ACP notifies over its connection), and
           // an un-awaited promise would reorder updates against the next event.
           await host.sink(ev);
-        } catch (e) {
+        } catch {
           // a broken renderer must not eat the turn's remaining events
         }
       }
