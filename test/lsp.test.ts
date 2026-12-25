@@ -180,6 +180,31 @@ describe("lsp server selection", () => {
     // Cargo.toml is nowhere above this, and dir is a fresh mkdtemp
     expect(projectRoot(join(sub, "a.rs"), BUILTIN_SERVERS.rust)).toBe(sub);
   });
+
+  test("a TS 7 workspace uses its native LSP instead of the classic server", () => {
+    // TS 7 ships no tsserver.js; typescript-language-server cannot start against
+    // it. The workspace's own major version picks the native binary, which is
+    // also offline — no PATH probe needed.
+    const ws = join(dir, "ts7");
+    mkdirSync(join(ws, "node_modules", "typescript", "bin"), { recursive: true });
+    writeFileSync(join(ws, "node_modules", "typescript", "package.json"), JSON.stringify({ name: "typescript", version: "7.0.2" }));
+    writeFileSync(join(ws, "node_modules", "typescript", "bin", "tsc"), "");
+    const chosen = serverFor(join(ws, "a.ts"), {}, () => false);
+    expect(chosen?.name).toBe("typescript");
+    expect(chosen?.cfg.command).toBe(join(ws, "node_modules", "typescript", "bin", "tsc"));
+    expect(chosen?.cfg.args).toEqual(["--lsp", "--stdio"]);
+  });
+
+  test("a TS 5 workspace keeps the classic server", () => {
+    const ws = join(dir, "ts5");
+    mkdirSync(join(ws, "node_modules", "typescript", "lib"), { recursive: true });
+    writeFileSync(join(ws, "node_modules", "typescript", "package.json"), JSON.stringify({ name: "typescript", version: "5.9.3" }));
+    writeFileSync(join(ws, "node_modules", "typescript", "lib", "tsserver.js"), "");
+    // No built-in on PATH -> nothing selected, and never the native binary
+    expect(serverFor(join(ws, "a.ts"), {}, () => false)).toBeNull();
+    const chosen = serverFor(join(ws, "a.ts"), {}, () => true);
+    expect(chosen?.cfg.command).toBe("typescript-language-server");
+  });
 });
 
 describe("diagnostic formatting", () => {
@@ -358,13 +383,23 @@ setInterval(() => {}, 1000);
 // misread `publishDiagnostics`, or a version-bump mistake in didChange.
 const TSLS = Bun.which("typescript-language-server");
 /** This repo's own typescript, which the fixture lends to its temp project.
- *  Must be the CLASSIC (JS) compiler: typescript-language-server drives
- *  tsserver.js, and the Go-native port (typescript@7 / tsgo) ships no
- *  tsserver.js at all — its `initialize` then fails with "provides no
- *  tsserver.js" and every file looks silently clean. The guard checks the
- *  file, not the package, so a TS7 checkout skips honestly instead of failing. */
+ *
+ *  Two shapes are supported: the classic (JS) compiler, driven by
+ *  `typescript-language-server` via tsserver.js, and the TS 7 native (Go)
+ *  compiler, which ships no tsserver.js and instead IS its own language
+ *  server (`tsc --lsp --stdio`, pull diagnostics). The guard checks the
+ *  pieces each shape actually needs, so a checkout with neither skips honestly
+ *  instead of failing. */
 const TS_LIB = join(import.meta.dir, "..", "node_modules", "typescript");
-const CAN_RUN = !!TSLS && existsSync(join(TS_LIB, "lib", "tsserver.js"));
+const TS_MAJOR = (() => {
+  try {
+    return Number((JSON.parse(readFileSync(join(TS_LIB, "package.json"), "utf8")) as { version?: string }).version?.split(".")[0]);
+  } catch {
+    return NaN;
+  }
+})();
+const NATIVE_TS7 = TS_MAJOR >= 7 && existsSync(join(TS_LIB, "bin", "tsc"));
+const CAN_RUN = NATIVE_TS7 || (!!TSLS && existsSync(join(TS_LIB, "lib", "tsserver.js")));
 
 /**
  * A temp project a real tsserver will actually analyze. Both halves are load-bearing,

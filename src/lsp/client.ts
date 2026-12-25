@@ -42,6 +42,8 @@ interface Session {
   /** true until the first request completes, to allow the cold-start budget */
   cold: boolean;
   dead: boolean;
+  /** server advertises `diagnosticProvider`: diagnostics are PULLED, not pushed */
+  pull: boolean;
   /** pending request/response correlation, by request id (navigation requests) */
   pending: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>;
 }
@@ -80,6 +82,7 @@ function start(name: string, cfg: LspServerConfig, root: string): Session {
     nextId: 1,
     cold: true,
     dead: false,
+    pull: false,
     pending: new Map(),
   };
 
@@ -143,6 +146,11 @@ function handle(s: Session, msg: unknown, resolveReady: (ok: boolean) => void) {
       wake(s);
       return;
     }
+    // TS 7's native server (`tsc --lsp --stdio`) advertises a `diagnosticProvider`
+    // and answers `textDocument/diagnostic` instead of publishing unsolicited —
+    // without this the client waits for a publish that never comes.
+    const caps = (m.result as { capabilities?: { diagnosticProvider?: unknown } } | undefined)?.capabilities;
+    s.pull = !!caps?.diagnosticProvider;
     send(s, { jsonrpc: "2.0", method: "initialized", params: {} });
     resolveReady(true);
     return;
@@ -336,7 +344,9 @@ export async function diagnose(
 
     const uri = openDoc(s, file, content);
 
-    const published = await waitForPublish(s, uri, s.open.get(uri) ?? 1, Math.max(0, deadline - Date.now()));
+    const published = s.pull
+      ? await pullDiagnostics(s, uri, Math.max(0, deadline - Date.now()))
+      : await waitForPublish(s, uri, s.open.get(uri) ?? 1, Math.max(0, deadline - Date.now()));
     s.cold = false;
     if (!published) return null;
 
@@ -381,6 +391,46 @@ async function waitForPublish(s: Session, uri: string, version: number, budget: 
     if (left <= 0) return version > 1 && s.diagnostics.has(uri); // stale beats nothing on a re-edit
     await sleepOrWake(s, Math.min(250, left));
   }
+}
+
+/**
+ * Ask a pull-diagnostics server (TS 7 native LSP) for one document's diagnostics.
+ *
+ * The response is `{ kind: "full", items: Diagnostic[] }` (or `"unchanged"` when
+ * a previousResultId matched — we never send one, so this is always full). On
+ * success the set replaces `s.diagnostics` for the URI, mirroring what a publish
+ * would have done. False on timeout or error, letting the caller report nothing.
+ */
+async function pullDiagnostics(s: Session, uri: string, budget: number): Promise<boolean> {
+  if (s.dead || budget <= 0) return false;
+  const id = s.nextId++;
+  const reply = new Promise<unknown>((resolve, reject) => s.pending.set(id, { resolve, reject }));
+  if (!send(s, { jsonrpc: "2.0", id, method: "textDocument/diagnostic", params: { textDocument: { uri } } })) {
+    s.pending.delete(id);
+    return false;
+  }
+  const result = await new Promise<unknown>((resolve) => {
+    const t = setTimeout(() => {
+      s.pending.delete(id);
+      resolve(undefined);
+    }, budget);
+    t.unref?.();
+    reply.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(undefined);
+      },
+    );
+  });
+  if (result === undefined) return false;
+  const items = (result as { items?: unknown }).items;
+  if (!Array.isArray(items)) return false;
+  s.diagnostics.set(uri, items as Diagnostic[]);
+  return true;
 }
 
 /**

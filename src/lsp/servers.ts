@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { findUp } from "../core/discovery.ts";
 
@@ -76,6 +76,47 @@ export function languageId(path: string): string {
 }
 
 /**
+ * The workspace's own `typescript` install (nearest node_modules), by version.
+ *
+ * TS 7 (the native Go compiler) ships its own LSP (`tsc --lsp --stdio`) and no
+ * `tsserver.js`, so `typescript-language-server` — which drives the classic JS
+ * tsserver — cannot start against it at all. The workspace's major version is
+ * what decides which of the two applies; reading package.json is cheap and
+ * needs no probe spawn on every edit.
+ */
+function workspaceTypescript(fromDir: string): { pkgDir: string; major: number } | null {
+  const pkg = findUp(fromDir, [join("node_modules", "typescript", "package.json")]);
+  if (!pkg) return null;
+  try {
+    const version = (JSON.parse(readFileSync(pkg, "utf8")) as { version?: unknown }).version;
+    const major = Number(typeof version === "string" ? version.split(".")[0] : NaN);
+    if (!version || !Number.isFinite(major)) return null;
+    return { pkgDir: dirname(pkg), major };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * TS 7+ native language server for a workspace that has one installed, or null.
+ *
+ * Its diagnostics are PULL (`textDocument/diagnostic`); the client reads the
+ * `diagnosticProvider` capability from `initialize` and asks instead of waiting
+ * for an unsolicited publish.
+ */
+function nativeTypescript(fromDir: string): { name: string; cfg: LspServerConfig } | null {
+  const ws = workspaceTypescript(fromDir);
+  if (!ws || ws.major < 7) return null;
+  const bin = join(ws.pkgDir, "bin", "tsc");
+  if (!existsSync(bin)) return null;
+  const base = BUILTIN_SERVERS.typescript;
+  return {
+    name: "typescript",
+    cfg: { command: bin, args: ["--lsp", "--stdio"], extensions: base.extensions, rootMarkers: base.rootMarkers },
+  };
+}
+
+/**
  * Resolve the server for a file, or null if none handles that extension.
  *
  * Config entries are consulted before built-ins so a project can point at a
@@ -94,6 +135,11 @@ export function serverFor(
   for (const [name, cfg] of Object.entries(configured)) {
     if (cfg.extensions?.includes(ext)) return { name, cfg };
   }
+  // The workspace's own TS 7 install outranks the classic server on PATH: no
+  // tsserver.js exists in TS 7, so typescript-language-server would fail to
+  // start against it anyway.
+  const native = nativeTypescript(dirname(path));
+  if (native && native.cfg.extensions.includes(ext)) return native;
   for (const [name, cfg] of Object.entries(BUILTIN_SERVERS)) {
     if (cfg.extensions.includes(ext) && onPath(cfg.command)) return { name, cfg };
   }
