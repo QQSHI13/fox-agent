@@ -22,6 +22,48 @@ const SUBCOMMANDS = new Set(["ls", "plugin", "plugins", "upgrade", "json", "mini
 const SUBCOMMAND_FLAGS: Record<string, Set<string>> = {
   upgrade: new Set(["--beta"]),
 };
+
+/** Numeric flags the parser can validate before the app ever sees them. */
+const NUMBER_FLAGS: Record<string, { kind: "fraction" | "integer"; example: string }> = {
+  "--max-steps": { kind: "integer", example: "--max-steps 40" },
+  "--retry-limit": { kind: "integer", example: "--retry-limit 3" },
+  "--compact-warn-at": { kind: "fraction", example: "--compact-warn-at 0.8" },
+  "--compact-ctx-only-at": { kind: "fraction", example: "--compact-ctx-only-at 0.9" },
+  "--request-timeout-ms": { kind: "integer", example: "--request-timeout-ms 120000" },
+  "--port": { kind: "integer", example: "--port 8080" },
+};
+
+/** A value error's message: the first line names the flag, the rest says what is accepted. */
+function badNumber(flag: string, raw: string, kind: "fraction" | "integer", example: string): ConfigError {
+  if (kind === "fraction") {
+    return new ConfigError(
+      `${flag} expects a fraction between 0 and 1, got '${raw}'\n` +
+        `  use a decimal in (0, 1], for example ${example}`,
+    );
+  }
+  if (!/^-?\d+(?:\.\d+)?$/.test(raw.trim())) {
+    return new ConfigError(`${flag} expects a whole number, got '${raw}'\n  for example ${example}`);
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    return new ConfigError(`${flag} expects a non-negative number, got '${raw}'\n  for example ${example}`);
+  }
+  if (!Number.isInteger(n)) {
+    return new ConfigError(`${flag} expects a whole number, got '${raw}'\n  for example ${example}`);
+  }
+  return new ConfigError(`${flag} value '${raw}' is out of range`);
+}
+
+function validateNumber(flag: string, raw: string): void {
+  const spec = NUMBER_FLAGS[flag];
+  if (!spec) return;
+  if (spec.kind === "fraction") {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0 || n > 1) throw badNumber(flag, raw, spec.kind, spec.example);
+    return;
+  }
+  if (!/^\d+$/.test(raw.trim())) throw badNumber(flag, raw, spec.kind, spec.example);
+}
 export function parseArgv(argv: string[]): Parsed {
   const flags = new Map<string, string | boolean>();
   const rest: string[] = [];
@@ -72,7 +114,10 @@ export function parseArgv(argv: string[]): Parsed {
       // a valued flag with no value is a usage error, not an empty override —
       // silently treating `--model` at end-of-argv as "" opened the TUI with a
       // bogus empty model instead of telling the user what was wrong
-      if (v === undefined) throw new ConfigError(`flag ${a} needs a value (e.g. ${a} <value>)`);
+      if (v === undefined) {
+        throw new ConfigError(`${a} needs a value (e.g. ${a} <value>)\n  run 'fox --help' for flag names and examples`);
+      }
+      validateNumber(a, v);
       flags.set(a === "-p" ? "print" : a.slice(2), v);
     }
     else if (!a.startsWith("-")) {

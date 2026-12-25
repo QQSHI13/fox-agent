@@ -4,8 +4,9 @@
  * Each command owns its own name, aliases, summary, help text and behavior —
  * adding a command means adding an entry HERE, not editing `cli.ts`.
  */
-import { registerCommand, type CliCommand } from "./registry.ts";
+import { registerCommand, commandHelp, type CliCommand } from "./registry.ts";
 import { errMsg } from "../core/errors.ts";
+import { printErr, stdoutColor } from "./err.ts";
 import { join } from "node:path";
 import { VERSION } from "../core/version.ts";
 
@@ -38,7 +39,7 @@ Names accept the short form (pty), the full form (bundled:pty), the
 plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
   async run({ args, flags }) {
     if (wantsHelp(args)) {
-      console.log(pluginCmd.help);
+      console.log(commandHelp("plugin", stdoutColor()));
       return;
     }
     // plugin management without entering the TUI — same inventory and
@@ -53,21 +54,50 @@ plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
       const name = words.join(" ");
       const color = cliColor();
       const ctx = { config: pcfg, configPath, color };
-      const out =
-        (sub === "on" || sub === "off") && name
-          ? await pluginSetEnabled(ctx, name, sub === "on")
-          : sub === "add" && name
-            ? await pluginAddPath(ctx, name)
-            : (sub === "rm" || sub === "remove" || sub === "uninstall") && name
-              ? await pluginRemovePath(ctx, name)
-              : sub === "info" && name
-                ? await pluginInfoText(ctx, name)
-                : sub === undefined
-                  ? await pluginListText(ctx)
-                  : "usage: fox plugin [on|off|add|rm|info <name>]";
-      console.log(out);
+      if (sub === "on" || sub === "off") {
+        if (!name) {
+          printErr(`fox plugin ${sub} needs a plugin name\n  run 'fox plugin' to list plugins`);
+          process.exitCode = 1;
+          return;
+        }
+        console.log(await pluginSetEnabled(ctx, name, sub === "on"));
+        return;
+      }
+      if (sub === "add") {
+        if (!name) {
+          printErr("fox plugin add needs a plugin file\n  for example: fox plugin add ./my-plugin.ts");
+          process.exitCode = 1;
+          return;
+        }
+        console.log(await pluginAddPath(ctx, name));
+        return;
+      }
+      if (sub === "rm" || sub === "remove" || sub === "uninstall") {
+        if (!name) {
+          printErr(`fox plugin ${sub} needs a plugin name\n  run 'fox plugin' to list plugins`);
+          process.exitCode = 1;
+          return;
+        }
+        console.log(await pluginRemovePath(ctx, name));
+        return;
+      }
+      if (sub === "info") {
+        if (!name) {
+          printErr("fox plugin info needs a plugin name\n  run 'fox plugin' to list plugins");
+          process.exitCode = 1;
+          return;
+        }
+        console.log(await pluginInfoText(ctx, name));
+        return;
+      }
+      if (sub === undefined) {
+        console.log(await pluginListText(ctx));
+        return;
+      }
+      printErr(`unknown plugin action '${sub}'\n  available: on, off, add, rm, info\n  run 'fox plugin' to list plugins`);
+      process.exitCode = 1;
     } catch (e) {
-      console.error(`fox-agent error: ${errMsg(e)}`);
+      printErr(errMsg(e));
       process.exitCode = 1;
     }
   },
@@ -82,15 +112,20 @@ list sessions, most recently worked-in first, across all directories.
 Pass an index to resume it: fox -c 2 (or fox -c <id>).`,
   async run({ args }) {
     if (wantsHelp(args)) {
-      console.log(lsCmd.help);
+      console.log(commandHelp("ls", stdoutColor()));
       return;
     }
-    // same renderer the TUI and `/sessions` use, so a session that looks stale
-    // here looks stale there too — this used to be its own loop over
-    // `created_at` and disagreed with every other listing about ordering
-    const { cliColor, formatSessionList, sessionList } = await cmds();
-    const { loadConfig } = await import("../core/config.ts");
-    console.log(formatSessionList(sessionList({ limit: loadConfig({ cwd: process.cwd() }).sessionListLimit }), { color: cliColor() }));
+    try {
+      // same renderer the TUI and `/sessions` use, so a session that looks stale
+      // here looks stale there too — this used to be its own loop over
+      // `created_at` and disagreed with every other listing about ordering
+      const { cliColor, formatSessionList, sessionList } = await cmds();
+      const { loadConfig } = await import("../core/config.ts");
+      console.log(formatSessionList(sessionList({ limit: loadConfig({ cwd: process.cwd() }).sessionListLimit }), { color: cliColor() }));
+    } catch (e) {
+      printErr(errMsg(e));
+      process.exitCode = 1;
+    }
   },
 };
 
@@ -102,19 +137,23 @@ const shareCmd: CliCommand = {
 render a session as a single offline HTML file you can open anywhere.`,
   async run({ args }) {
     if (wantsHelp(args)) {
-      console.log(shareCmd.help);
+      console.log(commandHelp("share", stdoutColor()));
       return;
     }
     try {
       const { shareSession } = await import("../store/share.ts");
       const { latestSessionFor } = await import("../store/db.ts");
       const target = args[0] === "current" || !args[0] ? latestSessionFor(process.cwd())?.id : args[0];
-      if (!target) return console.log(`no session found for ${process.cwd()}`);
+      if (!target) {
+        printErr(`no session found for ${process.cwd()}\n  run 'fox ls' to list sessions, or pass a session id: fox share <id> [file]`);
+        process.exitCode = 1;
+        return;
+      }
       const out = args[1] || join(process.cwd(), `fox-session-${target}.html`);
       const r = shareSession(target, out);
       console.log(`shared ${target} -> ${r.path} (${(r.bytes / 1024).toFixed(0)} KB, ${r.messages} messages)`);
     } catch (e) {
-      console.error(`fox-agent error: ${errMsg(e)}`);
+      printErr(errMsg(e));
       process.exitCode = 1;
     }
   },
@@ -130,7 +169,7 @@ with fox-agent (scp, syncthing, a usb stick). Inside fox the same
 command is /export. Import on the other machine: fox import <file>.`,
   async run({ args }) {
     if (wantsHelp(args) || !args[0]) {
-      console.log(exportCmd.help);
+      console.log(commandHelp("export", stdoutColor()));
       return;
     }
     const { exportSession } = await import("../store/transfer.ts");
@@ -138,11 +177,15 @@ command is /export. Import on the other machine: fox import <file>.`,
     try {
       // "current" = this directory's latest session (the one `fox -c` resumes)
       const target = args[0] === "current" ? latestSessionFor(process.cwd())?.id : args[0];
-      if (!target) return console.log(`no session found for ${process.cwd()}`);
+      if (!target) {
+        printErr(`no session found for ${process.cwd()}\n  run 'fox ls' to list sessions, or pass a session id: fox export <id> [file]`);
+        process.exitCode = 1;
+        return;
+      }
       const dest = await exportSession(target, args[1] || undefined, VERSION);
       console.log(`exported ${target} -> ${dest}`);
     } catch (e) {
-      console.error(`fox-agent error: ${errMsg(e)}`);
+      printErr(errMsg(e));
       process.exitCode = 1;
     }
   },
@@ -158,7 +201,7 @@ own id and appears in fox ls / fox -c like a local session; an
 existing session with the same id is replaced. Inside fox: /import.`,
   async run({ args }) {
     if (wantsHelp(args) || !args[0]) {
-      console.log(importCmd.help);
+      console.log(commandHelp("import", stdoutColor()));
       return;
     }
     const { importSession } = await import("../store/transfer.ts");
@@ -166,7 +209,7 @@ existing session with the same id is replaced. Inside fox: /import.`,
       const r = await importSession(args[0]);
       console.log(`${r.replaced ? "replaced" : "imported"} session ${r.id} (${r.messages} messages) — resume with: fox -c ${r.id}`);
     } catch (e) {
-      console.error(`fox-agent error: ${errMsg(e)}`);
+      printErr(errMsg(e));
       process.exitCode = 1;
     }
   },
@@ -183,7 +226,7 @@ Downloads are SHA-256 verified; the previous binary is kept as .fox-previous.
 GitHub API rate limits apply — set GITHUB_TOKEN (or GH_TOKEN) to raise them.`,
   async run({ args }) {
     if (wantsHelp(args)) {
-      console.log(upgradeCmd.help);
+      console.log(commandHelp("upgrade", stdoutColor()));
       return;
     }
     const sel = args[0];
@@ -196,7 +239,7 @@ GitHub API rate limits apply — set GITHUB_TOKEN (or GH_TOKEN) to raise them.`,
       const r = await upgrade(opts, console.log);
       console.log(r.changed ? `upgraded to v${r.version} — restart fox to run it` : `already on v${r.version}`);
     } catch (e) {
-      console.error(`fox-agent error: ${errMsg(e)}`);
+      printErr(errMsg(e));
       process.exitCode = 1;
     }
   },

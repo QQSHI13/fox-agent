@@ -23,7 +23,7 @@ import { VERSION } from "./core/version.ts";
 import { commandHelp, usage, findCommand } from "./cli/registry.ts";
 import { registerBuiltins } from "./cli/builtins.ts";
 import { ConfigError } from "./core/errors.ts";
-import { printErr } from "./cli/err.ts";
+import { printErr, stdoutColor } from "./cli/err.ts";
 
 // re-exported so `fox help <cmd>` and the tests keep one import site
 export { commandHelp, usage, parseArgv };
@@ -44,7 +44,7 @@ async function printHelp(parsed: Parsed): Promise<void> {
   // know yet — a PLUGIN command, say — so the topic is rest[0]). Bare help is
   // the overview.
   const topic = parsed.rest[0] === "help" ? parsed.rest[1] : parsed.rest[0];
-  if (topic && findCommand(topic)) return console.log(commandHelp(topic));
+  if (topic && findCommand(topic)) return console.log(commandHelp(topic, stdoutColor()));
 
   let pluginCmds: { name: string; description?: string }[] = [];
   try {
@@ -66,7 +66,7 @@ async function printHelp(parsed: Parsed): Promise<void> {
   } catch {
     /* plugin load failed — omit the section rather than break help */
   }
-  console.log(usage(undefined, pluginCmds));
+  console.log(usage(stdoutColor(), pluginCmds));
 }
 
 async function entry(): Promise<void> {

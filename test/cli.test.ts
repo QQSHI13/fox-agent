@@ -248,7 +248,9 @@ describe("session selection from the CLI", () => {
     const r = runCli(["-c", "-p", "/usage"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("no previous session in this directory");
-    expect(errLines(r.err)).toHaveLength(1);
+    // the message plus its next-step hint, never a stack trace
+    expect(errLines(r.err)).toHaveLength(2);
+    expect(errLines(r.err)[1]).toContain("fox ls");
   }, 30_000);
 
   test("-c takes a list index or id, and rejects an unknown one", () => {
@@ -280,11 +282,170 @@ describe("session selection from the CLI", () => {
     expect(r.err).toContain("did you mean 'fox upgrade'?");
   }, 30_000);
 
+  test("ambiguous and unknown -c selectors list candidates and the next step", () => {
+    runCli(["-p", "/usage"]);
+    runCli(["-p", "/usage"]);
+    const missing = runCli(["-c", "999", "-p", "/usage"]);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain("no session '999'");
+    expect(missing.err).toContain("fox ls");
+    expect(missing.err).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("malformed flag values name the flag and what it accepts", async () => {
+    const { parseArgv } = await import("../src/cli.ts");
+    expect(() => parseArgv(["--model"])).toThrow(/--model needs a value \(e\.g\. --model <value>\)/);
+    expect(() => parseArgv(["--compact-warn-at", "2"])).toThrow(/--compact-warn-at expects a fraction between 0 and 1, got '2'/);
+    expect(() => parseArgv(["--compact-ctx-only-at", "0"])).toThrow(/expects a fraction between 0 and 1/);
+    expect(() => parseArgv(["--max-steps", "abc"])).toThrow(/--max-steps expects a whole number, got 'abc'/);
+    expect(() => parseArgv(["--retry-limit", "-1"])).toThrow(/--retry-limit expects a non-negative number, got '-1'/);
+    const badFraction = runCli(["--compact-warn-at", "2", "-p", "/usage"]);
+    expect(badFraction.code).toBe(1);
+    expect(badFraction.err).toContain("--compact-warn-at expects a fraction between 0 and 1");
+    expect(badFraction.err).toContain("for example --compact-warn-at 0.8");
+    expect(badFraction.err).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("missing flag value names the flag and stays plain when piped", () => {
+    const r = runCli(["--config"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("--config needs a value");
+    expect(r.err).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("error hints attach to the known failure shapes and stay plain", async () => {
+    const { formatErr, hintsFor } = await import("../src/cli/err.ts");
+    const noKey = formatErr("no API key configured — use /login, or set FOX_AGENT_API_KEY", false);
+    expect(noKey).toContain("fox-agent: no API key configured");
+    expect(hintsFor("no API key configured — use /login, or set FOX_AGENT_API_KEY")).toHaveLength(0);
+    expect(hintsFor("no API key configured")).toContain("run /login inside a session, or export FOX_AGENT_API_KEY");
+    expect(hintsFor("invalid api key")).toContain("check the API key and profile with /login");
+    expect(hintsFor("a turn is already running for this session")).toContain("wait for it to finish, or fork the session with /fork");
+    expect(hintsFor("the owner daemon restarted mid-turn")).toContain(
+      "restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0",
+    );
+    expect(hintsFor("fetch failed: ECONNREFUSED")).toContain("check baseUrl / FOX_AGENT_BASE_URL and your network");
+    expect(hintsFor("unknown flag --beta for fox\n  known flags: --request-timeout-ms, --model")).toHaveLength(0);
+    const block = formatErr("no API key configured", false);
+    expect(block).toBe("fox-agent: no API key configured\n  run /login inside a session, or export FOX_AGENT_API_KEY");
+    expect(block).not.toContain("\x1b[");
+    const colorBlock = formatErr("no API key configured", true);
+    expect(colorBlock).toStartWith("\x1b[1;31mfox-agent:\x1b[0m no API key configured");
+    expect(colorBlock).toContain("\x1b[2m  run /login inside a session, or export FOX_AGENT_API_KEY\x1b[0m");
+  });
+
+  test("`fox ls` renders an aligned table whose columns line up", async () => {
+    const { formatSessionList } = await import("../src/commands.ts");
+    const now = Date.now();
+    const items = [
+      { index: 1, id: "sess_abcdef123456", label: "~/projects/fox-agent", title: null, cwd: "/x", model: "gpt-4o-mini", tokens: 1234, preview: "fix the tests", updatedAt: now - 180_000, current: true },
+      { index: 2, id: "sess_z9", label: "/tmp/work", title: null, cwd: "/tmp/work", model: "claude-sonnet-4", tokens: 987654, preview: "", updatedAt: now - 86_400_000, current: false },
+    ];
+    const plain = formatSessionList(items);
+    const rows = plain.split("\n");
+    expect(rows).toHaveLength(2);
+    // marker + id + age + tokens sit at the same column on both rows
+    const colOf = (row: string, needle: string) => row.indexOf(needle);
+    expect(colOf(rows[1]!, "sess_z9")).toBe(colOf(rows[0]!, "sess_abcdef123456"));
+    expect(colOf(rows[1]!, "tok")).toBe(colOf(rows[0]!, "tok"));
+    expect(colOf(rows[1]!, "/tmp/work")).toBe(colOf(rows[0]!, "~/projects/fox-agent"));
+    expect(plain).not.toContain("\x1b[");
+    const color = formatSessionList(items, { color: true });
+    expect(color).toContain("\x1b[32m* 1\x1b[0m"); // green current marker
+    expect(color).toContain("\x1b[36msess_abcdef123456\x1b[0m"); // cyan id
+    expect(color).toContain("\x1b[33mgpt-4o-mini"); // yellow model
+    expect(color).toContain("\x1b[2m3m ago\x1b[0m"); // dim age
+  });
+
+  test("plugin output uses ASCII status markers and colors only when asked", async () => {
+    const { pluginListText, pluginInfoText, pluginSetEnabled } = await import("../src/commands.ts");
+    const cfgPath = join(home, "config.toml");
+    writeFileSync(cfgPath, "");
+    const { loadConfig } = await import("../src/core/config.ts");
+    const cfg = loadConfig({ cwd: work, configPath: cfgPath }, { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" });
+    const ctx = { config: cfg, configPath: cfgPath };
+    const plainList = await pluginListText(ctx);
+    expect(plainList).toContain("plugins (15 on, 0 off):");
+    expect(plainList).toContain("✓ on");
+    expect(plainList).not.toContain("\x1b[");
+    const plainInfo = await pluginInfoText(ctx, "pty");
+    expect(plainInfo).toContain("bundled:pty — ✓ on");
+    const off = await pluginSetEnabled(ctx, "pty", false);
+    expect(off).toContain("· pty off");
+    expect(off).not.toContain("\x1b[");
+    const listOff = await pluginListText({ config: loadConfig({ cwd: work, configPath: cfgPath }, {}), configPath: cfgPath });
+    expect(listOff).toContain("· off");
+    const coloredList = await pluginListText({ ...ctx, color: true });
+    expect(coloredList).toContain("\x1b[32m✓ on");
+    const on = await pluginSetEnabled({ config: loadConfig({ cwd: work, configPath: cfgPath }, {}), configPath: cfgPath, color: true }, "pty", true);
+    expect(on).toContain("✓ pty on");
+    expect(on).toContain("\x1b[32m");
+  }, 30_000);
+
+  test("fox plugin subcommands report missing names and unknown actions on stderr", () => {
+    const emptyCfg = join(home, "plugin-config.toml");
+    writeFileSync(emptyCfg, "");
+    const missing = runCli(["plugin", "on"], { FOX_AGENT_CONFIG: emptyCfg });
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain("fox plugin on needs a plugin name");
+    expect(missing.err).not.toContain("\x1b[");
+    const unknown = runCli(["plugin", "wat"], { FOX_AGENT_CONFIG: emptyCfg });
+    expect(unknown.code).toBe(1);
+    expect(unknown.err).toContain("unknown plugin action 'wat'");
+    expect(unknown.err).toContain("available: on, off, add, rm, info");
+    const info = runCli(["plugin", "info", "pty"], { FOX_AGENT_CONFIG: emptyCfg });
+    expect(info.code).toBe(0);
+    expect(info.out).toContain("bundled:pty — ✓ on");
+    expect(info.out).not.toContain("\x1b[");
+  }, 30_000);
+
   test("help documents -c's optional selector and no longer mentions /resume or --last", () => {
     const r = runCli(["help"]);
     expect(r.code).toBe(0);
     expect(r.out).not.toContain("--last");
     expect(r.out).toMatch(/-c, --continue \[n\|id\]/);
     expect(r.out).not.toContain("/resume");
+  }, 30_000);
+
+  test("help is organized into named sections with aligned columns and examples", () => {
+    const r = runCli(["--help"]);
+    expect(r.code).toBe(0);
+    for (const heading of ["usage", "common commands", "headless", "subcommands", "options", "environment", "examples"]) {
+      expect(r.out).toContain(heading);
+    }
+    expect(r.out).toContain("fox -p \"fix the tests\"");
+    expect(r.out).toContain("fox -c 2");
+    expect(r.out).toContain("fox ls");
+    expect(r.out).toContain("fox help upgrade");
+    expect(r.out).toContain("https://qqshi13.github.io/fox-agent/");
+    // piped output is byte-plain
+    expect(r.out).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("colored help and per-command help paint only when asked", async () => {
+    const { usage, commandHelp } = await import("../src/cli.ts");
+    const plain = usage(false);
+    const color = usage(true);
+    expect(plain).not.toContain("\x1b[");
+    expect(color).toContain("\x1b[1m"); // bold headings/flags
+    expect(color).toContain("\x1b[36m"); // cyan commands
+    expect(color).toContain("\x1b[2m"); // dim descriptions
+    const plainCmd = commandHelp("upgrade", false);
+    const colorCmd = commandHelp("upgrade", true);
+    expect(plainCmd).toContain("usage: fox upgrade [--beta|<version>]");
+    expect(plainCmd).not.toContain("\x1b[");
+    expect(colorCmd).toContain("\x1b[36mfox upgrade");
+    expect(colorCmd).toContain("\x1b[2m[--beta|<version>]");
+    expect(colorCmd).not.toContain("\x1b[36mfox upgrade\x1b[0m [--beta|<version>]");
+  });
+
+  test("--version is a single bare version line", () => {
+    const r = runCli(["--version"]);
+    expect(r.code).toBe(0);
+    expect(r.out.trim()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(r.out.trim().split("\n")).toHaveLength(1);
+    expect(r.err).toBe("");
+    // -v is the same answer
+    expect(runCli(["-v"]).out).toBe(r.out);
   }, 30_000);
 });

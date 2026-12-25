@@ -35,7 +35,7 @@ import { shutdownTools } from "./tools/index.ts";
 import { VERSION } from "./core/version.ts";
 import { expandMentions } from "./core/mentions.ts";
 import { commandHelp, usage, findCommand, suggestCommand, CLI_COMMANDS } from "./cli/registry.ts";
-import { printErr, stderrColor } from "./cli/err.ts";
+import { printErr, stderrColor, stdoutColor } from "./cli/err.ts";
 import type { Parsed } from "./cli/argv.ts";
 
 
@@ -107,7 +107,7 @@ export async function run(parsed: Parsed): Promise<void> {
           // a plugin claims the name but the config is broken — that IS the
           // reason the command cannot run, so say so instead of "unknown command"
           const detail = configError instanceof Error ? (configError.stack ?? configError.message) : String(configError);
-          console.error(`fox-agent: '${firstArg}' needs a readable config: ${(configError as Error)?.message ?? detail}`);
+          printErr(`'${firstArg}' needs a readable config: ${(configError as Error)?.message ?? detail}`);
           console.error(detail);
           process.exitCode = 1;
           return;
@@ -133,7 +133,7 @@ export async function run(parsed: Parsed): Promise<void> {
           await pluginCmd.run(args, { config: pcfg, provider, flags });
         } catch (e) {
           const detail = e instanceof Error ? (e.stack ?? e.message) : String(e);
-          console.error(`fox-agent: plugin command '${pluginCmd.name}' failed: ${(e as Error)?.message ?? detail}`);
+          printErr(`plugin command '${pluginCmd.name}' failed: ${(e as Error)?.message ?? detail}`);
           console.error(detail);
           process.exitCode = 1;
         }
@@ -146,7 +146,7 @@ export async function run(parsed: Parsed): Promise<void> {
       // That is NOT "unknown command" — say what broke, or the reader chases a
       // command that exists while the real fault is a broken plugin file.
       const detail = e instanceof Error ? (e.stack ?? e.message) : String(e);
-      console.error(`fox-agent: could not load plugins for '${firstArg}': ${(e as Error)?.message ?? detail}`);
+      printErr(`could not load plugins for '${firstArg}': ${(e as Error)?.message ?? detail}`);
       console.error(detail);
       process.exitCode = 1;
       return;
@@ -159,7 +159,7 @@ export async function run(parsed: Parsed): Promise<void> {
     // does not know yet — a PLUGIN command, say — so the topic is rest[0]).
     // Bare help stays the overview.
     const topic = parsed.rest[0] === "help" ? parsed.rest[1] : parsed.rest[0];
-    if (topic && findCommand(topic)) return console.log(commandHelp(topic));
+    if (topic && findCommand(topic)) return console.log(commandHelp(topic, stdoutColor()));
     // surface plugin CLI subcommands in the overview so `gateway` and friends are discoverable.
     // Load plugins (bundled unless disabled + config) — bare `--help` hasn't loaded them yet.
     let pluginCmds: { name: string; description?: string }[] = [];
@@ -192,12 +192,19 @@ export async function run(parsed: Parsed): Promise<void> {
   // a positional argument that survived flag parsing is a command we don't
   // have — refuse it rather than silently opening a TUI the user didn't ask for
   if (parsed.rest.length) {
-    const names = CLI_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]);
-    const near = suggestCommand(parsed.rest[0]!, [...names, "help"]);
-    const lines = [`fox-agent: unknown command '${parsed.rest[0]}'`];
-    if (near) lines.push(`  did you mean 'fox ${near}'?`);
-    else lines.push(`  available commands: ${[...new Set(names)].sort().join(", ")}`);
-    lines.push("  run 'fox --help' or 'fox help <cmd>' for details");
+    const names = [...new Set([
+      ...CLI_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]),
+      "json",
+      "mini",
+      "acp",
+      "help",
+    ])].sort();
+    const near = suggestCommand(parsed.rest[0]!, names);
+    const lines = [
+      `unknown command '${parsed.rest[0]}'`,
+      near ? `  did you mean 'fox ${near}'?` : `  available commands: ${names.join(", ")}`,
+      "  run 'fox --help' or 'fox help <cmd>' for command details",
+    ];
     printErr(lines.join("\n"));
     process.exit(1);
   }
@@ -309,14 +316,14 @@ export async function run(parsed: Parsed): Promise<void> {
   if (tuiMode && !!process.stdin.isTTY && !trustedDir) {
     const trusted = await trustMod.resolveTrustedCwd(cwd, { autoTrust: false });
     if (!trusted) {
-      printErr(`fox-agent: untrusted directory — refusing to start in ${cwd}\n  restart with --trust to trust it and skip the prompt`);
+      printErr(`untrusted directory — refusing to start in ${cwd}\n  restart with --trust to trust it and skip the prompt`);
       process.exit(1);
     }
     if (trusted !== cwd) {
       try {
         process.chdir(trusted);
       } catch (e) {
-        console.error(`fox-agent: cannot chdir to ${trusted}: ${(e as Error).message}`);
+        printErr(`cannot chdir to ${trusted}: ${(e as Error).message}\n  check the directory still exists and is readable`);
         process.exit(1);
       }
       cwd = trusted;
@@ -347,12 +354,15 @@ export async function run(parsed: Parsed): Promise<void> {
       if (!id) {
         const hits = resolveSessionArgMatches(cont, loadConfig(configOverrides).sessionListLimit);
         if (hits.length > 1) {
-          printErr(`fox-agent: several sessions match '${cont}':`);
-          for (const h of hits) console.error(dim(`  ${h.index}  ${h.label}`));
-          printErr("use the index or the full id");
+          const rows = hits.map((h) => dim(`  ${h.index}  ${h.label}`)).join("\n");
+          printErr(`several sessions match '${cont}':\n${rows}\n  use the index or the full id: fox -c <n> (or fox -c <id>)`);
         } else {
           const recent = sessionList({ limit: 5 }).map((s) => String(s.index));
-          printErr(`fox-agent: no session '${cont}' — see 'fox ls'` + (recent.length ? `\n  recent indices: ${recent.join(", ")} (resume with fox -c <n>)` : ""));
+          printErr(
+            `no session '${cont}'\n` +
+              (recent.length ? `  recent indices: ${recent.join(", ")} (resume with fox -c <n>)\n` : "") +
+              `  list sessions with 'fox ls'`,
+          );
         }
         process.exit(1);
       }
@@ -453,7 +463,7 @@ export async function run(parsed: Parsed): Promise<void> {
         execRestart(restartTo);
       } catch (e) {
         // The terminal is already restored, so this prints on the shell.
-        console.error(`fox-agent: ${(e as Error).message} — relaunch with: fox -c ${restartTo}`);
+        printErr(`${(e as Error).message} — relaunch with: fox -c ${restartTo}`);
         process.exitCode = 1;
       }
     }
@@ -488,13 +498,13 @@ export async function run(parsed: Parsed): Promise<void> {
             const out = await res.task();
             console.log(jsonMode ? JSON.stringify({ type: "command", output: out }) : out);
           } catch (e) {
-            console.error(`fox-agent error: ${errMsg(e)}`);
+            printErr(errMsg(e));
             process.exitCode = 1;
           }
         }
       }
     } catch (e) {
-      console.error(`fox-agent error: ${errMsg(e)}`);
+      printErr(errMsg(e));
       process.exitCode = 1;
     } finally {
       await shutdownTools(sessionId);
@@ -517,7 +527,8 @@ export async function run(parsed: Parsed): Promise<void> {
       else emitHuman(ev);
     }
   } catch (e) {
-    console.error(`\nfox-agent error: ${errMsg(e)}`);
+    console.error();
+    printErr(errMsg(e));
     process.exitCode = 1;
   } finally {
     await shutdownTools(sessionId);
@@ -537,7 +548,7 @@ async function pickSession(cwd: string, opts: { interactive: boolean; model: str
   if (!opts.interactive) {
     const s = latestSessionFor(cwd);
     if (!s) {
-      console.error("fox-agent: no previous session in this directory");
+      printErr("no previous session in this directory\n  run 'fox ls' to list sessions, then fox -c <n>");
       process.exit(1);
     }
     note(`resuming ${s.id}`);
@@ -579,7 +590,7 @@ async function pickSession(cwd: string, opts: { interactive: boolean; model: str
     case "fork": {
       const fork = forkSession(action.id);
       if (!fork) {
-        console.error("fox-agent: fork failed");
+        printErr("fork failed\n  check free space in FOX_AGENT_HOME, or start a fresh session with /new");
         process.exit(1);
       }
       note(`forked ${action.id} -> ${fork.id}`);
@@ -629,7 +640,8 @@ function emitHuman(ev: import("./core/events.ts").AgentEvent, color = false) {
     case "done":
       // headless mode must not exit 0 on a provider/turn failure
       if (ev.reason.startsWith("error") || ev.reason === "aborted") {
-        console.error(st.red(`\nfox-agent: turn ended: ${ev.reason}`));
+        console.error();
+        printErr(`turn ended: ${ev.reason}`);
         process.exitCode = 1;
       } else process.stdout.write("\n");
       break;
@@ -760,7 +772,8 @@ async function plainLoop(state: HarnessState) {
         renderMiniEvent(ev);
       }
     } catch (e) {
-      console.error(`\nfox-agent error: ${errMsg(e)}`);
+      console.error();
+      printErr(errMsg(e));
       throw e;
     } finally {
       endMiniTurn();
@@ -803,7 +816,7 @@ async function plainLoop(state: HarnessState) {
           try {
             console.log(await res.task());
           } catch (e) {
-            console.error(`fox-agent error: ${errMsg(e)}`);
+            printErr(errMsg(e));
           }
         }
         if (res?.newSessionId) {
@@ -864,7 +877,7 @@ async function plainLoop(state: HarnessState) {
     });
     rl.on("line", (line: string) => {
       void dispatchMini(line)
-        .catch((e) => console.error(`fox-agent error: ${errMsg(e)}`))
+        .catch((e) => printErr(errMsg(e)))
         .then((done) => {
           if (done) rl.close();
           else rl.prompt();

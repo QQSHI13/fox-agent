@@ -582,13 +582,23 @@ export function sty(color?: boolean): Sty {
 export function formatSessionList(items: SessionListItem[], opts: { color?: boolean } = {}): string {
   if (!items.length) return "(no sessions)";
   const st = sty(opts.color);
+  // aligned columns: the width comes from the data, so long ids and large
+  // token counts do not shove every row's description out of line
+  const idxW = Math.max(2, String(items[items.length - 1]!.index).length);
+  const idW = Math.max(...items.map((it) => it.id.length));
+  const ageW = Math.max(...items.map((it) => `${relTime(it.updatedAt)} ago`.length));
+  const tokW = Math.max(...items.map((it) => `${it.tokens} tok`.length));
+  const modelW = Math.max(...items.map((it) => it.model.length));
   return items
     .map((it) => {
-      const marker = it.current ? st.green(`*${String(it.index).padStart(2)}`) : ` ${String(it.index).padStart(2)}`;
+      const num = String(it.index).padStart(idxW);
+      const marker = it.current ? st.green(`*${num}`) : ` ${num}`;
+      const age = `${relTime(it.updatedAt)} ago`.padStart(ageW);
+      const tokens = `${it.tokens} tok`.padStart(tokW);
       const prev = it.preview ? st.dim(`  » ${it.preview.slice(0, 60)}`) : "";
-      return `${marker}  ${st.cyan(it.id)}  ${st.dim(`${relTime(it.updatedAt).padStart(3)} ago`)}  ${st.dim(
-        `${String(it.tokens).padStart(7)} tok`,
-      )}  ${st.yellow(it.model.padEnd(20))} ${it.label}${prev}`;
+      return `${marker}  ${st.cyan(it.id.padEnd(idW))}  ${st.dim(age)}  ${st.dim(tokens)}  ${st.yellow(
+        it.model.padEnd(modelW),
+      )}  ${it.label}${prev}`;
     })
     .join("\n");
 }
@@ -1168,9 +1178,11 @@ export async function pluginListText(opts: { config?: Config; configPath?: strin
   const st = sty(opts.color);
   const on = entries.filter((e) => e.enabled);
   const lines = [st.b(`plugins (${on.length} on, ${entries.length - on.length} off):`)];
+  const nameW = Math.max(...entries.map((e) => e.id.length));
   for (const e of entries) {
     const what = e.enabled ? e.contributes.join("; ") : e.source === "bundled" ? "bundled" : e.source;
-    lines.push(`  ${e.enabled ? st.green("on ") : st.red("off")} ${st.cyan(e.id)}  ${e.enabled ? what : st.dim(what)}`);
+    const mark = e.enabled ? st.green("✓ on ") : st.gray("· off");
+    lines.push(`  ${mark}  ${st.cyan(e.id.padEnd(nameW))}  ${e.enabled ? what : st.dim(what)}`);
   }
   if (warnings.length) {
     lines.push(st.yellow("warnings:"));
@@ -1238,7 +1250,7 @@ export async function pluginSetEnabled(
     setPluginDisabled(e.storeId, true, path);
   }
   const done = `${e.id} ${enable ? "on" : "off"} — saved to ${path} (/reload re-reads it)`;
-  return enable ? st.green(done) : st.red(done);
+  return enable ? st.green(`✓ ${done}`) : st.gray(`· ${done}`);
 }
 
 /** Full detail on one plugin: source, status, every contribution, its warnings. */
@@ -1253,7 +1265,7 @@ export async function pluginInfoText(
   if ("ambiguous" in m) return st.yellow(`'${input}' matches several plugins — be specific: ${m.ambiguous.join(", ")}`);
   const e = m.entry;
   const lines = [
-    `${st.b(e.name)} — ${e.enabled ? st.green("on") : st.red("off")}`,
+    `${st.b(e.name)} — ${e.enabled ? st.green("✓ on") : st.gray("· off")}`,
     st.dim(`source: ${e.source}`),
   ];
   for (const c of e.contributes) lines.push(`  ${c}`);
@@ -1271,7 +1283,7 @@ export async function pluginAddPath(
   if ((opts.config?.plugins ?? []).includes(input)) return `${input} is already installed`;
   try {
     const r = addPluginPath(input, path);
-    return `${input} installed — ${r.plugins.length} plugin file(s) in ${r.path} (/reload re-reads it)`;
+    return `✓ ${input} installed — ${r.plugins.length} plugin file(s) in ${r.path} (/reload re-reads it)`;
   } catch (e) {
     return `cannot install '${input}': ${(e as Error).message}`;
   }
@@ -1293,7 +1305,7 @@ export async function pluginRemovePath(
   // plugin installed under the same name
   const disabled = opts.config?.disabledPlugins ?? [];
   for (const d of disabled.filter((d) => isPluginPathDisabled(e.source, [d]))) setPluginDisabled(d, false, path);
-  return `${e.id} uninstalled — removed from ${path}`;
+  return `✓ ${e.id} uninstalled — removed from ${path}`;
 }
 
 /**
