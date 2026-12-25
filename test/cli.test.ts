@@ -157,6 +157,27 @@ describe("argv parsing", () => {
     expect(() => parseArgv(["--frobnicate"])).toThrow(ConfigError);
   });
 
+  test("misplaced subcommand flags explain the fix and stay plain when piped", async () => {
+    const { parseArgv } = await import("../src/cli.ts");
+    expect(() => parseArgv(["--beta", "upgrade"])).toThrow("flags for a subcommand go after it: fox upgrade --beta");
+    const r = runCli(["--beta", "upgrade"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("fox-agent: unknown flag --beta for fox");
+    expect(r.err).toContain("fox upgrade --beta");
+    expect(r.err).toContain("known flags:");
+    expect(r.err).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("error formatting colorizes only on request: bold red prefix, dim hint", async () => {
+    const { formatErr } = await import("../src/cli/err.ts");
+    const msg = "unknown command 'upgrad'\n  did you mean 'fox upgrade'?";
+    expect(formatErr(msg, false)).toBe(`fox-agent: ${msg}`);
+    const colored = formatErr(msg, true);
+    expect(colored).toStartWith("\x1b[1;31mfox-agent:\x1b[0m unknown command 'upgrad'");
+    expect(colored).toContain("\x1b[2m  did you mean 'fox upgrade'?\x1b[0m");
+    expect(formatErr("fox-agent: boom", false)).toBe("fox-agent: boom");
+  });
+
   test("per-command help documents the command, unknown topics fall back", async () => {
     const { commandHelp } = await import("../src/cli.ts");
     expect(commandHelp("upgrade")).toContain("fox upgrade [--beta|<version>]");
@@ -248,6 +269,15 @@ describe("session selection from the CLI", () => {
     const r = runCli(["frobnicate"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("unknown command 'frobnicate'");
+    expect(r.err).toContain("available commands:");
+    expect(r.err).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("a near-miss subcommand suggests the real one", () => {
+    const r = runCli(["upgrad"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("unknown command 'upgrad'");
+    expect(r.err).toContain("did you mean 'fox upgrade'?");
   }, 30_000);
 
   test("help documents -c's optional selector and no longer mentions /resume or --last", () => {

@@ -54,6 +54,37 @@ export function findCommand(name: string | undefined): CliCommand | undefined {
   return CLI_COMMANDS.find((c) => c.name === name || (c.aliases ?? []).includes(name));
 }
 
+/** Nearest command name for a typo (prefix match or edit distance <= 2), or null. */
+export function suggestCommand(input: string, candidates: string[]): string | null {
+  if (!input) return null;
+  let best: { name: string; score: number } | undefined;
+  for (const name of new Set(candidates)) {
+    if (name === input) continue;
+    let score: number;
+    if (input.length >= 2 && (name.startsWith(input) || input.startsWith(name))) {
+      score = 0;
+    } else {
+      // Levenshtein with early exit once the row exceeds 2
+      const prev = Array.from({ length: input.length + 1 }, (_, i) => i);
+      const cur = [...prev];
+      let d = input.length;
+      for (let i = 1; i <= name.length; i++) {
+        cur[0] = i;
+        for (let j = 1; j <= input.length; j++) {
+          cur[j] = Math.min(cur[j - 1]! + 1, prev[j]! + 1, prev[j - 1]! + (input[j - 1] === name[i - 1] ? 0 : 1));
+        }
+        prev.splice(0, prev.length, ...cur);
+        d = Math.min(...cur);
+        if (d > 2) break;
+      }
+      if (d > 2 || cur[input.length]! > 2) continue;
+      score = cur[input.length]! + 1;
+    }
+    if (!best || score < best.score || (score === best.score && name.length < best.name.length)) best = { name, score };
+  }
+  return best?.name ?? null;
+}
+
 /** The help text for a command name (falls back to the overview). */
 export function commandHelp(cmd: string): string {
   return findCommand(cmd)?.help ?? usage();
