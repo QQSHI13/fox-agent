@@ -95,9 +95,12 @@ export function parseArgv(argv: string[]): Parsed {
         // it accepts, and where the full list lives. "unknown flag -z" sent the
         // reader hunting for a flag that does not exist anywhere.
         const where = sub !== undefined && SUBCOMMANDS.has(sub) ? `fox ${sub}` : "fox";
+        const owner = Object.entries(SUBCOMMAND_FLAGS).find(([, own]) => own.has(a))?.[0];
+        const misplaced = owner && sub !== owner ? `  flags for a subcommand go after it: fox ${owner} ${a}\n` : "";
         const known = [...VALUED, "--no-tui", "--json", "--acp", "--trust", "--help", "--version"].sort();
         throw new ConfigError(
           `unknown flag ${a} for ${where}\n` +
+            misplaced +
             `  known flags: ${known.join(", ")}\n` +
             `  run ${where} --help for details`,
         );

@@ -34,12 +34,14 @@ import {
 import { shutdownTools } from "./tools/index.ts";
 import { VERSION } from "./core/version.ts";
 import { expandMentions } from "./core/mentions.ts";
-import { commandHelp, usage, findCommand } from "./cli/registry.ts";
+import { commandHelp, usage, findCommand, suggestCommand, CLI_COMMANDS } from "./cli/registry.ts";
+import { printErr, stderrColor } from "./cli/err.ts";
 import type { Parsed } from "./cli/argv.ts";
 
 
 /** informational startup lines — gray, not the alarming default stderr red */
-const note = (msg: string) => console.error(process.stderr.isTTY ? `\x1b[90m${msg}\x1b[0m` : msg);
+const note = (msg: string) => console.error(stderrColor() ? `\x1b[90m${msg}\x1b[0m` : msg);
+const dim = (s: string) => (stderrColor() ? `\x1b[2m${s}\x1b[0m` : s);
 
 export async function run(parsed: Parsed): Promise<void> {
   if (parsed.flags.get("version")) return console.log(VERSION);
@@ -190,7 +192,13 @@ export async function run(parsed: Parsed): Promise<void> {
   // a positional argument that survived flag parsing is a command we don't
   // have — refuse it rather than silently opening a TUI the user didn't ask for
   if (parsed.rest.length) {
-    console.error(`fox-agent: unknown command '${parsed.rest[0]}' — try 'fox help'`);
+    const names = CLI_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]);
+    const near = suggestCommand(parsed.rest[0]!, [...names, "help"]);
+    const lines = [`fox-agent: unknown command '${parsed.rest[0]}'`];
+    if (near) lines.push(`  did you mean 'fox ${near}'?`);
+    else lines.push(`  available commands: ${[...new Set(names)].sort().join(", ")}`);
+    lines.push("  run 'fox --help' or 'fox help <cmd>' for details");
+    printErr(lines.join("\n"));
     process.exit(1);
   }
 
@@ -301,7 +309,7 @@ export async function run(parsed: Parsed): Promise<void> {
   if (tuiMode && !!process.stdin.isTTY && !trustedDir) {
     const trusted = await trustMod.resolveTrustedCwd(cwd, { autoTrust: false });
     if (!trusted) {
-      console.error(`fox-agent: untrusted directory — refusing to start in ${cwd}`);
+      printErr(`fox-agent: untrusted directory — refusing to start in ${cwd}\n  restart with --trust to trust it and skip the prompt`);
       process.exit(1);
     }
     if (trusted !== cwd) {
@@ -339,10 +347,13 @@ export async function run(parsed: Parsed): Promise<void> {
       if (!id) {
         const hits = resolveSessionArgMatches(cont, loadConfig(configOverrides).sessionListLimit);
         if (hits.length > 1) {
-          console.error(`fox-agent: several sessions match '${cont}':`);
-          for (const h of hits) console.error(`  ${h.index}  ${h.label}`);
-          console.error("use the index or the full id");
-        } else console.error(`fox-agent: no session '${cont}' — see 'fox ls'`);
+          printErr(`fox-agent: several sessions match '${cont}':`);
+          for (const h of hits) console.error(dim(`  ${h.index}  ${h.label}`));
+          printErr("use the index or the full id");
+        } else {
+          const recent = sessionList({ limit: 5 }).map((s) => String(s.index));
+          printErr(`fox-agent: no session '${cont}' — see 'fox ls'` + (recent.length ? `\n  recent indices: ${recent.join(", ")} (resume with fox -c <n>)` : ""));
+        }
         process.exit(1);
       }
       note(`resuming ${id}`);

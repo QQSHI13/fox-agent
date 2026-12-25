@@ -23,6 +23,7 @@ import { VERSION } from "./core/version.ts";
 import { commandHelp, usage, findCommand } from "./cli/registry.ts";
 import { registerBuiltins } from "./cli/builtins.ts";
 import { ConfigError } from "./core/errors.ts";
+import { printErr } from "./cli/err.ts";
 
 // re-exported so `fox help <cmd>` and the tests keep one import site
 export { commandHelp, usage, parseArgv };
@@ -106,7 +107,7 @@ async function entry(): Promise<void> {
 if (import.meta.main) {
   entry().catch((e) => {
     if (e instanceof ConfigError) {
-      console.error(`fox-agent: ${e.message}`);
+      printErr(e.message);
       process.exit(1);
     }
     throw e;
