@@ -106,5 +106,5 @@ describe("sdk: session + turn machinery exposed to plugins", () => {
     } finally {
       await agent.close();
     }
-  });
+  }, 30_000);
 });

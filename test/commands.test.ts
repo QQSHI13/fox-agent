@@ -434,8 +434,8 @@ describe("interactive wizards", () => {
     // the catalog parse is async (off the startup path) — load it and wait a
     // tick so the skipIf closures below read the fixture, not an empty memo
     const { loadCatalog } = await import("../src/providers/modelsdev.ts");
-    loadCatalog();
-    await new Promise((r) => setTimeout(r, 20));
+    // poll for the async parse: a fixed 20ms sleep lost the race under load
+    for (let i = 0; i < 200 && loadCatalog() === null; i++) await Bun.sleep(10);
 
     // a provider with catalog models: the select covers listed and typed ids
     // alike, so the separate text step has nothing left to ask

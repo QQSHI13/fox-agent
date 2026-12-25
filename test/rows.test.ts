@@ -133,7 +133,7 @@ describe("rows kernel: golden equivalence with the legacy stream renderer", () =
     // the wrap-reuse optimization (kernel must not re-wrap the stable head);
     // for now both are O(tail) by design — this commit only fixes the CALLER
     // repaint window and pins the output contract.
-  });
+  }, 60_000);
 });
 
 

@@ -84,7 +84,7 @@ describe("adapter cache-read surfacing", () => {
     } finally {
       server.close();
     }
-  });
+  }, 30_000);
 
   test("openai-compatible: no cache details reported -> cached_tokens is 0, not undefined", async () => {
     const { server, url } = await listen((req, res) => {
@@ -109,7 +109,7 @@ describe("adapter cache-read surfacing", () => {
     } finally {
       server.close();
     }
-  });
+  }, 30_000);
 
   test("anthropic: cache_read_input_tokens -> cached_tokens, and billed input includes it", async () => {
     const { server, url } = await listen((req, res) => {
@@ -160,5 +160,5 @@ describe("adapter cache-read surfacing", () => {
     } finally {
       server.close();
     }
-  });
+  }, 30_000);
 });

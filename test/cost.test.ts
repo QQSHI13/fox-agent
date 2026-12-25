@@ -56,8 +56,8 @@ describe("bundled:cost", () => {
   // as test/modelsdev.test.ts).
   async function awaitCatalog(): Promise<void> {
     const { loadCatalog } = await import("../src/providers/modelsdev.ts");
-    loadCatalog();
-    await new Promise((r) => setTimeout(r, 20));
+    // poll for the async parse: a fixed 20ms sleep lost the race under load
+    for (let i = 0; i < 200 && loadCatalog() === null; i++) await Bun.sleep(10);
   }
 
   test("rateFor reads the catalog; unpriced models get null, never a guess", async () => {
