@@ -12,10 +12,15 @@
  *
  * What keeps a turn in-process: `chat` (a test's scripted provider, or a
  * caller-supplied mock — the default `resolveChat` is fine since the daemon
- * resolves it itself), `registryOverride` / `pluginsOverride` (injected objects
- * cannot cross a socket), `excludeTools` (ACP's read-only mode; the daemon has
- * no per-request registry filter yet) and `ui` (the interactive question bridge
- * lives in the client's terminal).
+ * resolves it itself) and `registryOverride` / `pluginsOverride` (injected
+ * objects cannot cross a socket).
+ *
+ * `excludeTools` and `ui` are forwarded rather than forcing in-process: the
+ * request carries the tool names to withhold, and the daemon answers a tool's
+ * question by sending a `ui` REQUEST back over the client's link to the
+ * bridge that client registered for the session. That is what keeps a TUI
+ * turn under the owner daemon from losing the question wizard (and ACP's
+ * read-only mode from falling off the owner path).
  */
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
@@ -42,9 +47,7 @@ function needsLocalHost(opts: TurnOptions): boolean {
   return (
     (opts.chat !== undefined && opts.chat !== resolveChat) ||
     opts.registryOverride !== undefined ||
-    opts.pluginsOverride !== undefined ||
-    opts.excludeTools !== undefined ||
-    opts.ui !== undefined
+    opts.pluginsOverride !== undefined
   );
 }
 
@@ -67,6 +70,8 @@ export async function* runTurnRouted(
       source: opts.source,
       lockKind: opts.lockKind,
       ...(opts.continuationParentId ? { continuationParentId: opts.continuationParentId } : {}),
+      ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
+      ...(opts.ui ? { ui: true } : {}),
     });
     return;
   }

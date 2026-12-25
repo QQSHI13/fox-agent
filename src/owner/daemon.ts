@@ -25,6 +25,7 @@ import { Link, socketAnswers } from "../core/ipc.ts";
 import { OWNER_FLAG, ownerDaemonArgv } from "../core/restart.ts";
 import { daemonBuildId, readReloadMarker, writeReloadMarker } from "../core/daemonbuild.ts";
 import { TurnOwner, type SessionHost } from "../loop/steer.ts";
+import type { UiBridge, UiStep } from "../core/ui.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
 import type { Config } from "../core/config.ts";
@@ -84,6 +85,38 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   const subs = new Map<string, Set<Conn>>();
   /** sessionId -> the connection whose `attach` installed the current host */
   const hostOwner = new Map<string, Conn>();
+
+  /**
+   * A UiBridge backed by the connection that asked for the turn: a tool's
+   * question becomes a `ui` REQUEST on that client's link, answered by the
+   * client's own wizard. This is what keeps `question` working when the turn
+   * runs here instead of in the TUI's process.
+   *
+   * Only built when the client declared a bridge (`ui: true`). Without one the
+   * bridge is undefined and the tool takes its headless path, exactly as before.
+   */
+  const remoteUi = (conn: Conn, sessionId: string): UiBridge | undefined => {
+    const ask = async (op: string, title: string, extra: Record<string, unknown>): Promise<unknown> => {
+      const res = (await conn.link.request({ method: "ui", sessionId, op, title, ...extra }, 0)) as
+        | { ok?: boolean; value?: unknown }
+        | { error?: string }
+        | undefined;
+      if (!res) return undefined;
+      // A refusal (the client's bridge was detached, or it has no bridge for
+      // this session) comes back as `{ error }`; treat it like a cancel.
+      if ("error" in res && typeof res.error === "string") return undefined;
+      if ("ok" in res && res.ok === true) return res.value;
+      return undefined;
+    };
+    return {
+      select: async (title, options, opts) =>
+        (await ask("select", title, { options, ...(opts ? { opts } : {}) })) as string | undefined,
+      input: async (title, opts) =>
+        (await ask("input", title, opts ? { opts } : {})) as string | undefined,
+      wizard: async (title, steps) =>
+        (await ask("wizard", title, { steps: steps as UiStep[] })) as Record<string, string> | undefined,
+    };
+  };
 
   const subscribe = (conn: Conn, sessionId: string) => {
     conn.sessions.add(sessionId);
@@ -257,6 +290,8 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
                 compactWarnAt: config?.compactWarnAt,
                 compactCtxOnlyAt: config?.compactCtxOnlyAt,
                 projectInstructions: config?.projectInstructions,
+                excludeTools: Array.isArray(msg.excludeTools) ? (msg.excludeTools as string[]) : undefined,
+                ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
                 source: typeof msg.source === "string" ? (msg.source as string) : "owner",
                 lockKind: typeof msg.lockKind === "string" ? (msg.lockKind as string) : undefined,
                 ...(typeof msg.continuationParentId === "string"
@@ -298,6 +333,8 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
           const host: SessionHost = {
             provider: () => provider,
             config: () => msg.config as Config | undefined,
+            excludeTools: Array.isArray(msg.excludeTools) ? (msg.excludeTools as string[]) : undefined,
+            ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
             sink: (ev) => publish(sessionId, { type: "event", event: ev }),
             // A steered turn started by core counts toward the reload drain
             // exactly like one a client asked for.

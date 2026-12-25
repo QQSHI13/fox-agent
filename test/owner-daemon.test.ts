@@ -567,4 +567,63 @@ describe("owner reload", () => {
       if (existsSync(fakeSock)) rmSync(fakeSock, { force: true });
     }
   }, 30_000);
+
+  test("a tool's question crosses the owner link to the client's UiBridge", async () => {
+    // The regression: with turns routed to the owner daemon, `ctx.ui` was
+    // undefined inside the daemon, so the `question` tool reported "headless
+    // run" even while a TUI was attached. The daemon now asks the client over
+    // the link, and the client answers with the bridge it registered.
+    const fake = startFakeProvider("question");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const { defaultConfig } = await import("../src/core/config.ts");
+      const { runTurnRouted } = await import("../src/owner/route.ts");
+      const { registerUiBridge, closeOwner } = await import("../src/owner/client.ts");
+      const session = db.createSession(work, "test-model");
+      const provider = { baseUrl: fake.baseUrl, apiKey: "test", model: "test-model", provider: "openai-compatible" };
+      const config = defaultConfig({
+        ownerDaemon: true,
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      });
+
+      const asked: string[] = [];
+      const bridge = {
+        select: async () => "alpha",
+        input: async () => "typed",
+        wizard: async (title: string) => {
+          asked.push(title);
+          return { pick: "beta" };
+        },
+      };
+      // The bridge lives in THIS process; the daemon asks for it over the link.
+      registerUiBridge(session.id, bridge);
+
+      const events = [];
+      for await (const ev of runTurnRouted(session.id, provider, "ask me", undefined, {
+        config,
+        source: "owner",
+        ownerSockPath: sockPath,
+        ui: bridge,
+      })) {
+        events.push(ev);
+      }
+      // the daemon ran the `question` tool, which asked THIS process's wizard
+      expect(asked).toEqual(["fake question"]);
+      const te = events.find((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end");
+      expect(te?.output).toContain("pick: beta");
+      expect(events.at(-1)?.type).toBe("done");
+      registerUiBridge(session.id, undefined);
+      closeOwner();
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
 });

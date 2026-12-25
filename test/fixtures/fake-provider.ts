@@ -20,7 +20,7 @@
  */
 
 /** What the provider should answer with. */
-export type FakeScript = "text" | "tool";
+export type FakeScript = "text" | "tool" | "question";
 
 export interface FakeProvider {
   /** pass as FOX_AGENT_BASE_URL — already includes the /v1 the config expects */
@@ -77,9 +77,26 @@ function usageChunk(): string {
  */
 function body(script: FakeScript, seenToolResult: boolean): string {
   const parts: string[] = [];
-  if (script === "tool" && !seenToolResult) {
+  if ((script === "tool" || script === "question") && !seenToolResult) {
     // arguments arrive as a JSON *string*, which is what the real API sends and
     // what src/loop/turn.ts:safeParseArgs is written against
+    const call =
+      script === "tool"
+        ? { name: "write", arguments: JSON.stringify({ path: FAKE_TOOL_FILE, content: FAKE_TOOL_BODY }) }
+        : {
+            name: "question",
+            arguments: JSON.stringify({
+              title: "fake question",
+              questions: [
+                {
+                  key: "pick",
+                  label: "which one?",
+                  type: "select",
+                  options: [{ value: "alpha" }, { value: "beta" }],
+                },
+              ],
+            }),
+          };
     parts.push(
       chunk({
         role: "assistant",
@@ -88,7 +105,7 @@ function body(script: FakeScript, seenToolResult: boolean): string {
             index: 0,
             id: "call_fake_1",
             type: "function",
-            function: { name: "write", arguments: JSON.stringify({ path: FAKE_TOOL_FILE, content: FAKE_TOOL_BODY }) },
+            function: call,
           },
         ],
       }),
@@ -156,8 +173,8 @@ export function startFakeProvider(script: FakeScript = "text", port = 0): FakePr
 // up until killed.
 if (import.meta.main) {
   const script = (process.env.FAKE_SCRIPT as FakeScript) ?? "text";
-  if (script !== "text" && script !== "tool") {
-    console.error(`fake-provider: FAKE_SCRIPT must be "text" or "tool", got ${JSON.stringify(script)}`);
+  if (script !== "text" && script !== "tool" && script !== "question") {
+    console.error(`fake-provider: FAKE_SCRIPT must be "text", "tool" or "question", got ${JSON.stringify(script)}`);
     process.exit(2);
   }
   const p = startFakeProvider(script, Number(process.env.FAKE_PORT ?? 0));

@@ -34,7 +34,7 @@ import { sessionRows, setPickerWheelStep } from "./pickerui.ts";
 import { VERSION } from "../core/version.ts";
 import type { AgentEvent } from "../core/events.ts";
 import { steer, peekSteer, withdrawSteer, attachHost, detachHost, abortTurn, adoptTurnController } from "../loop/steer.ts";
-import { abortRemote, attachRemote, detachRemote, peekRemote, ownerReload, waitOwnerReload, runningRemote, sessionEndRemote, steerRemote, subscribeSession } from "../owner/client.ts";
+import { abortRemote, attachRemote, detachRemote, peekRemote, ownerReload, registerUiBridge, waitOwnerReload, runningRemote, sessionEndRemote, steerRemote, subscribeSession } from "../owner/client.ts";
 import { pollDisplayStamp, projectDisplay, replacedContent, type DisplayNode } from "../context/display.ts";
 import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
@@ -2191,7 +2191,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         raw,
         signal,
         state.config,
-        remoteDaemon ? undefined : uiBridge,
+        // In daemon mode the bridge stays in THIS process: the owner asks for it
+        // over the link (`ui` request) and `registerUiBridge` resolves it, so the
+        // question wizard works whether the turn runs here or in the daemon.
+        uiBridge,
         "tui",
         extra?.continuationParentId,
       )) {
@@ -2291,11 +2294,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       }
     });
     remoteOffs.set(id, off);
-    await attachRemote(id, state.provider, state.config);
+    // The bridge answers `ui` requests the owner daemon sends back while this
+    // session's turn runs there (question tool, wizard). Registered until this
+    // window detaches the session.
+    registerUiBridge(id, uiBridge);
+    await attachRemote(id, state.provider, state.config, undefined, { ui: true });
   }
 
   /** Drop this window's daemon subscription/host for a session. */
   function detachTuiHost(id: string) {
+    registerUiBridge(id, undefined);
     const off = remoteOffs.get(id);
     if (off) {
       off();

@@ -70,6 +70,12 @@ export interface SessionHost {
   chat?: ChatFn;
   ui?: UiBridge;
   /**
+   * Tool names withheld from this host's turns. Carried on the host (not just
+   * per turn) so a STEERED turn started by core honours the same restriction a
+   * client-asked turn did — ACP read-only mode forwarded over the owner link.
+   */
+  excludeTools?: string[];
+  /**
    * Render one turn event. The client decides how a turn LOOKS, never whether
    * or when one runs: core drives `runTurnCore` and pushes each event here.
    *
@@ -443,6 +449,7 @@ export class TurnOwner {
         config: cfg,
         chat: host.chat,
         ui: host.ui,
+        excludeTools: host.excludeTools,
         ...(continuationParentId ? { continuationParentId } : {}),
       });
       for await (const ev of stream) {

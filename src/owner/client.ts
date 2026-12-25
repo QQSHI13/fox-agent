@@ -13,6 +13,7 @@
  */
 import { existsSync } from "node:fs";
 import { connectIpc, Link } from "../core/ipc.ts";
+import type { UiBridge, UiStep } from "../core/ui.ts";
 import { canSelfExec, selfCommand } from "../core/selfexec.ts";
 import { childEnv } from "../core/childenv.ts";
 import { daemonBuildId, readReloadMarker } from "../core/daemonbuild.ts";
@@ -28,6 +29,53 @@ const RELOAD_WAIT_MS = 45_000;
 
 /** One cached link per socket path: every client call shares it. */
 const links = new Map<string, Link>();
+
+/**
+ * Interactive bridges registered by session, so a `ui` REQUEST from the owner
+ * daemon (a tool asking the user a question mid-turn) can be answered by THIS
+ * process's terminal. Registered by the front end that owns the wizard; absent
+ * in `-p`/headless runs, where the request is refused and the tool degrades.
+ */
+const uiBridges = new Map<string, UiBridge>();
+
+export function registerUiBridge(sessionId: string, ui: UiBridge | undefined): void {
+  if (ui) uiBridges.set(sessionId, ui);
+  else uiBridges.delete(sessionId);
+}
+
+/**
+ * Answer a request the owner daemon sends back to this client.
+ *
+ * Today there is one: `ui` — the owner proxying a tool's question (the `question`
+ * tool) to the front end that started the turn. One process can have several
+ * sessions with different bridges, so the sessionId picks which.
+ */
+async function handleOwnerRequest(msg: Record<string, unknown>): Promise<unknown> {
+  const method = String(msg.method ?? "");
+  if (method !== "ui") throw new Error(`unknown owner request ${method}`);
+  const sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
+  const ui = uiBridges.get(sessionId);
+  if (!ui) throw new Error("no interactive UI attached to this session in this window");
+  const op = String(msg.op ?? "");
+  const title = String(msg.title ?? "");
+  if (op === "select") {
+    const options = Array.isArray(msg.options) ? (msg.options as { value: string; label?: string }[]) : [];
+    const opts = (msg.opts ?? undefined) as { initial?: string } | undefined;
+    const value = await ui.select(title, options, opts);
+    return { ok: true, value };
+  }
+  if (op === "input") {
+    const opts = (msg.opts ?? undefined) as { initial?: string; hint?: string; secret?: boolean; allowEmpty?: boolean } | undefined;
+    const value = await ui.input(title, opts);
+    return { ok: true, value };
+  }
+  if (op === "wizard") {
+    const steps = Array.isArray(msg.steps) ? (msg.steps as UiStep[]) : [];
+    const value = await ui.wizard(title, steps);
+    return { ok: true, value };
+  }
+  throw new Error(`unknown ui operation ${op}`);
+}
 
 /** Close the cached owner link (process teardown, tests). */
 export function closeOwner(): void {
@@ -57,7 +105,7 @@ function ownerReloadMarker() {
  * ({@link connect} asks it to reload itself when it is).
  */
 async function connectOnce(sockPath: string): Promise<{ link: Link; build?: string } | null> {
-  const link = await connectIpc(sockPath);
+  const link = await connectIpc(sockPath, handleOwnerRequest);
   if (!link) return null;
   // The owner speaks one protocol version. A mismatch must be reported, not
   // silently misread — an old client against a new daemon would otherwise get
@@ -291,8 +339,16 @@ export async function attachRemote(
   provider: ProviderConfig,
   config: Config | undefined,
   sockPath = ownerSocketPath(),
+  caps?: { ui?: boolean; excludeTools?: string[] },
 ): Promise<boolean> {
-  const res = await ownerCall(sockPath, { method: "attach", sessionId, provider, ...(config ? { config } : {}) });
+  const res = await ownerCall(sockPath, {
+    method: "attach",
+    sessionId,
+    provider,
+    ...(config ? { config } : {}),
+    ...(caps?.ui ? { ui: true } : {}),
+    ...(caps?.excludeTools ? { excludeTools: caps.excludeTools } : {}),
+  });
   return res?.ok === true;
 }
 
@@ -307,6 +363,14 @@ export interface RemoteTurnOptions {
   source?: string;
   lockKind?: string;
   continuationParentId?: string;
+  /** Tool names to withhold for this turn (ACP read-only mode), sent on the wire. */
+  excludeTools?: string[];
+  /**
+   * True when the caller has a UiBridge for this session. The bridge itself
+   * stays in this process — the daemon asks for it over the link, and the
+   * `ui` request is answered by whatever registerUiBridge(sessionId) holds.
+   */
+  ui?: boolean;
 }
 
 /**
@@ -425,6 +489,8 @@ export async function* runTurnRemote(
         ...(opts.source ? { source: opts.source } : {}),
         ...(opts.lockKind ? { lockKind: opts.lockKind } : {}),
         ...(opts.continuationParentId ? { continuationParentId: opts.continuationParentId } : {}),
+        ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
+        ...(opts.ui ? { ui: true } : {}),
       },
       // the turn ACK is immediate; the turn itself streams after it
       10_000,
