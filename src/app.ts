@@ -108,7 +108,6 @@ export async function run(parsed: Parsed): Promise<void> {
           // reason the command cannot run, so say so instead of "unknown command"
           const detail = configError instanceof Error ? (configError.stack ?? configError.message) : String(configError);
           printErr(`'${firstArg}' needs a readable config: ${(configError as Error)?.message ?? detail}`);
-          console.error(detail);
           process.exitCode = 1;
           return;
         }
@@ -471,12 +470,21 @@ export async function run(parsed: Parsed): Promise<void> {
   }
 
   // ---- headless: -p / --json / piped stdin ----
+  const stdinPiped = !process.stdin.isTTY;
   let prompt = (parsed.flags.get("print") as string) || "";
-  if (!prompt && !process.stdin.isTTY) {
+  if (!prompt && stdinPiped) {
     prompt = await new Response(Bun.stdin.stream()).text();
   }
   const jsonMode = !!parsed.flags.get("json");
 
+  if (!prompt && stdinPiped) {
+    // Piped stdin that was empty (e.g. `fox < /dev/null`) used to fall through
+    // to plainLoop, whose `for await (const line of console)` crashed with a
+    // ReadableStream error because this read had already consumed stdin.
+    printErr("no prompt given and stdin is empty\n  pass one: fox -p \"your prompt\"  (or run `fox` in a terminal)");
+    process.exitCode = 1;
+    return;
+  }
   if (!prompt) {
     // interactive plain mode
     await plainLoop(state);
@@ -641,7 +649,9 @@ function emitHuman(ev: import("./core/events.ts").AgentEvent, color = false) {
       // headless mode must not exit 0 on a provider/turn failure
       if (ev.reason.startsWith("error") || ev.reason === "aborted") {
         console.error();
-        printErr(`turn ended: ${ev.reason}`);
+        // `ev.reason` is "error <message>" / "aborted"; the error block already
+        // says it failed, and "turn ended: error <x>" read as internal jargon
+        printErr(ev.reason === "aborted" ? "turn aborted" : ev.reason.replace(/^error\s+/, ""));
         process.exitCode = 1;
       } else process.stdout.write("\n");
       break;

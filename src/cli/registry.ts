@@ -88,18 +88,50 @@ export function suggestCommand(input: string, candidates: string[]): string | nu
 
 const DOCS_URL = "https://qqshi13.github.io/fox-agent/";
 
-/** The help text for a command name (falls back to the overview). */
-export function commandHelp(cmd: string, color = false): string {
-  const c = findCommand(cmd);
-  if (!c) return `usage: fox <command> [args]\n\n${usage(color)}`;
+/**
+ * The three mode spellings (`fox mini` / `fox json` / `fox acp`) are consumed by
+ * the parser as flags, so they never become CliCommand table entries — but
+ * they are first-class things a user asks `fox help <x>` about, and the
+ * overview points at them ("see: fox json"). Documented here so those pointers
+ * resolve instead of falling back to the overview.
+ */
+export const MODE_COMMANDS: { name: string; summary: string; help: string }[] = [
+  {
+    name: "mini",
+    summary: "plain streaming REPL (same as --no-tui)",
+    help: `usage: fox mini
+
+plain streaming REPL in the terminal — no alternate screen, no markdown.
+same as fox --no-tui. with piped input it runs one prompt and exits, like -p.`,
+  },
+  {
+    name: "json",
+    summary: "NDJSON agent events (same as --json)",
+    help: `usage: fox json -p "<prompt>"
+
+run one headless prompt and print agent events as NDJSON (one JSON object
+per line) instead of text. same as fox --json. the prompt may also come from
+stdin: echo "summarize this file" | fox json`,
+  },
+  {
+    name: "acp",
+    summary: "serve the Agent Client Protocol on stdio (same as --acp)",
+    help: `usage: fox acp
+
+serve the Agent Client Protocol on stdio for an editor or ACP client.
+same as fox --acp. stdout is the protocol stream; diagnostics go to stderr.`,
+  },
+];
+
+/** The styled help block shared by `commandHelp` and `pluginCommandHelp`. */
+function helpBlock(help: string, color: boolean): string {
   const st = cliStyle(color);
-  const lines = c.help.split("\n");
-  const out = lines.map((line, i) => {
+  const out = help.split("\n").map((line, i) => {
     if (i !== 0 || !line.startsWith("usage:")) return line;
     const spec = line.slice("usage:".length).trimStart();
     const words = spec.split(/\s+/);
     // command words read as the action (cyan); editor/argument placeholders
-    // read as fields (dim/yellow) so the line scans by shape
+    // read as fields (dim) so the line scans by shape
     const head = words.slice(0, 2).join(" ");
     const tail = words.slice(2).join(" ");
     const styledTail = color && tail ? tail.replace(/(\[[^\]]*\]|<[^>]*>)/g, (m) => `\x1b[2m${m}\x1b[0m`) : tail;
@@ -108,6 +140,20 @@ export function commandHelp(cmd: string, color = false): string {
   });
   out.push("", st.dim(`run 'fox --help' for the overview · docs: ${DOCS_URL}`));
   return out.join("\n");
+}
+
+/** The help text for a command name (falls back to the overview). */
+export function commandHelp(cmd: string, color = false): string {
+  const c = findCommand(cmd);
+  if (c) return helpBlock(c.help, color);
+  const mode = MODE_COMMANDS.find((m) => m.name === cmd);
+  if (mode) return helpBlock(mode.help, color);
+  return `usage: fox <command> [args]\n\n${usage(color)}`;
+}
+
+/** `fox <plugin-cmd> --help` / `fox help <plugin-cmd>` for a plugin subcommand. */
+export function pluginCommandHelp(name: string, description: string | undefined, color = false): string {
+  return helpBlock(`usage: fox ${name} [args]\n\n${description ?? `provided by a plugin`}`, color);
 }
 
 /** One aligned row set: `  spec  description` and an indented optional note. */
@@ -166,10 +212,9 @@ export function usage(color = false, pluginCommands: { name: string; description
 
   const headless = renderTable(
     [
-      {
-        spec: "-p, --print [prompt]",
+      { spec: "-p, --print [prompt]",
         desc: "run one prompt headless, print the answer, exit",
-        note: "(reads stdin when no prompt given or stdin is piped)",
+        note: "(prompt optional: reads stdin when omitted or piped)",
       },
       { spec: "--json", desc: "with -p: emit NDJSON agent events instead of text (see: fox json)" },
       { spec: "--acp", desc: "serve the Agent Client Protocol on stdio (see: fox acp)" },
@@ -181,14 +226,14 @@ export function usage(color = false, pluginCommands: { name: string; description
   const options = renderTable(
     [
       { spec: "--model <id>", desc: "override model" },
-      { spec: "--provider <p>", desc: "openai-compatible | anthropic | google | plugin-registered" },
-      { spec: "--base-url <u>", desc: "override API base url" },
+      { spec: "--provider <p>", desc: "openai-compatible | openai-responses | anthropic | google | plugin name" },
+      { spec: "--base-url <u>", desc: "override API base url (http/https)" },
       { spec: "--max-steps <n>", desc: "turn step cap (default 0 = unlimited)" },
       { spec: "--retry-limit <n>", desc: "provider retry attempts (default 3)" },
       { spec: "--compact-warn-at <f>", desc: "tell the agent to compact at this fraction of the window (default 0.8)" },
       { spec: "--compact-ctx-only-at <f>", desc: "disable every tool except ctx at this fraction (default 0.9)" },
       { spec: "--request-timeout-ms <n>", desc: "abort a provider request silent this long (default 120000, 0 = never)" },
-      { spec: "--config <path>", desc: "config file override" },
+      { spec: "--config <path>", desc: "global config file (default ~/.config/fox-agent/config.toml)" },
       { spec: "-h, --help", desc: "show this overview; fox <command> --help documents one command" },
       { spec: "-v, --version", desc: "print the version and exit" },
     ],
@@ -197,7 +242,7 @@ export function usage(color = false, pluginCommands: { name: string; description
   );
 
   const subcommands = renderTable(
-    CLI_COMMANDS.map((c) => ({ spec: c.name, desc: c.summary })),
+    [...CLI_COMMANDS.map((c) => ({ spec: c.name, desc: c.summary })), ...MODE_COMMANDS.map((m) => ({ spec: m.name, desc: m.summary }))],
     cmdSpec,
     desc,
   );
@@ -215,10 +260,10 @@ export function usage(color = false, pluginCommands: { name: string; description
       { spec: "FOX_AGENT_API_KEY", desc: "provider key (or store one with /login)" },
       { spec: "FOX_AGENT_BASE_URL", desc: "provider endpoint override" },
       { spec: "FOX_AGENT_MODEL", desc: "model id override" },
-      { spec: "FOX_AGENT_PROVIDER", desc: "wire format: openai-compatible | anthropic | google | …" },
+      { spec: "FOX_AGENT_PROVIDER", desc: "wire format: openai-compatible | openai-responses | anthropic | google | plugin name" },
       { spec: "FOX_AGENT_CONFIG", desc: "global config file path override" },
       { spec: "FOX_AGENT_HOME", desc: "state directory for sessions, pty logs and docs" },
-      { spec: "NO_COLOR", desc: "disable color in help, ls and plugin output" },
+      { spec: "NO_COLOR", desc: "disable color when stdout/stderr is a terminal" },
     ],
     (s) => (color ? st.yellow(s) : s),
     desc,
@@ -228,6 +273,7 @@ export function usage(color = false, pluginCommands: { name: string; description
     `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b(`-p "fix the tests"`) : `-p "fix the tests"`}`,
     `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("-c 2") : "-c 2"}`,
     `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("ls") : "ls"}`,
+    `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("mini") : "mini"}`,
     `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("help upgrade") : "help upgrade"}`,
   ].join("\n");
 

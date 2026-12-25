@@ -54,13 +54,23 @@ plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
       const name = words.join(" ");
       const color = cliColor();
       const ctx = { config: pcfg, configPath, color };
+      // The plugin management helpers return their refusal as text (the slash
+      // command in the TUI renders it inline). On the command line a refusal is
+      // an error: stderr and exit 1, so a script can tell it from success.
+      const show = (out: string) => {
+        const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
+        if (/^(?:unknown plugin(?: file)?\b|cannot install\b|'[^']+' matches several plugins)/.test(plain)) {
+          printErr(plain);
+          process.exitCode = 1;
+        } else console.log(out);
+      };
       if (sub === "on" || sub === "off") {
         if (!name) {
           printErr(`fox plugin ${sub} needs a plugin name\n  run 'fox plugin' to list plugins`);
           process.exitCode = 1;
           return;
         }
-        console.log(await pluginSetEnabled(ctx, name, sub === "on"));
+        show(await pluginSetEnabled(ctx, name, sub === "on"));
         return;
       }
       if (sub === "add") {
@@ -69,7 +79,7 @@ plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
           process.exitCode = 1;
           return;
         }
-        console.log(await pluginAddPath(ctx, name));
+        show(await pluginAddPath(ctx, name));
         return;
       }
       if (sub === "rm" || sub === "remove" || sub === "uninstall") {
@@ -78,7 +88,7 @@ plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
           process.exitCode = 1;
           return;
         }
-        console.log(await pluginRemovePath(ctx, name));
+        show(await pluginRemovePath(ctx, name));
         return;
       }
       if (sub === "info") {
@@ -87,7 +97,7 @@ plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
           process.exitCode = 1;
           return;
         }
-        console.log(await pluginInfoText(ctx, name));
+        show(await pluginInfoText(ctx, name));
         return;
       }
       if (sub === undefined) {
@@ -168,8 +178,13 @@ pack a session's database into a .fox.zip you can move to any device
 with fox-agent (scp, syncthing, a usb stick). Inside fox the same
 command is /export. Import on the other machine: fox import <file>.`,
   async run({ args }) {
-    if (wantsHelp(args) || !args[0]) {
+    if (wantsHelp(args)) {
       console.log(commandHelp("export", stdoutColor()));
+      return;
+    }
+    if (!args[0]) {
+      printErr("fox export needs a session id\n  for example: fox export current  (or: fox export <session-id> [file])");
+      process.exitCode = 1;
       return;
     }
     const { exportSession } = await import("../store/transfer.ts");
@@ -200,8 +215,13 @@ install a session exported from another device. It lands under its
 own id and appears in fox ls / fox -c like a local session; an
 existing session with the same id is replaced. Inside fox: /import.`,
   async run({ args }) {
-    if (wantsHelp(args) || !args[0]) {
+    if (wantsHelp(args)) {
       console.log(commandHelp("import", stdoutColor()));
+      return;
+    }
+    if (!args[0]) {
+      printErr("fox import needs a .zip path\n  for example: fox import ./fox-session-<id>.zip");
+      process.exitCode = 1;
       return;
     }
     const { importSession } = await import("../store/transfer.ts");

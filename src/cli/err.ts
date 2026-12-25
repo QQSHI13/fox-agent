@@ -7,11 +7,12 @@
  * TTY+NO_COLOR gates below; piped output stays byte-plain.
  */
 export function stdoutColor(): boolean {
-  return !!process.stdout.isTTY && !process.env.NO_COLOR;
+  // NO_COLOR is honored for any value, including the empty string (no-color.org)
+  return !!process.stdout.isTTY && process.env.NO_COLOR === undefined;
 }
 
 export function stderrColor(): boolean {
-  return !!process.stderr.isTTY && !process.env.NO_COLOR;
+  return !!process.stderr.isTTY && process.env.NO_COLOR === undefined;
 }
 
 export interface CliStyle {
@@ -43,8 +44,10 @@ export function hintsFor(message: string): string[] {
   // of known flags contains `--request-timeout-ms`, and matching that as a
   // timeout error would attach a nonsensical hint to an unknown-flag report).
   const head = message.split("\n")[0] ?? "";
+  // match triggers on the head only, but dedupe against the WHOLE message: a
+  // caller that already put the next step in its own text must not get it twice
   const add = (hint: string) => {
-    if (!head.includes(hint) && !hints.includes(hint)) hints.push(hint);
+    if (!message.includes(hint) && !hints.includes(hint)) hints.push(hint);
   };
   if (/no API key configured/i.test(head) && !/\/login/i.test(head)) {
     add("run /login inside a session, or export FOX_AGENT_API_KEY");
@@ -53,7 +56,7 @@ export function hintsFor(message: string): string[] {
     add("check the API key and profile with /login");
   }
   if (/unknown provider/i.test(head) && !/\/login/i.test(head)) {
-    add("pick a provider with /login, or fix 'provider' in config.toml");
+    add("pass --provider <name> with one of the names it lists, or fix 'provider' in config.toml");
   }
   if (/no model configured|unknown model|model[^\n]*(?:not found|does not exist)/i.test(head)) {
     add("pick a model with --model <id>, or /model inside a session");
@@ -69,7 +72,13 @@ export function hintsFor(message: string): string[] {
     add("wait for it to finish, or fork the session with /fork");
   }
   if (/owner daemon|owner speaks protocol|no owner|owner refused/i.test(head)) {
-    add("restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0");
+    // the protocol-mismatch error already tells the reader to restart both;
+    // adding the in-process escape hatch is the one new thing left to say
+    add(
+      /restart both/i.test(message)
+        ? "or set FOX_AGENT_OWNER_DAEMON=0 to keep turns in-process"
+        : "restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0",
+    );
   }
   if (/ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|socket hang up/i.test(head)) {
     add("check baseUrl / FOX_AGENT_BASE_URL and your network");
@@ -77,7 +86,11 @@ export function hintsFor(message: string): string[] {
   if (/timed? ?out|timeout/i.test(head)) {
     add("raise --request-timeout-ms, or switch to a faster model");
   }
-  if (/no session '/i.test(head)) add("list sessions with 'fox ls', then resume by index or id");
+  // the "no session" message from app.ts already points at `fox ls`; only add
+  // the pointer when the message does not carry it
+  if (/no session '/i.test(head) && !/fox ls/i.test(message)) {
+    add("list sessions with 'fox ls', then resume by index or id");
+  }
   return hints;
 }
 
@@ -103,5 +116,8 @@ export function formatErr(message: string, color = stderrColor()): string {
 }
 
 export function printErr(message: string): void {
-  console.error(formatErr(message));
+  // process.stderr.write rather than console.error: Bun wraps console.error in
+  // its own red/reset escapes on a TTY (`\x1b[0m\x1b[31m`), which doubles up on
+  // the bold-red prefix formatErr already emits
+  process.stderr.write(formatErr(message) + "\n");
 }

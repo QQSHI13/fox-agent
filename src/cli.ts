@@ -20,7 +20,7 @@
 import { parseArgv, type Parsed } from "./cli/argv.ts";
 import { dirname } from "node:path";
 import { VERSION } from "./core/version.ts";
-import { commandHelp, usage, findCommand } from "./cli/registry.ts";
+import { commandHelp, usage, findCommand, pluginCommandHelp, suggestCommand, CLI_COMMANDS, MODE_COMMANDS } from "./cli/registry.ts";
 import { registerBuiltins } from "./cli/builtins.ts";
 import { ConfigError } from "./core/errors.ts";
 import { printErr, stdoutColor } from "./cli/err.ts";
@@ -33,20 +33,11 @@ export { commandHelp, usage, parseArgv };
 registerBuiltins();
 
 /**
- * `--help` / `fox help [cmd]`. Answered here because it is the other question
- * that needs no session. The plugin-commands section costs a plugin load, which
- * is why it sits behind a dynamic import and a catch: a broken plugin must
- * never take the help page down with it.
+ * The plugin-provided CLI subcommands, loaded for the overview and for
+ * `fox help <plugin-cmd>`. Behind a dynamic import and a catch: a broken plugin
+ * must never take the help page down with it.
  */
-async function printHelp(parsed: Parsed): Promise<void> {
-  // `fox help <cmd>` documents one subcommand; `fox <cmd> --help` documents that
-  // command too (the parser folds --help into a flag for a command it does not
-  // know yet — a PLUGIN command, say — so the topic is rest[0]). Bare help is
-  // the overview.
-  const topic = parsed.rest[0] === "help" ? parsed.rest[1] : parsed.rest[0];
-  if (topic && findCommand(topic)) return console.log(commandHelp(topic, stdoutColor()));
-
-  let pluginCmds: { name: string; description?: string }[] = [];
+async function loadPluginCommands(parsed: Parsed): Promise<{ name: string; description?: string }[]> {
   try {
     const { effectiveConfigPath, loadConfig } = await import("./core/config.ts");
     const { bundledPlugins, bundledDisabled } = await import("./plugins/bundled.ts");
@@ -60,13 +51,48 @@ async function printHelp(parsed: Parsed): Promise<void> {
     const loaded = await loadPlugins(pcfg.plugins ?? [], dirname(configPath), disabled);
     const all = [...bundledPlugins().filter((p) => !bundledDisabled(p.name, disabled)), ...loaded.plugins];
     setActivePlugins(all);
-    pluginCmds = all
+    return all
       .filter((p) => p.cliCommand)
       .map((p) => ({ name: p.cliCommand!.name, description: p.cliCommand!.description ?? `${p.name} subcommand` }));
   } catch {
     /* plugin load failed — omit the section rather than break help */
+    return [];
   }
-  console.log(usage(stdoutColor(), pluginCmds));
+}
+
+/**
+ * `--help` / `fox help [cmd]`. Answered here because it is the other question
+ * that needs no session.
+ */
+async function printHelp(parsed: Parsed): Promise<void> {
+  // `fox help <cmd>` documents one subcommand; `fox <cmd> --help` documents that
+  // command too (the parser folds --help into a flag for a command it does not
+  // know yet — a PLUGIN command, say — so the topic is rest[0]). Bare help is
+  // the overview. `fox mini --help` reaches here with the mode word in `mode`
+  // because json/mini/acp are consumed as flags, not rest entries.
+  const topic = parsed.rest[0] === "help" ? parsed.rest[1] : (parsed.rest[0] ?? (parsed.flags.get("mode") as string | undefined));
+  // `fox help --help`, `fox help -h` and `fox help help` all mean the overview
+  if (!topic || topic === "help" || topic.startsWith("-")) {
+    return console.log(usage(stdoutColor(), await loadPluginCommands(parsed)));
+  }
+  if (findCommand(topic) || MODE_COMMANDS.some((m) => m.name === topic)) {
+    return console.log(commandHelp(topic, stdoutColor()));
+  }
+
+  const pluginCmds = await loadPluginCommands(parsed);
+  const plugin = pluginCmds.find((c) => c.name === topic);
+  if (plugin) return console.log(pluginCommandHelp(plugin.name, plugin.description, stdoutColor()));
+  // an unknown topic is a typo, not a request for the whole overview
+  const names = [...new Set([...CLI_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]), ...MODE_COMMANDS.map((m) => m.name), "help"])].sort();
+  const near = suggestCommand(topic, names);
+  printErr(
+    [
+      `unknown command '${topic}'`,
+      near ? `  did you mean 'fox ${near}'?` : `  available commands: ${names.join(", ")}`,
+      "  run 'fox --help' for the overview",
+    ].join("\n"),
+  );
+  process.exitCode = 1;
 }
 
 async function entry(): Promise<void> {

@@ -87,7 +87,56 @@ describe("headless slash commands", () => {
     // branch and not an accidental short-circuit of every -p. Retries off, or
     // the backoff loop would keep hammering the closed port until the timeout.
     const r = runCli(["-p", "hello"], { FOX_AGENT_RETRY_LIMIT: "0", FOX_AGENT_REQUEST_TIMEOUT_MS: "2000" });
-    expect(r.out + r.err).toMatch(/ECONNREFUSED|fetch failed|Unable to connect|error/i);
+    expect(r.code).toBe(1);
+    // a provider-level failure, reported by the CLI's error block (not a stack,
+    // not "unknown command") — and with the next-step hint
+    expect(r.err).toMatch(/provider timed out|ECONNREFUSED|fetch failed|Unable to connect|unknown provider/i);
+    expect(r.err).toContain("fox-agent: ");
+    expect(r.err).not.toContain("unknown command");
+    expect(r.err).not.toMatch(/\n\s+at .*:\d+:\d+/);
+  }, 30_000);
+
+  test("-p without a prompt reads the prompt from piped stdin", () => {
+    // the usage says `[prompt]` is optional; bare `-p` used to die with
+    // "-p needs a value" instead of reading stdin
+    const p = Bun.spawnSync(["bun", "run", CLI, "-p"], {
+      cwd: work,
+      stdin: Buffer.from("/usage\n"),
+      env: {
+        ...process.env,
+        FOX_AGENT_HOME: home,
+        FOX_AGENT_CONFIG: join(home, "config.toml"),
+        FOX_AGENT_API_KEY: "test-key",
+        FOX_AGENT_OWNER_DAEMON: "0",
+        FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
+        FOX_AGENT_MODEL: "test-model",
+      },
+    });
+    expect(p.exitCode).toBe(0);
+    expect(p.stdout.toString()).toContain("billed");
+  }, 30_000);
+
+  test("-p with an empty piped stdin exits 1 with one clean error, no stack", () => {
+    // `fox -p < /dev/null` used to fall into plainLoop and crash with a
+    // ReadableStream TypeError; it must say what was missing instead
+    const p = Bun.spawnSync(["bun", "run", CLI, "-p"], {
+      cwd: work,
+      stdin: Buffer.from(""),
+      env: {
+        ...process.env,
+        FOX_AGENT_HOME: home,
+        FOX_AGENT_CONFIG: join(home, "config.toml"),
+        FOX_AGENT_API_KEY: "test-key",
+        FOX_AGENT_OWNER_DAEMON: "0",
+        FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
+        FOX_AGENT_MODEL: "test-model",
+      },
+    });
+    expect(p.exitCode).toBe(1);
+    const err = p.stderr.toString();
+    expect(err).toContain("no prompt given and stdin is empty");
+    expect(err).toContain("fox -p");
+    expect(err).not.toMatch(/TypeError|ReadableStream|\n\s+at /);
   }, 30_000);
 });
 
@@ -448,4 +497,123 @@ describe("session selection from the CLI", () => {
     // -v is the same answer
     expect(runCli(["-v"]).out).toBe(r.out);
   }, 30_000);
+
+  test("help covers the mode spellings (mini/json/acp) and lists them in the overview", () => {
+    const overview = runCli(["--help"]);
+    expect(overview.out).toContain("see: fox mini");
+    expect(overview.out).toMatch(/^\s+mini\s/m);
+    expect(overview.out).toMatch(/^\s+json\s/m);
+    expect(overview.out).toMatch(/^\s+acp\s/m);
+    for (const mode of ["mini", "json", "acp"]) {
+      const byHelp = runCli(["help", mode]);
+      expect(byHelp.code).toBe(0);
+      expect(byHelp.out).toContain(`usage: fox ${mode}`);
+      // `fox <mode> --help` answers the same page: the parser folds the mode
+      // word into a flag, so the topic has to come from somewhere else
+      const byFlag = runCli([mode, "--help"]);
+      expect(byFlag.code).toBe(0);
+      expect(byFlag.out).toContain(`usage: fox ${mode}`);
+    }
+  }, 30_000);
+
+  test("an unknown help topic is an error with a suggestion, not the whole overview", () => {
+    const typo = runCli(["help", "upgrad"]);
+    expect(typo.code).toBe(1);
+    expect(typo.out).toBe("");
+    expect(typo.err).toContain("unknown command 'upgrad'");
+    expect(typo.err).toContain("did you mean 'fox upgrade'?");
+    const nope = runCli(["help", "nope"]);
+    expect(nope.code).toBe(1);
+    expect(nope.err).toContain("unknown command 'nope'");
+    expect(nope.err).toContain("available commands:");
+    expect(nope.err).toContain("fox --help");
+    // `help help` / `help --help` mean the overview, not an error
+    expect(runCli(["help", "help"]).code).toBe(0);
+    expect(runCli(["help", "help"]).out).toContain("usage");
+    expect(runCli(["help", "--help"]).code).toBe(0);
+  }, 30_000);
+
+  test("-p --help shows the overview instead of sending '--help' as a prompt", () => {
+    const r = runCli(["-p", "--help"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("common commands");
+    // a session would have printed `new session <id>` on stderr and a `❯` prompt
+    expect(r.err).not.toMatch(/new session /);
+    expect(r.out).not.toContain("❯");
+  }, 30_000);
+
+  test("--base-url rejects a non-URL at the command line instead of mid-turn", async () => {
+    const { parseArgv } = await import("../src/cli.ts");
+    expect(() => parseArgv(["--base-url", "nope"])).toThrow(/--base-url expects an http\(s\) URL, got 'nope'/);
+    expect(parseArgv(["--base-url", "https://x.test/v1"]).flags.get("base-url")).toBe("https://x.test/v1");
+    const r = runCli(["--base-url", "nope", "-p", "/usage"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("--base-url expects an http(s) URL");
+    expect(r.err).toContain("for example --base-url https://api.openai.com/v1");
+    expect(r.err).not.toContain("\x1b[");
+  }, 30_000);
+
+  test("a bad flag after a subcommand names what that subcommand accepts", () => {
+    const r = runCli(["ls", "--jsno"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("unknown flag --jsno for fox ls");
+    expect(r.err).toContain("fox ls accepts: --help");
+    expect(r.err).toContain("fox ls --help");
+    // the global flag list is not what `ls` accepts — it must not be offered as if it were
+    expect(r.err).not.toContain("--request-timeout-ms");
+  }, 30_000);
+
+  test("plugin management refusals exit 1 on stderr, not 0 on stdout", () => {
+    const cfgPath = join(home, "plugin-refusal.toml");
+    writeFileSync(cfgPath, "");
+    for (const args of [["plugin", "on", "notaplugin"], ["plugin", "info", "notaplugin"], ["plugin", "rm", "notaplugin"]]) {
+      const r = runCli(args, { FOX_AGENT_CONFIG: cfgPath });
+      expect(r.code).toBe(1);
+      expect(r.out).toBe("");
+      expect(r.err).toContain("unknown plugin");
+    }
+    const add = runCli(["plugin", "add", join(home, "missing-plugin.ts")], { FOX_AGENT_CONFIG: cfgPath });
+    expect(add.code).toBe(1);
+    expect(add.out).toBe("");
+    expect(add.err).toContain("cannot install");
+  }, 30_000);
+
+  test("export and import with no argument explain what is missing and exit 1", () => {
+    const exp = runCli(["export"]);
+    expect(exp.code).toBe(1);
+    expect(exp.err).toContain("fox export needs a session id");
+    expect(exp.err).toContain("fox export current");
+    const imp = runCli(["import"]);
+    expect(imp.code).toBe(1);
+    expect(imp.err).toContain("fox import needs a .zip path");
+  }, 30_000);
+
+  test("NO_COLOR disables help/error color even with an empty value", async () => {
+    const { stdoutColor, stderrColor } = await import("../src/cli/err.ts");
+    const prevOut = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+    const prevErr = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+    const prevNoColor = process.env.NO_COLOR;
+    const setTty = (stream: NodeJS.WriteStream) => Object.defineProperty(stream, "isTTY", { value: true, configurable: true });
+    try {
+      setTty(process.stdout);
+      setTty(process.stderr);
+      delete process.env.NO_COLOR;
+      expect(stdoutColor()).toBe(true);
+      expect(stderrColor()).toBe(true);
+      // no-color.org: ANY value, including the empty string, disables color
+      process.env.NO_COLOR = "1";
+      expect(stdoutColor()).toBe(false);
+      expect(stderrColor()).toBe(false);
+      process.env.NO_COLOR = "";
+      expect(stdoutColor()).toBe(false);
+      expect(stderrColor()).toBe(false);
+    } finally {
+      if (prevOut) Object.defineProperty(process.stdout, "isTTY", prevOut);
+      else delete (process.stdout as unknown as Record<string, unknown>).isTTY;
+      if (prevErr) Object.defineProperty(process.stderr, "isTTY", prevErr);
+      else delete (process.stderr as unknown as Record<string, unknown>).isTTY;
+      if (prevNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = prevNoColor;
+    }
+  });
 });
