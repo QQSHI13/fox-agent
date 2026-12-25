@@ -126,7 +126,7 @@
 <text x="435" y="166.0" text-anchor="end" fill="#8a8578" font-size="11.5">1</text>
 <text x="444" y="166.0" fill="#e6e1d8" font-size="14">cursor-agent</text>
 <rect x="578" y="155.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="155.0" width="7.3" height="14" rx="3" fill="#5b7fa6"/>
+<rect x="578" y="155.0" width="7.4" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="166.0" text-anchor="end" fill="#8a8578" font-size="13">3 MB</text>
 <text x="435" y="194.0" text-anchor="end" fill="#8a8578" font-size="11.5">2</text>
 <text x="444" y="194.0" fill="#e6e1d8" font-size="14">jcode</text>
@@ -159,12 +159,12 @@
 <rect x="578" y="323.0" width="39.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">98 MB</text>
 <text x="435" y="362.0" text-anchor="end" fill="#8a8578" font-size="11.5">8</text>
-<text x="444" y="362.0" fill="#8a8578" font-size="14">claude code</text>
+<text x="444" y="362.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="578" y="351.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="351.0" width="43.9" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="362.0" text-anchor="end" fill="#8a8578" font-size="13">120 MB</text>
 <text x="435" y="390.0" text-anchor="end" fill="#8a8578" font-size="11.5">9</text>
-<text x="444" y="390.0" fill="#8a8578" font-size="14">codex</text>
+<text x="444" y="390.0" fill="#8a8578" font-size="14">claude code</text>
 <rect x="578" y="379.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="379.0" width="43.9" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">120 MB</text>
