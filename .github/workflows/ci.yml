@@ -5,11 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -17,8 +18,32 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bun run lint
       - run: bun test
       # The bench harness is Python and has no pytest suite; its own checks run
       # here so footprint logic cannot silently regress again (once reported one
       # tool's 140MB downloader as thirteen vendors' footprint).
       - run: python3 scripts/bench/bench.py --self-test
+
+  # The binary and the external ACP check. Kept as its own job so a build or
+  # wire-format failure is not buried behind the suite's output, and so the
+  # compile runs in parallel with the tests rather than after them.
+  #
+  # `acp-accept` drives the BUILT binary with the real `acpx` client — the
+  # in-process ACP tests share one SDK's idea of the wire format and cannot
+  # catch a wrong field name. It needs `acpx` on PATH, and acpx is a CLI
+  # (shebang `node`), so node must be present too.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm install -g acpx
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun scripts/acp-accept.ts

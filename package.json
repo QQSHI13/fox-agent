@@ -20,7 +20,7 @@
     "check:tui": "bun run typecheck && bun test test/term.test.ts test/screen.test.ts test/layout.test.ts test/wrap-input.test.ts test/markdown.test.ts test/rich.test.ts test/toolhead.test.ts test/difftouch.test.ts",
     "check:acp": "bun run typecheck && bun test test/acp.test.ts",
     "check:fast": "bun run typecheck && bun test --timeout 30000",
-    "lint": "bun check --no-pretty",
+    "lint": "bun lint --no-script --ignore-pattern 'plugins/gateway/**' --max-warnings=0 src test build.ts",
     "size": "find src -name '*.ts' | xargs wc -l | sort -rn | head -15",
     "acp-accept": "bun run build && bun scripts/acp-accept.ts",
     "bench": "bun run build && python3 scripts/bench/bench.py"
