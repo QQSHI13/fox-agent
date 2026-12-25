@@ -127,16 +127,26 @@ same as fox --acp. stdout is the protocol stream; diagnostics go to stderr.`,
 function helpBlock(help: string, color: boolean): string {
   const st = cliStyle(color);
   const out = help.split("\n").map((line, i) => {
-    if (i !== 0 || !line.startsWith("usage:")) return line;
-    const spec = line.slice("usage:".length).trimStart();
-    const words = spec.split(/\s+/);
-    // command words read as the action (cyan); editor/argument placeholders
-    // read as fields (dim) so the line scans by shape
-    const head = words.slice(0, 2).join(" ");
-    const tail = words.slice(2).join(" ");
-    const styledTail = color && tail ? tail.replace(/(\[[^\]]*\]|<[^>]*>)/g, (m) => `\x1b[2m${m}\x1b[0m`) : tail;
-    const styledHead = color ? st.cyan(head) : head;
-    return `${st.dim("usage:")} ${styledHead}${styledTail ? ` ${styledTail}` : ""}`;
+    if (i === 0 && line.startsWith("usage:")) {
+      const spec = line.slice("usage:".length).trimStart();
+      const words = spec.split(/\s+/);
+      // command words read as the action (bold cyan); editor/argument placeholders
+      // read as fields (yellow) so the line scans by shape
+      const head = words.slice(0, 2).join(" ");
+      const tail = words.slice(2).join(" ");
+      const styledTail =
+        color && tail
+          ? tail
+              .split(" ")
+              .map((w) => (/^[<[{]/.test(w) ? st.placeholder(w) : w))
+              .join(" ")
+          : tail;
+      return `${st.dim("usage:")} ${st.action(head)}${styledTail ? ` ${styledTail}` : ""}`;
+    }
+    // an indented line that starts with an example invocation reads as a command
+    if (color && /^\s+fox /.test(line)) return st.example(line);
+    // inline `backticked` or 'quoted' literals stay plain: the help text is prose
+    return color ? line.replace(/--[a-z][a-z0-9-]*/g, (m) => st.flag(m)) : line;
   });
   out.push("", st.dim(`run 'fox --help' for the overview · docs: ${DOCS_URL}`));
   return out.join("\n");
@@ -177,17 +187,19 @@ function renderTable(
  * The overview. The subcommand list is GENERATED from the table, so a new
  * command shows up here without anyone editing this string.
  */
-export function usage(color = false, pluginCommands: { name: string; description?: string }[] = []): string {
+export function usage(color = false, pluginCommands: { name: string; description?: string; plugin?: boolean }[] = []): string {
   const st = cliStyle(color);
-  // commands read as actions (cyan), flags as options (bold), arguments and
-  // descriptions as supporting text (dim)
-  const cmdSpec = (s: string) => (color ? st.cyan(s) : s);
+  // commands read as actions (bold cyan), flags as options (bold), placeholders
+  // as fields (yellow), descriptions as supporting text (dim). The shape of a
+  // line says what kind of token it is before the words do.
+  const cmdSpec = (s: string) => (color ? st.action(s) : s);
   const flagSpec = (spec: string) => {
     if (!color) return spec;
     const m = /^(.*?)(\s+[<[(].*)$/.exec(spec);
-    if (!m) return spec.startsWith("-") ? st.b(spec) : st.dim(spec);
+    const stylePlaceholders = (tail: string) => tail.replace(/[<[(][^\])]*[\])]/g, (p) => st.placeholder(p));
+    if (!m) return spec.startsWith("-") ? st.flag(spec) : st.dim(spec);
     const [, head, arg] = m;
-    return `${head!.startsWith("-") ? st.b(head!) : st.dim(head!)}${st.dim(arg!)}`;
+    return `${head!.startsWith("-") ? st.flag(head!) : st.action(head!)}${stylePlaceholders(arg!)}`;
   };
   const desc = (s: string) => st.dim(s);
 
@@ -248,7 +260,7 @@ export function usage(color = false, pluginCommands: { name: string; description
   );
 
   const pluginSection = pluginCommands.length
-    ? `\n\n${st.b("plugin commands")}\n${renderTable(
+    ? `\n\n${st.heading("plugin commands")}\n${renderTable(
         pluginCommands.map((c) => ({ spec: c.name, desc: c.description ?? `plugin: ${c.name}` })),
         cmdSpec,
         desc,
@@ -270,35 +282,37 @@ export function usage(color = false, pluginCommands: { name: string; description
   );
 
   const examples = [
-    `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b(`-p "fix the tests"`) : `-p "fix the tests"`}`,
-    `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("-c 2") : "-c 2"}`,
-    `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("ls") : "ls"}`,
-    `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("mini") : "mini"}`,
-    `  ${color ? st.cyan("fox") : "fox"} ${color ? st.b("help upgrade") : "help upgrade"}`,
-  ].join("\n");
+    `  fox -p "fix the tests"`,
+    `  fox -c 2`,
+    `  fox ls`,
+    `  fox mini`,
+    `  fox help upgrade`,
+  ]
+    .map((l) => st.example(l))
+    .join("\n");
 
   return `${st.b(`fox-agent v${VERSION}`)} — light coding harness with agent-controlled context
 
-${st.b("usage")}
-  ${cmdSpec("fox")} [options] ${color ? st.dim("[-p \"prompt\"]") : "[-p \"prompt\"]"}
-  ${cmdSpec("fox")} <command> [args]
+${st.heading("usage")}
+  ${st.action("fox")} ${st.dim("[options]")} ${st.placeholder("[-p \"prompt\"]")}
+  ${st.action("fox")} ${st.dim("<command>")} ${st.placeholder("[args]")}
 
-${st.b("common commands")}
+${st.heading("common commands")}
 ${launch}
 
-${st.b("headless")}
+${st.heading("headless")}
 ${headless}
 
-${st.b("subcommands")}
+${st.heading("subcommands")}
 ${subcommands}${pluginSection}
 
-${st.b("options")}
+${st.heading("options")}
 ${options}
 
-${st.b("environment")}
+${st.heading("environment")}
 ${env}
 
-${st.b("examples")}
+${st.heading("examples")}
 ${examples}
 
 ${st.dim(`docs: ${DOCS_URL} · inside a session: /help lists slash commands`)}`;

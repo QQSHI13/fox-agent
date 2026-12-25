@@ -23,12 +23,43 @@ export interface CliStyle {
   green: (s: string) => string;
   red: (s: string) => string;
   gray: (s: string) => string;
+  /** section heading: bold cyan, the one thing that scans first on a help page */
+  heading: (s: string) => string;
+  /** command/action word: bold cyan */
+  action: (s: string) => string;
+  /** flag-like token: bold */
+  flag: (s: string) => string;
+  /** editor/argument placeholder like <id> or [prompt]: yellow */
+  placeholder: (s: string) => string;
+  /** a whole example line: `fox` action-colored, args plain, quoted strings yellow */
+  example: (s: string) => string;
 }
 
 /** The palette used by help, lists and CLI messages. Pure: takes its own flag. */
 export function cliStyle(color: boolean): CliStyle {
   const p = (code: string) => (s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
-  return { b: p("1"), dim: p("2"), cyan: p("36"), yellow: p("33"), green: p("32"), red: p("31"), gray: p("90") };
+  const example = (line: string) => {
+    if (!color) return line;
+    // `fox` reads as the program (cyan bold); the rest keeps its shape, with
+    // quoted prompts/yellow so an example scans at a glance.
+    return line
+      .replace(/^(\s*)fox\b/, (_, sp: string) => `${sp}\x1b[1;36mfox\x1b[0m`)
+      .replace(/"[^"]*"/g, (m) => `\x1b[33m${m}\x1b[0m`);
+  };
+  return {
+    b: p("1"),
+    dim: p("2"),
+    cyan: p("36"),
+    yellow: p("33"),
+    green: p("32"),
+    red: p("31"),
+    gray: p("90"),
+    heading: p("1;36"),
+    action: p("1;36"),
+    flag: p("1"),
+    placeholder: p("33"),
+    example,
+  };
 }
 
 /**

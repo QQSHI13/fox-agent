@@ -476,16 +476,18 @@ describe("session selection from the CLI", () => {
     const plain = usage(false);
     const color = usage(true);
     expect(plain).not.toContain("\x1b[");
-    expect(color).toContain("\x1b[1m"); // bold headings/flags
-    expect(color).toContain("\x1b[36m"); // cyan commands
+    expect(color).toContain("\x1b[1;36m"); // bold cyan: headings + command names
+    expect(color).toContain("\x1b[1m"); // bold flags
+    expect(color).toContain("\x1b[33m"); // yellow placeholders
     expect(color).toContain("\x1b[2m"); // dim descriptions
     const plainCmd = commandHelp("upgrade", false);
     const colorCmd = commandHelp("upgrade", true);
     expect(plainCmd).toContain("usage: fox upgrade [--beta|<version>]");
     expect(plainCmd).not.toContain("\x1b[");
-    expect(colorCmd).toContain("\x1b[36mfox upgrade");
-    expect(colorCmd).toContain("\x1b[2m[--beta|<version>]");
-    expect(colorCmd).not.toContain("\x1b[36mfox upgrade\x1b[0m [--beta|<version>]");
+    expect(colorCmd).toContain("\x1b[1;36mfox upgrade");
+    expect(colorCmd).toContain("\x1b[33m[--beta|<version>]");
+    // flags mentioned in the prose body are bold too
+    expect(commandHelp("mini", true)).toContain("\x1b[1m--no-tui");
   });
 
   test("--version is a single bare version line", () => {
