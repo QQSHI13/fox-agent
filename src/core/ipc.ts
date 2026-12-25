@@ -92,6 +92,19 @@ export class Link {
     } catch {
       return; // one garbled line is one bad message, not a broken channel
     }
+    // A peer REQUEST has both `method` and `id`. Both ends talk at once and
+    // number their own requests from 1, so id alone cannot tell a request from
+    // the reply to one: without this check a daemon->client `question` request
+    // with id 1 would be swallowed as the answer to the client's own id-1 call.
+    if (typeof msg.method === "string" && typeof msg.id === "number") {
+      if (!this.onRequest) return;
+      try {
+        this.send({ id: msg.id, result: await this.onRequest(msg) });
+      } catch (e) {
+        this.send({ id: msg.id, error: (e as Error).message });
+      }
+      return;
+    }
     if (typeof msg.id !== "number") {
       this.onEvent?.(msg);
       return;
@@ -100,12 +113,6 @@ export class Link {
     if (waiting) {
       this.pending.delete(msg.id);
       return waiting(msg.error ? { error: String(msg.error) } : msg.result);
-    }
-    if (!this.onRequest) return;
-    try {
-      this.send({ id: msg.id, result: await this.onRequest(msg) });
-    } catch (e) {
-      this.send({ id: msg.id, error: (e as Error).message });
     }
   }
 
@@ -144,8 +151,17 @@ export class Link {
   }
 }
 
-/** Connect one client end of an NDJSON socket; null when nothing is listening. */
-export function connectIpc(sockPath: string): Promise<Link | null> {
+/**
+ * Connect one client end of an NDJSON socket; null when nothing is listening.
+ *
+ * `onRequest` answers requests the SERVER sends to this client (e.g. the owner
+ * daemon asking the front end to show a question wizard). Without it, requests
+ * are silently dropped and the server's request times out.
+ */
+export function connectIpc(
+  sockPath: string,
+  onRequest?: (msg: Record<string, unknown>) => Promise<unknown>,
+): Promise<Link | null> {
   return new Promise((resolve) => {
     const sock = netConnect(sockPath);
     // `unref` so a cached socket never keeps the process alive on its own.
@@ -157,7 +173,7 @@ export function connectIpc(sockPath: string): Promise<Link | null> {
     let settled = false;
     sock.once("connect", () => {
       settled = true;
-      resolve(new Link(sock));
+      resolve(new Link(sock, onRequest));
     });
     sock.once("error", () => {
       sock.destroy();
