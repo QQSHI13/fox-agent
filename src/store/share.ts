@@ -32,7 +32,11 @@ import type { Seg } from "../tui/wrap.ts";
 const WIDTH = 96;
 
 const esc = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 /**
  * Allow-list link targets. A session's links come from model output, so a
@@ -57,7 +61,10 @@ function redact(s: string): string {
     .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, "[redacted-token]")
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, "[redacted-key]")
     .replace(/\bAIza[0-9A-Za-z_-]{30,}\b/g, "[redacted-key]")
-    .replace(/(["']?(?:api[_-]?key|apikey|token|secret|password|passwd|authorization)["']?\s*[:=]\s*)["'][^"']{8,}["']/gi, '$1"[redacted]"')
+    .replace(
+      /(["']?(?:api[_-]?key|apikey|token|secret|password|passwd|authorization)["']?\s*[:=]\s*)["'][^"']{8,}["']/gi,
+      '$1"[redacted]"',
+    )
     .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}\b/g, "Bearer [redacted]");
 }
 
@@ -80,7 +87,8 @@ function rowHtml(segs: Seg[]): string {
     if (!run || !buf) return;
     const u = run.href ? safeUrl(run.href) : null;
     // a link we refuse to emit (bad scheme) degrades to plain text, never an anchor
-    if (u) out += `<a href="${esc(u)}" rel="noreferrer noopener">${esc(buf)}</a>`;
+    if (u)
+      out += `<a href="${esc(u)}" rel="noreferrer noopener">${esc(buf)}</a>`;
     else out += `<span${styleOf(run)}>${esc(buf)}</span>`;
   };
   for (const s of segs) {
@@ -134,28 +142,56 @@ function mdHtml(text: string): string {
       continue;
     }
     const block: Seg[][] = [];
-    while (i < rows.length && isCodeRow(rows[i])) block.push(stripGutter(rows[i++]));
+    while (i < rows.length && isCodeRow(rows[i]))
+      block.push(stripGutter(rows[i++]));
     i--;
-    out.push(`<pre class="code">${block.map((b) => rowHtml(b)).join("\n")}</pre>`);
+    out.push(
+      `<pre class="code">${block.map((b) => rowHtml(b)).join("\n")}</pre>`,
+    );
   }
   return out.join("\n");
 }
 
-interface ToolCall { id: string; name: string; arguments: string }
-interface Media { mimeType: string; data: string; filename?: string }
+interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+interface Media {
+  mimeType: string;
+  data: string;
+  filename?: string;
+}
 
 type Piece =
   | { kind: "msg"; role: string; seq: number; text: string; media?: Media[] }
   | { kind: "think"; seq: number; text: string }
-  | { kind: "tool"; seq: number; call: ToolCall; result?: { ok: boolean; output: string; media?: Media[] } }
-  | { kind: "result"; seq: number; ok: boolean; output: string; toolCallId: string; media?: Media[] };
+  | {
+      kind: "tool";
+      seq: number;
+      call: ToolCall;
+      result?: { ok: boolean; output: string; media?: Media[] };
+    }
+  | {
+      kind: "result";
+      seq: number;
+      ok: boolean;
+      output: string;
+      toolCallId: string;
+      media?: Media[];
+    };
 
 function safeParseMedia(raw: string): Media[] {
   try {
     const v = JSON.parse(raw);
     if (!Array.isArray(v)) return [];
     // only image data URIs make it into a page; audio/video would bloat it
-    return v.filter((m) => typeof m?.mimeType === "string" && m.mimeType.startsWith("image/") && typeof m.data === "string");
+    return v.filter(
+      (m) =>
+        typeof m?.mimeType === "string" &&
+        m.mimeType.startsWith("image/") &&
+        typeof m.data === "string",
+    );
   } catch {
     return [];
   }
@@ -167,7 +203,10 @@ function safeParseMedia(raw: string): Media[] {
  * but a reader of the page expects one linear transcript, which is what this is.
  */
 function pieces(rows: MessageRow[]): Piece[] {
-  const resultOf = new Map<string, { ok: boolean; output: string; media?: Media[] }>();
+  const resultOf = new Map<
+    string,
+    { ok: boolean; output: string; media?: Media[] }
+  >();
   for (const m of rows) {
     if (m.role === "tool" && m.tool_call_id) {
       resultOf.set(m.tool_call_id, {
@@ -181,7 +220,14 @@ function pieces(rows: MessageRow[]): Piece[] {
   for (const m of rows) {
     const media = m.media ? safeParseMedia(m.media) : undefined;
     if (m.role === "tool" && m.tool_call_id) {
-      out.push({ kind: "result", seq: m.seq, ok: !m.error, output: m.error ?? m.content, toolCallId: m.tool_call_id, media });
+      out.push({
+        kind: "result",
+        seq: m.seq,
+        ok: !m.error,
+        output: m.error ?? m.content,
+        toolCallId: m.tool_call_id,
+        media,
+      });
       continue;
     }
     if (m.role === "think") {
@@ -193,20 +239,37 @@ function pieces(rows: MessageRow[]): Piece[] {
         const calls = JSON.parse(m.tool_calls);
         if (Array.isArray(calls)) {
           for (const c of calls) {
-            out.push({ kind: "tool", seq: m.seq, call: c, result: resultOf.get(c.id) });
+            out.push({
+              kind: "tool",
+              seq: m.seq,
+              call: c,
+              result: resultOf.get(c.id),
+            });
           }
         }
       } catch {
         /* unparseable tool_calls: the message text still renders below */
       }
     }
-    if (m.content) out.push({ kind: "msg", role: m.role, seq: m.seq, text: m.content, media });
+    if (m.content)
+      out.push({
+        kind: "msg",
+        role: m.role,
+        seq: m.seq,
+        text: m.content,
+        media,
+      });
   }
   return out;
 }
 
 const mediaHtml = (m: Media[]): string =>
-  m.map((x) => `<img src="data:${esc(x.mimeType)};base64,${esc(x.data)}" alt="${esc(x.filename ?? "image")}" loading="lazy">`).join("");
+  m
+    .map(
+      (x) =>
+        `<img src="data:${esc(x.mimeType)};base64,${esc(x.data)}" alt="${esc(x.filename ?? "image")}" loading="lazy">`,
+    )
+    .join("");
 
 /** Theme → CSS custom properties, so the page matches the active theme. */
 function themeVars(): string {
@@ -222,7 +285,12 @@ function lum(hex: string): number {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (!m) return 0;
   const n = parseInt(m[1], 16);
-  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return (
+    (0.2126 * ((n >> 16) & 255) +
+      0.7152 * ((n >> 8) & 255) +
+      0.0722 * (n & 255)) /
+    255
+  );
 }
 
 export interface ShareResult {
@@ -244,7 +312,12 @@ export function shareSession(sessionId: string, outPath: string): ShareResult {
   const rows = allMessages(sessionId).map((r) => {
     if (!r.media) return r;
     try {
-      return { ...r, media: JSON.stringify(hydrateMediaParts(sessionId, JSON.parse(r.media))) };
+      return {
+        ...r,
+        media: JSON.stringify(
+          hydrateMediaParts(sessionId, JSON.parse(r.media)),
+        ),
+      };
     } catch {
       return r; // a corrupt media cell degrades to the text note, never a failed share
     }
@@ -253,7 +326,10 @@ export function shareSession(sessionId: string, outPath: string): ShareResult {
 
   const ps = pieces(rows);
   const toolCount = ps.filter((p) => p.kind === "tool").length;
-  const imgCount = ps.reduce((n, p) => n + ("media" in p ? (p.media?.length ?? 0) : 0), 0);
+  const imgCount = ps.reduce(
+    (n, p) => n + ("media" in p ? (p.media?.length ?? 0) : 0),
+    0,
+  );
   // a tool result already rendered inside its call's <details> is not repeated;
   // only an ORPHAN (a result whose call we never saw) gets its own block
   const shown = new Set<string>();
@@ -267,7 +343,9 @@ export function shareSession(sessionId: string, outPath: string): ShareResult {
       body.push(
         `<article class="msg ${p.role}"><header>${anchor}<span class="who">${who}</span></header>` +
           `<div class="body">${mdHtml(p.text)}</div>` +
-          (p.media?.length ? `<div class="media">${mediaHtml(p.media)}</div>` : "") +
+          (p.media?.length
+            ? `<div class="media">${mediaHtml(p.media)}</div>`
+            : "") +
           `</article>`,
       );
       continue;
@@ -283,10 +361,14 @@ export function shareSession(sessionId: string, outPath: string): ShareResult {
       const args = redact(p.call?.arguments ?? "");
       body.push(
         `<article class="msg tool"><header>${anchor}<span class="who">${esc(p.call?.name ?? "tool")}</span></header>` +
-          (args ? `<details><summary>input</summary><pre class="code">${esc(args)}</pre></details>` : "") +
+          (args
+            ? `<details><summary>input</summary><pre class="code">${esc(args)}</pre></details>`
+            : "") +
           (p.result
             ? `<details class="out"${p.result.ok ? "" : " open"}><summary>output${p.result.ok ? "" : " (failed)"}</summary><div class="body">${mdHtml(p.result.output)}</div></details>` +
-              (p.result.media?.length ? `<div class="media">${mediaHtml(p.result.media)}</div>` : "")
+              (p.result.media?.length
+                ? `<div class="media">${mediaHtml(p.result.media)}</div>`
+                : "")
             : `<p class="pending">no output</p>`) +
           `</article>`,
       );
@@ -305,7 +387,10 @@ export function shareSession(sessionId: string, outPath: string): ShareResult {
   const t = theme() as unknown as Record<string, string>;
   const dark = lum(t.inputBg ?? "#000") < 0.5;
   const title = s.title?.trim() || `fox session ${s.id}`;
-  const when = new Date(s.created_at).toISOString().replace("T", " ").slice(0, 16);
+  const when = new Date(s.created_at)
+    .toISOString()
+    .replace("T", " ")
+    .slice(0, 16);
 
   const html = `<!doctype html>
 <html lang="en" data-theme="${dark ? "dark" : "light"}">

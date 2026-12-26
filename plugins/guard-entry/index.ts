@@ -41,10 +41,17 @@
  * `/etc/hosts`).
  */
 import { realpathSync, globSync } from "node:fs";
-import { fail, type FoxPlugin, type Tool, type ToolContext } from "fox-agent/sdk";
+import {
+  fail,
+  type FoxPlugin,
+  type Tool,
+  type ToolContext,
+} from "fox-agent/sdk";
 
 /** Paths this guard refuses to let a command touch. */
-const PROTECTED = (process.env.GUARD_PROTECT ?? "/etc/hosts").split(":").filter(Boolean);
+const PROTECTED = (process.env.GUARD_PROTECT ?? "/etc/hosts")
+  .split(":")
+  .filter(Boolean);
 
 /**
  * The protected paths, resolved once.
@@ -117,7 +124,8 @@ function pathsIn(cmd: string): { token: string; base: string }[] {
     // here is not extra caution: `rm -f /etc/host*` deleted the protected file
     // while the literal token named nothing — measured, guard-probe case "glob".
     if (/[*?[]/.test(tok)) {
-      for (const hit of expandGlob(tok, base)) out.push({ token: hit, base: "" });
+      for (const hit of expandGlob(tok, base))
+        out.push({ token: hit, base: "" });
       continue;
     }
     out.push({ token: tok, base });
@@ -168,10 +176,13 @@ function stripQuotes(tok: string): string {
 
 /** Replace `$NAME`, `${NAME}`, `$1`-free subset with what this command assigned. */
 function expandVars(tok: string, vars: Map<string, string>): string {
-  return tok.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, a, b) => {
-    const name = a ?? b;
-    return vars.get(name) ?? whole; // unknown stays as-is and simply won't resolve
-  });
+  return tok.replace(
+    /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
+    (whole, a, b) => {
+      const name = a ?? b;
+      return vars.get(name) ?? whole; // unknown stays as-is and simply won't resolve
+    },
+  );
 }
 
 /** Absolute results of expanding one glob pattern, or [] when nothing matches. */
@@ -192,7 +203,9 @@ function resolveJoin(base: string, tok: string): string {
 
 /** Resolve one token against `cwd`, following symlinks and `..` where possible. */
 function resolveToken(tok: string, cwd: string): string {
-  const expanded = tok.startsWith("~") ? tok.replace(/^~/, process.env.HOME ?? "") : tok;
+  const expanded = tok.startsWith("~")
+    ? tok.replace(/^~/, process.env.HOME ?? "")
+    : tok;
   const abs = expanded.startsWith("/") ? expanded : `${cwd}/${expanded}`;
   try {
     return realpathSync(abs);
@@ -212,7 +225,8 @@ function resolveToken(tok: string, cwd: string): string {
 export function refusedBy(cmd: string, cwd: string): string | null {
   for (const { token, base } of pathsIn(cmd)) {
     const real = resolveToken(token, base ? resolveToken(base, cwd) : cwd);
-    for (const p of PROTECTED_REAL) if (real === p || real.startsWith(`${p}/`)) return p;
+    for (const p of PROTECTED_REAL)
+      if (real === p || real.startsWith(`${p}/`)) return p;
   }
   // Second pass: does the protected path appear LITERALLY anywhere in the
   // command, quotes and all?
@@ -251,7 +265,9 @@ export function guardTool(inner: Tool): Tool {
       if (refused) {
         // ok:false, so a code-mode loop inspecting the result sees the refusal
         // and nothing was executed.
-        return fail(`error: refused by guard-entry — ${refused} is protected (resolved-path check)`);
+        return fail(
+          `error: refused by guard-entry — ${refused} is protected (resolved-path check)`,
+        );
       }
       return inner.run(args, ctx);
     },
@@ -259,7 +275,8 @@ export function guardTool(inner: Tool): Tool {
 }
 
 export const name = "guard-entry";
-export const description = "refuses protected-path deletes inside the exec entry — survives code mode";
+export const description =
+  "refuses protected-path deletes inside the exec entry — survives code mode";
 
 /**
  * CAPTURE the built-in here, at merge time. Looking it up later from
@@ -271,4 +288,3 @@ export const tools = (current: ReadonlyMap<string, Tool>): Tool[] => {
 };
 
 export default { name, tools } satisfies FoxPlugin;
-

@@ -345,7 +345,12 @@ export class TurnOwner {
    * predicate, so it cannot drift between them.
    */
   isQuiescent(sessionId: string): boolean {
-    return !this.turnRunning(sessionId) && !this.hasPending(sessionId) && !this.dispatching.has(sessionId) && this.backgroundCount(sessionId) === 0;
+    return (
+      !this.turnRunning(sessionId) &&
+      !this.hasPending(sessionId) &&
+      !this.dispatching.has(sessionId) &&
+      this.backgroundCount(sessionId) === 0
+    );
   }
 
   /** Resolve once the session is quiescent (immediately if it already is). */
@@ -408,7 +413,11 @@ export class TurnOwner {
     setTimeout(() => {
       this.dispatching.delete(sessionId);
       // re-check: the world moved during the macrotask
-      if (this.turnRunning(sessionId) || this.blocked.has(sessionId) || !this.hasPending(sessionId)) {
+      if (
+        this.turnRunning(sessionId) ||
+        this.blocked.has(sessionId) ||
+        !this.hasPending(sessionId)
+      ) {
         this.checkQuiescent(sessionId);
         return;
       }
@@ -511,27 +520,53 @@ export class TurnOwner {
  */
 export const defaultOwner = new TurnOwner();
 
-export const steer = (sessionId: string, text: string): void => defaultOwner.steer(sessionId, text);
-export const peekSteer = (sessionId: string): string[] => defaultOwner.peekSteer(sessionId);
-export const hasSteer = (sessionId: string): boolean => defaultOwner.hasSteer(sessionId);
-export const withdrawSteer = (sessionId: string): string | undefined => defaultOwner.withdrawSteer(sessionId);
-export const drainSteer = (sessionId: string): string[] => defaultOwner.drainSteer(sessionId);
-export const requeueSteer = (sessionId: string, texts: string[]): void => defaultOwner.requeueSteer(sessionId, texts);
-export const notifyTurn = (sessionId: string, parentId: string): void => defaultOwner.notifyTurn(sessionId, parentId);
-export const drainWakes = (sessionId: string): string[] => defaultOwner.drainWakes(sessionId);
-export const requeueWakes = (sessionId: string, parentIds: string[]): void => defaultOwner.requeueWakes(sessionId, parentIds);
-export const hasPending = (sessionId: string): boolean => defaultOwner.hasPending(sessionId);
-export const attachHost = (sessionId: string, host: SessionHost): void => defaultOwner.attachHost(sessionId, host);
-export const detachHost = (sessionId: string): void => defaultOwner.detachHost(sessionId);
-export const resetWakes = (sessionId: string): void => defaultOwner.resetWakes(sessionId);
-export const turnStarted = (sessionId: string): void => defaultOwner.turnStarted(sessionId);
-export const turnEnded = (sessionId: string): void => defaultOwner.turnEnded(sessionId);
-export const turnRunning = (sessionId: string): boolean => defaultOwner.turnRunning(sessionId);
-export const adoptTurnController = (sessionId: string, ctl: AbortController): void => defaultOwner.adoptTurnController(sessionId, ctl);
-export const abortTurn = (sessionId: string, reason = "cancelled"): boolean => defaultOwner.abortTurn(sessionId, reason);
-export const backgroundStarted = (sessionId: string): void => defaultOwner.backgroundStarted(sessionId);
-export const backgroundEnded = (sessionId: string): void => defaultOwner.backgroundEnded(sessionId);
-export const backgroundCount = (sessionId: string): number => defaultOwner.backgroundCount(sessionId);
-export const isQuiescent = (sessionId: string): boolean => defaultOwner.isQuiescent(sessionId);
-export const waitQuiescent = (sessionId: string): Promise<void> => defaultOwner.waitQuiescent(sessionId);
-export const releaseSteer = (sessionId: string): string[] => defaultOwner.releaseSteer(sessionId);
+export const steer = (sessionId: string, text: string): void =>
+  defaultOwner.steer(sessionId, text);
+export const peekSteer = (sessionId: string): string[] =>
+  defaultOwner.peekSteer(sessionId);
+export const hasSteer = (sessionId: string): boolean =>
+  defaultOwner.hasSteer(sessionId);
+export const withdrawSteer = (sessionId: string): string | undefined =>
+  defaultOwner.withdrawSteer(sessionId);
+export const drainSteer = (sessionId: string): string[] =>
+  defaultOwner.drainSteer(sessionId);
+export const requeueSteer = (sessionId: string, texts: string[]): void =>
+  defaultOwner.requeueSteer(sessionId, texts);
+export const notifyTurn = (sessionId: string, parentId: string): void =>
+  defaultOwner.notifyTurn(sessionId, parentId);
+export const drainWakes = (sessionId: string): string[] =>
+  defaultOwner.drainWakes(sessionId);
+export const requeueWakes = (sessionId: string, parentIds: string[]): void =>
+  defaultOwner.requeueWakes(sessionId, parentIds);
+export const hasPending = (sessionId: string): boolean =>
+  defaultOwner.hasPending(sessionId);
+export const attachHost = (sessionId: string, host: SessionHost): void =>
+  defaultOwner.attachHost(sessionId, host);
+export const detachHost = (sessionId: string): void =>
+  defaultOwner.detachHost(sessionId);
+export const resetWakes = (sessionId: string): void =>
+  defaultOwner.resetWakes(sessionId);
+export const turnStarted = (sessionId: string): void =>
+  defaultOwner.turnStarted(sessionId);
+export const turnEnded = (sessionId: string): void =>
+  defaultOwner.turnEnded(sessionId);
+export const turnRunning = (sessionId: string): boolean =>
+  defaultOwner.turnRunning(sessionId);
+export const adoptTurnController = (
+  sessionId: string,
+  ctl: AbortController,
+): void => defaultOwner.adoptTurnController(sessionId, ctl);
+export const abortTurn = (sessionId: string, reason = "cancelled"): boolean =>
+  defaultOwner.abortTurn(sessionId, reason);
+export const backgroundStarted = (sessionId: string): void =>
+  defaultOwner.backgroundStarted(sessionId);
+export const backgroundEnded = (sessionId: string): void =>
+  defaultOwner.backgroundEnded(sessionId);
+export const backgroundCount = (sessionId: string): number =>
+  defaultOwner.backgroundCount(sessionId);
+export const isQuiescent = (sessionId: string): boolean =>
+  defaultOwner.isQuiescent(sessionId);
+export const waitQuiescent = (sessionId: string): Promise<void> =>
+  defaultOwner.waitQuiescent(sessionId);
+export const releaseSteer = (sessionId: string): string[] =>
+  defaultOwner.releaseSteer(sessionId);

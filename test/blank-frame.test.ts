@@ -37,16 +37,26 @@ const H = 30;
 
 /** A minimal but faithful itemRows: wrap at width, chip on the first row. */
 function makeRenderers() {
-  const { wrapText } = require("../src/tui/wrap.ts") as typeof import("../src/tui/wrap.ts");
-  const { itemEdgeSpan, chipGutter } = require("../src/tui/layout.ts") as typeof import("../src/tui/layout.ts");
-  const buildRows = (item: Item, width: number): { rows: Row[]; span: [number, number]; visible: Row[] } => {
-    const seq = item.seq !== undefined && !item.markerCont ? item.seq : undefined;
+  const { wrapText } =
+    require("../src/tui/wrap.ts") as typeof import("../src/tui/wrap.ts");
+  const { itemEdgeSpan, chipGutter } =
+    require("../src/tui/layout.ts") as typeof import("../src/tui/layout.ts");
+  const buildRows = (
+    item: Item,
+    width: number,
+  ): { rows: Row[]; span: [number, number]; visible: Row[] } => {
+    const seq =
+      item.seq !== undefined && !item.markerCont ? item.seq : undefined;
     const firstReserve = seq !== undefined ? chipGutter(seq) - 1 : 0;
     const rows: Row[] = [];
     const text = item.text ?? "";
     const lines = text.split("\n");
     for (const line of lines) {
-      const wrapped = wrapText(line, width, firstReserve && rows.length === 0 ? { firstReserve } : undefined);
+      const wrapped = wrapText(
+        line,
+        width,
+        firstReserve && rows.length === 0 ? { firstReserve } : undefined,
+      );
       for (const w of wrapped) rows.push({ segs: [{ t: w }] });
     }
     if (!rows.length) rows.push({ segs: [] });
@@ -72,13 +82,17 @@ interface Rig {
 
 async function makeRig(id: string): Promise<Rig> {
   const db = await import("../src/store/db.ts");
-  const { VirtualTranscript, arrayItemSource, concatSources, overlaySources } = await import("../src/tui/transcript.ts");
+  const { VirtualTranscript, arrayItemSource, concatSources, overlaySources } =
+    await import("../src/tui/transcript.ts");
   const { computeFrame } = await import("../src/tui/layout.ts");
   const { projectDisplay } = await import("../src/context/display.ts");
   const { buildRows, countRows } = makeRenderers();
 
   let countRev = 0;
-  const countCache = new Map<number, import("../src/tui/layout.ts").CountEntry>();
+  const countCache = new Map<
+    number,
+    import("../src/tui/layout.ts").CountEntry
+  >();
   const transcript = new VirtualTranscript(
     {
       key: (seq, slot) => seq * 4 + slot,
@@ -97,8 +111,13 @@ async function makeRig(id: string): Promise<Rig> {
 
   const frame = (stick: boolean) => {
     const chrome: Item[] = [];
-    const settled = concatSources([arrayItemSource(chrome, (it, w) => buildRows(it, w).visible, countRows), transcript]);
-    const source = overlaySources(settled, [arrayItemSource(overlay, (it, w) => buildRows(it, w).visible, countRows)]);
+    const settled = concatSources([
+      arrayItemSource(chrome, (it, w) => buildRows(it, w).visible, countRows),
+      transcript,
+    ]);
+    const source = overlaySources(settled, [
+      arrayItemSource(overlay, (it, w) => buildRows(it, w).visible, countRows),
+    ]);
     const fr = computeFrame({
       W,
       H,
@@ -107,8 +126,10 @@ async function makeRig(id: string): Promise<Rig> {
       scrollbar: true,
       source,
       streamText,
-      renderStream: (text, w) => buildRows({ k: -4, kind: "md", text } as Item, w).visible,
-      countStream: (text, w) => countRows({ k: -4, kind: "md", text } as Item, w),
+      renderStream: (text, w) =>
+        buildRows({ k: -4, kind: "md", text } as Item, w).visible,
+      countStream: (text, w) =>
+        countRows({ k: -4, kind: "md", text } as Item, w),
       inputRows: 1,
       caretRow: 0,
       INPUT_MAX_ROWS: 6,
@@ -137,17 +158,35 @@ async function makeRig(id: string): Promise<Rig> {
 }
 
 /** Assert the frame's window covers the viewport whenever content overflows. */
-function expectCovered(fr: import("../src/tui/layout.ts").Frame, label: string): void {
+function expectCovered(
+  fr: import("../src/tui/layout.ts").Frame,
+  label: string,
+): void {
   const covered = fr.rows.length - fr.winOffset;
   if (fr.total >= fr.vh) {
-    expect(covered, `${label}: window covers viewport (total=${fr.total} vh=${fr.vh} scrollTop=${fr.scrollTop} winOffset=${fr.winOffset} rows=${fr.rows.length})`).toBeGreaterThanOrEqual(fr.vh);
+    expect(
+      covered,
+      `${label}: window covers viewport (total=${fr.total} vh=${fr.vh} scrollTop=${fr.scrollTop} winOffset=${fr.winOffset} rows=${fr.rows.length})`,
+    ).toBeGreaterThanOrEqual(fr.vh);
   }
 }
 
-async function seedLong(db: typeof import("../src/store/db.ts"), id: string, n: number): Promise<void> {
+async function seedLong(
+  db: typeof import("../src/store/db.ts"),
+  id: string,
+  n: number,
+): Promise<void> {
   for (let i = 0; i < n; i++) {
-    db.appendMessage(id, { role: "user", content: `question ${i} with a bit of text to wrap`, tokens: 5 });
-    db.appendMessage(id, { role: "assistant", content: `answer ${i} `.repeat(20), tokens: 5 });
+    db.appendMessage(id, {
+      role: "user",
+      content: `question ${i} with a bit of text to wrap`,
+      tokens: 5,
+    });
+    db.appendMessage(id, {
+      role: "assistant",
+      content: `answer ${i} `.repeat(20),
+      tokens: 5,
+    });
   }
 }
 
@@ -168,12 +207,17 @@ describe("blank transcript repro", () => {
       role: "assistant",
       content: "",
       tokens: 5,
-      tool_calls: JSON.stringify([{ id: "call_big", name: "exec", arguments: '{"cmd":"yes"}' }]),
+      tool_calls: JSON.stringify([
+        { id: "call_big", name: "exec", arguments: '{"cmd":"yes"}' },
+      ]),
     });
     db.appendMessage(s.id, {
       role: "tool",
       tool_call_id: "call_big",
-      content: Array.from({ length: 8000 }, (_, i) => `output line ${i} with some content`).join("\n"),
+      content: Array.from(
+        { length: 8000 },
+        (_, i) => `output line ${i} with some content`,
+      ).join("\n"),
       tokens: 5,
     });
     rig.transcript.refresh();
@@ -181,7 +225,8 @@ describe("blank transcript repro", () => {
     rig.bump();
 
     // frames as the layout would produce them across the landing
-    for (let f = 0; f < 3; f++) expectCovered(rig.frame(true), `big result frame ${f}`);
+    for (let f = 0; f < 3; f++)
+      expectCovered(rig.frame(true), `big result frame ${f}`);
   });
 
   test("a ctx replace shrinking a big node to nothing never blanks the window", async () => {
@@ -189,7 +234,13 @@ describe("blank transcript repro", () => {
     const s = db.createSession(dir, "m1");
     await seedLong(db, s.id, 40);
     // one huge assistant message in the middle
-    const big = db.appendMessage(s.id, { role: "assistant", content: Array.from({ length: 4000 }, (_, i) => `big line ${i}`).join("\n"), tokens: 5 });
+    const big = db.appendMessage(s.id, {
+      role: "assistant",
+      content: Array.from({ length: 4000 }, (_, i) => `big line ${i}`).join(
+        "\n",
+      ),
+      tokens: 5,
+    });
     const bigSeq = big.seq;
     await seedLong(db, s.id, 5);
     const rig = await makeRig(s.id);
@@ -199,12 +250,20 @@ describe("blank transcript repro", () => {
 
     // replace the big node with a one-liner (a compaction-style op, the
     // append-only store never rewrites: the projection replaces)
-    db.appendOps(s.id, [{ kind: "replace" as const, id: bigSeq, content: "short now", version: 1 }]);
+    db.appendOps(s.id, [
+      {
+        kind: "replace" as const,
+        id: bigSeq,
+        content: "short now",
+        version: 1,
+      },
+    ]);
     rig.transcript.refresh();
     for (const _k of rig.transcript.takeInvalidatedKeys()) rig.bump();
     rig.bump();
 
-    for (let f = 0; f < 3; f++) expectCovered(rig.frame(true), `after replace frame ${f}`);
+    for (let f = 0; f < 3; f++)
+      expectCovered(rig.frame(true), `after replace frame ${f}`);
   });
 
   test("expanding then collapsing a huge tool body keeps the window covered", async () => {
@@ -215,7 +274,9 @@ describe("blank transcript repro", () => {
       role: "assistant",
       content: "",
       tokens: 5,
-      tool_calls: JSON.stringify([{ id: "call_x", name: "exec", arguments: '{"cmd":"yes"}' }]),
+      tool_calls: JSON.stringify([
+        { id: "call_x", name: "exec", arguments: '{"cmd":"yes"}' },
+      ]),
     });
     const toolRow = db.appendMessage(s.id, {
       role: "tool",
@@ -225,12 +286,20 @@ describe("blank transcript repro", () => {
     });
     const toolSeq = toolRow.seq;
 
-    const { VirtualTranscript, arrayItemSource, concatSources, overlaySources } = await import("../src/tui/transcript.ts");
+    const {
+      VirtualTranscript,
+      arrayItemSource,
+      concatSources,
+      overlaySources,
+    } = await import("../src/tui/transcript.ts");
     const { computeFrame } = await import("../src/tui/layout.ts");
     const { projectDisplay } = await import("../src/context/display.ts");
     const { buildRows, countRows } = makeRenderers();
     let countRev = 0;
-    const countCache = new Map<number, import("../src/tui/layout.ts").CountEntry>();
+    const countCache = new Map<
+      number,
+      import("../src/tui/layout.ts").CountEntry
+    >();
     let expanded = false;
     const transcript = new VirtualTranscript(
       {
@@ -247,8 +316,17 @@ describe("blank transcript repro", () => {
     const overlay: Item[] = [];
     let scrollTop = 0;
     const frame = (stick: boolean) => {
-      const settled = concatSources([arrayItemSource([], (it, w) => buildRows(it, w).visible, countRows), transcript]);
-      const source = overlaySources(settled, [arrayItemSource(overlay, (it, w) => buildRows(it, w).visible, countRows)]);
+      const settled = concatSources([
+        arrayItemSource([], (it, w) => buildRows(it, w).visible, countRows),
+        transcript,
+      ]);
+      const source = overlaySources(settled, [
+        arrayItemSource(
+          overlay,
+          (it, w) => buildRows(it, w).visible,
+          countRows,
+        ),
+      ]);
       const fr = computeFrame({
         W,
         H,
@@ -277,13 +355,15 @@ describe("blank transcript repro", () => {
     expanded = true;
     transcript.setAllExpanded(true);
     countRev++;
-    for (let f = 0; f < 3; f++) expectCovered(frame(true), `expanded frame ${f}`);
+    for (let f = 0; f < 3; f++)
+      expectCovered(frame(true), `expanded frame ${f}`);
 
     // collapse again
     expanded = false;
     transcript.setAllExpanded(false);
     countRev++;
-    for (let f = 0; f < 3; f++) expectCovered(frame(true), `recollapsed frame ${f}`);
+    for (let f = 0; f < 3; f++)
+      expectCovered(frame(true), `recollapsed frame ${f}`);
   });
 
   test("count and render agree per slot across expansion (the tear invariant)", async () => {
@@ -301,12 +381,17 @@ describe("blank transcript repro", () => {
       role: "assistant",
       content: "",
       tokens: 5,
-      tool_calls: JSON.stringify([{ id: "call_y", name: "exec", arguments: '{"cmd":"yes"}' }]),
+      tool_calls: JSON.stringify([
+        { id: "call_y", name: "exec", arguments: '{"cmd":"yes"}' },
+      ]),
     });
     const toolRow = db.appendMessage(s.id, {
       role: "tool",
       tool_call_id: "call_y",
-      content: Array.from({ length: 300 }, (_, i) => `line ${i} with some words`).join("\n"),
+      content: Array.from(
+        { length: 300 },
+        (_, i) => `line ${i} with some words`,
+      ).join("\n"),
       tokens: 5,
     });
     const toolSeq = toolRow.seq;
@@ -334,7 +419,10 @@ describe("blank transcript repro", () => {
         for (let i = 0; i < transcript.length; i++) {
           const c = transcript.countAt(i, W);
           const r = transcript.renderAt(i, W).length;
-          expect(r, `${label} pass ${pass} slot ${i}: render rows == count rows`).toBe(c);
+          expect(
+            r,
+            `${label} pass ${pass} slot ${i}: render rows == count rows`,
+          ).toBe(c);
         }
       }
     };
@@ -357,15 +445,27 @@ describe("blank transcript repro", () => {
     const db = await import("../src/store/db.ts");
     const s = db.createSession(dir, "m1");
     await seedLong(db, s.id, 10);
-    const big = db.appendMessage(s.id, { role: "assistant", content: Array.from({ length: 3000 }, (_, i) => `huge ${i}`).join("\n"), tokens: 5 });
+    const big = db.appendMessage(s.id, {
+      role: "assistant",
+      content: Array.from({ length: 3000 }, (_, i) => `huge ${i}`).join("\n"),
+      tokens: 5,
+    });
     await seedLong(db, s.id, 3);
 
-    const { VirtualTranscript, arrayItemSource, concatSources, overlaySources } = await import("../src/tui/transcript.ts");
+    const {
+      VirtualTranscript,
+      arrayItemSource,
+      concatSources,
+      overlaySources,
+    } = await import("../src/tui/transcript.ts");
     const { computeFrame } = await import("../src/tui/layout.ts");
     const { projectDisplay } = await import("../src/context/display.ts");
     const { buildRows, countRows } = makeRenderers();
     let countRev = 0;
-    const countCache = new Map<number, import("../src/tui/layout.ts").CountEntry>();
+    const countCache = new Map<
+      number,
+      import("../src/tui/layout.ts").CountEntry
+    >();
     const transcript = new VirtualTranscript(
       {
         key: (seq, slot) => seq * 4 + slot,
@@ -381,8 +481,17 @@ describe("blank transcript repro", () => {
     const overlay: Item[] = [];
     let scrollTop = 0;
     const frame = (stick: boolean) => {
-      const settled = concatSources([arrayItemSource([], (it, w) => buildRows(it, w).visible, countRows), transcript]);
-      const source = overlaySources(settled, [arrayItemSource(overlay, (it, w) => buildRows(it, w).visible, countRows)]);
+      const settled = concatSources([
+        arrayItemSource([], (it, w) => buildRows(it, w).visible, countRows),
+        transcript,
+      ]);
+      const source = overlaySources(settled, [
+        arrayItemSource(
+          overlay,
+          (it, w) => buildRows(it, w).visible,
+          countRows,
+        ),
+      ]);
       const fr = computeFrame({
         W,
         H,
@@ -414,8 +523,13 @@ describe("blank transcript repro", () => {
     db.appendOps(s.id, [{ kind: "delete" as const, ids: [big.seq] }]);
     transcript.refresh(); // the virtual source drops the slot...
     const poisoned = frame(true); // ...but layout's pass-1 memo does not
-    const impossible = poisoned.total > poisoned.vh && poisoned.rows.length - poisoned.winOffset < poisoned.vh;
-    expect(impossible, `poisoned frame is detectable (total=${poisoned.total} vh=${poisoned.vh} covered=${poisoned.rows.length - poisoned.winOffset})`).toBe(true);
+    const impossible =
+      poisoned.total > poisoned.vh &&
+      poisoned.rows.length - poisoned.winOffset < poisoned.vh;
+    expect(
+      impossible,
+      `poisoned frame is detectable (total=${poisoned.total} vh=${poisoned.vh} covered=${poisoned.rows.length - poisoned.winOffset})`,
+    ).toBe(true);
 
     // the heal: drop the count caches and bump the version
     countCache.clear();
@@ -440,14 +554,18 @@ describe("scroll-up on-demand loading", () => {
     // scroll to the very top: the window must render the FIRST items' text
     rig.setScroll(0);
     const top = rig.frame(false);
-    const text = top.rows.map((r) => r.segs.map((x) => x.t).join("")).join("\n");
+    const text = top.rows
+      .map((r) => r.segs.map((x) => x.t).join(""))
+      .join("\n");
     expect(text.length, "top window has visible text").toBeGreaterThan(0);
     expect(text).toContain("question 0");
 
     // scroll to the middle
     rig.setScroll(Math.floor(top.total / 2));
     const mid = rig.frame(false);
-    const midText = mid.rows.map((r) => r.segs.map((x) => x.t).join("")).join("\n");
+    const midText = mid.rows
+      .map((r) => r.segs.map((x) => x.t).join(""))
+      .join("\n");
     expect(midText.length, "middle window has visible text").toBeGreaterThan(0);
   });
 
@@ -468,7 +586,10 @@ describe("scroll-up on-demand loading", () => {
     rig.setScroll(0);
     const fr = rig.frame(false);
     const text = fr.rows.map((r) => r.segs.map((x) => x.t).join("")).join("\n");
-    expect(text.length, "stale-geometry top window still has text").toBeGreaterThan(0);
+    expect(
+      text.length,
+      "stale-geometry top window still has text",
+    ).toBeGreaterThan(0);
   });
 
   test("scrolled up while a turn streams at the bottom: the viewport keeps rendering", async () => {
@@ -494,20 +615,42 @@ describe("scroll-up on-demand loading", () => {
       // streamV bumps on every delta; countRev does NOT (the tail is uncached)
       const fr = rig.frame(false);
       expectCovered(fr, `stream step ${step}`);
-      const text = fr.rows.slice(fr.winOffset, fr.winOffset + fr.vh).map((r) => r.segs.map((x) => x.t).join("")).join("").trim();
-      expect(text.length, `stream step ${step}: viewport has content`).toBeGreaterThan(0);
+      const text = fr.rows
+        .slice(fr.winOffset, fr.winOffset + fr.vh)
+        .map((r) => r.segs.map((x) => x.t).join(""))
+        .join("")
+        .trim();
+      expect(
+        text.length,
+        `stream step ${step}: viewport has content`,
+      ).toBeGreaterThan(0);
 
       if (step % 20 === 19) {
         // a tool pair settles into the overlay and the stream clears
         rig.setStream(null);
         stream = "";
-        rig.overlay.push({ k: 1000 + step, kind: "toolhead", text: `» exec step ${step}` } as Item);
-        rig.overlay.push({ k: 2000 + step, kind: "toolbody", text: `output ${step} `.repeat(40) } as Item);
+        rig.overlay.push({
+          k: 1000 + step,
+          kind: "toolhead",
+          text: `» exec step ${step}`,
+        } as Item);
+        rig.overlay.push({
+          k: 2000 + step,
+          kind: "toolbody",
+          text: `output ${step} `.repeat(40),
+        } as Item);
         rig.bump(); // bumpItems: countRev++ + itemsV++
         const fr2 = rig.frame(false);
         expectCovered(fr2, `tool step ${step}`);
-        const t2 = fr2.rows.slice(fr2.winOffset, fr2.winOffset + fr2.vh).map((r) => r.segs.map((x) => x.t).join("")).join("").trim();
-        expect(t2.length, `tool step ${step}: viewport has content`).toBeGreaterThan(0);
+        const t2 = fr2.rows
+          .slice(fr2.winOffset, fr2.winOffset + fr2.vh)
+          .map((r) => r.segs.map((x) => x.t).join(""))
+          .join("")
+          .trim();
+        expect(
+          t2.length,
+          `tool step ${step}: viewport has content`,
+        ).toBeGreaterThan(0);
       }
     }
   });
@@ -530,8 +673,15 @@ describe("scroll-up on-demand loading", () => {
       rig.setStream(stream);
       const fr = rig.frame(true); // stuck to the bottom, following the tail
       expectCovered(fr, `flip step ${step}`);
-      const text = fr.rows.slice(fr.winOffset, fr.winOffset + fr.vh).map((r) => r.segs.map((x) => x.t).join("")).join("").trim();
-      expect(text.length, `flip step ${step}: viewport has content (sb=${fr.sbShowing} w=${fr.contentWidth})`).toBeGreaterThan(0);
+      const text = fr.rows
+        .slice(fr.winOffset, fr.winOffset + fr.vh)
+        .map((r) => r.segs.map((x) => x.t).join(""))
+        .join("")
+        .trim();
+      expect(
+        text.length,
+        `flip step ${step}: viewport has content (sb=${fr.sbShowing} w=${fr.contentWidth})`,
+      ).toBeGreaterThan(0);
     }
   });
 });

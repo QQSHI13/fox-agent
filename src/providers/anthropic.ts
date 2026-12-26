@@ -3,10 +3,20 @@
 // re-paying for the stable prefix.
 import { streamText, jsonSchema, type ToolSet } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
-import type { ChatMessage, ProviderConfig, StreamEvent, ToolDef } from "./types.ts";
+import type {
+  ChatMessage,
+  ProviderConfig,
+  StreamEvent,
+  ToolDef,
+} from "./types.ts";
 import { streamFailure, TruncatedStreamError } from "../core/errors.ts";
 import { startWatchdog } from "./watchdog.ts";
-import { reasoningProviderOptions, samplingOptions, outputTokenOptions, streamErrorSink } from "./index.ts";
+import {
+  reasoningProviderOptions,
+  samplingOptions,
+  outputTokenOptions,
+  streamErrorSink,
+} from "./index.ts";
 import { toModelMessages } from "./convert.ts";
 
 const CACHE_OFF = process.env.FOX_AGENT_ANTHROPIC_CACHE === "0";
@@ -20,12 +30,18 @@ export async function* streamChat(
   const provider = createAnthropic({
     baseURL: cfg.baseUrl || undefined,
     apiKey: cfg.apiKey,
-    ...(cfg.headers && Object.keys(cfg.headers).length ? { headers: cfg.headers } : {}),
+    ...(cfg.headers && Object.keys(cfg.headers).length
+      ? { headers: cfg.headers }
+      : {}),
   });
   const model = provider.languageModel(cfg.model);
 
   const toolSet: ToolSet = {};
-  for (const t of tools) toolSet[t.name] = { description: t.description, inputSchema: jsonSchema(t.parameters as never) };
+  for (const t of tools)
+    toolSet[t.name] = {
+      description: t.description,
+      inputSchema: jsonSchema(t.parameters as never),
+    };
 
   const wd = startWatchdog(cfg.requestTimeoutMs, signal);
   // true once any part has arrived: a later failure cut off a streamed answer,
@@ -44,11 +60,15 @@ export async function* streamChat(
     // gets reused is the one below it — the last stable history message.
     // Everything up to there stays a cached prefix.
     if (!CACHE_OFF && sysText) {
-      (rest[rest.length - 1] as { providerOptions?: Record<string, unknown> }).providerOptions = {
+      (
+        rest[rest.length - 1] as { providerOptions?: Record<string, unknown> }
+      ).providerOptions = {
         anthropic: { cacheControl: { type: "ephemeral" } },
       };
       if (rest.length > 1) {
-        (rest[rest.length - 2] as { providerOptions?: Record<string, unknown> }).providerOptions = {
+        (
+          rest[rest.length - 2] as { providerOptions?: Record<string, unknown> }
+        ).providerOptions = {
           anthropic: { cacheControl: { type: "ephemeral" } },
         };
       }
@@ -88,7 +108,10 @@ export async function* streamChat(
             call: {
               id: part.toolCallId,
               name: part.toolName,
-              arguments: typeof part.input === "string" ? part.input : JSON.stringify(part.input ?? {}),
+              arguments:
+                typeof part.input === "string"
+                  ? part.input
+                  : JSON.stringify(part.input ?? {}),
             },
           };
           break;
@@ -103,7 +126,8 @@ export async function* streamChat(
               completion_tokens: part.totalUsage.outputTokens ?? 0,
               // input re-sent from the prefix cache: the part of the bill that
               // stops getting charged once a prompt has been seen before
-              cached_tokens: part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
+              cached_tokens:
+                part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
             };
           break;
       }

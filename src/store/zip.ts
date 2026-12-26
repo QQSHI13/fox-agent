@@ -12,7 +12,12 @@
  * buffered, so sizes are known upfront).
  */
 
-import { deflateRawSync, inflateRawSync, createDeflateRaw, createInflateRaw } from "node:zlib";
+import {
+  deflateRawSync,
+  inflateRawSync,
+  createDeflateRaw,
+  createInflateRaw,
+} from "node:zlib";
 import { openSync, closeSync, readSync, writeSync, statSync } from "node:fs";
 
 /** Streaming chunk size. Peak memory for a stream is this, not the file size. */
@@ -30,7 +35,8 @@ const CRC_TABLE = (() => {
 
 function crc32(buf: Uint8Array): number {
   let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  for (let i = 0; i < buf.length; i++)
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
@@ -38,8 +44,14 @@ function crc32(buf: Uint8Array): number {
 function dosTime(ms: number): { time: number; date: number } {
   const d = new Date(ms);
   return {
-    time: ((d.getHours() & 0x1f) << 11) | ((d.getMinutes() & 0x3f) << 5) | ((d.getSeconds() / 2) & 0x1f),
-    date: (((d.getFullYear() - 1980) & 0x7f) << 9) | (((d.getMonth() + 1) & 0xf) << 5) | (d.getDate() & 0x1f),
+    time:
+      ((d.getHours() & 0x1f) << 11) |
+      ((d.getMinutes() & 0x3f) << 5) |
+      ((d.getSeconds() / 2) & 0x1f),
+    date:
+      (((d.getFullYear() - 1980) & 0x7f) << 9) |
+      (((d.getMonth() + 1) & 0xf) << 5) |
+      (d.getDate() & 0x1f),
   };
 }
 
@@ -56,7 +68,12 @@ export function zipSync(entries: ZipEntry[], mtimeMs = Date.now()): Uint8Array {
   const central: Uint8Array[] = [];
   let offset = 0;
   const u16 = (v: number) => [v & 0xff, (v >>> 8) & 0xff];
-  const u32 = (v: number) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+  const u32 = (v: number) => [
+    v & 0xff,
+    (v >>> 8) & 0xff,
+    (v >>> 16) & 0xff,
+    (v >>> 24) & 0xff,
+  ];
 
   for (const e of entries) {
     const name = enc.encode(e.name);
@@ -69,14 +86,38 @@ export function zipSync(entries: ZipEntry[], mtimeMs = Date.now()): Uint8Array {
       data = e.data;
     }
     const local = new Uint8Array([
-      ...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(method), ...u16(time), ...u16(date),
-      ...u32(crc), ...u32(data.length), ...u32(e.data.length), ...u16(name.length), ...u16(0),
+      ...u32(0x04034b50),
+      ...u16(20),
+      ...u16(0),
+      ...u16(method),
+      ...u16(time),
+      ...u16(date),
+      ...u32(crc),
+      ...u32(data.length),
+      ...u32(e.data.length),
+      ...u16(name.length),
+      ...u16(0),
       ...name,
     ]);
     const cd = new Uint8Array([
-      ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(method), ...u16(time), ...u16(date),
-      ...u32(crc), ...u32(data.length), ...u32(e.data.length), ...u16(name.length), ...u16(0), ...u16(0),
-      ...u16(0), ...u16(0), ...u32(0), ...u32(offset), ...name,
+      ...u32(0x02014b50),
+      ...u16(20),
+      ...u16(20),
+      ...u16(0),
+      ...u16(method),
+      ...u16(time),
+      ...u16(date),
+      ...u32(crc),
+      ...u32(data.length),
+      ...u32(e.data.length),
+      ...u16(name.length),
+      ...u16(0),
+      ...u16(0),
+      ...u16(0),
+      ...u16(0),
+      ...u32(0),
+      ...u32(offset),
+      ...name,
     ]);
     chunks.push(local, data);
     central.push(cd);
@@ -84,8 +125,14 @@ export function zipSync(entries: ZipEntry[], mtimeMs = Date.now()): Uint8Array {
   }
   const cdSize = central.reduce((n, c) => n + c.length, 0);
   const eocd = new Uint8Array([
-    ...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(entries.length), ...u16(entries.length),
-    ...u32(cdSize), ...u32(offset), ...u16(0),
+    ...u32(0x06054b50),
+    ...u16(0),
+    ...u16(0),
+    ...u16(entries.length),
+    ...u16(entries.length),
+    ...u32(cdSize),
+    ...u32(offset),
+    ...u16(0),
   ]);
   const total = offset + cdSize + eocd.length;
   const out = new Uint8Array(total);
@@ -99,17 +146,38 @@ export function zipSync(entries: ZipEntry[], mtimeMs = Date.now()): Uint8Array {
 
 /** CRC over a chunk, continuing a running value (so a file streams without buffering). */
 function crc32Chunk(buf: Uint8Array, crc: number): number {
-  for (let i = 0; i < buf.length; i++) crc = CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  for (let i = 0; i < buf.length; i++)
+    crc = CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
   return crc;
 }
 
 /** Local-header bytes for an entry, with crc/csize/usize zeroed for a later patch. */
-function localHeader(name: Uint8Array, method: number, time: number, date: number): Uint8Array {
+function localHeader(
+  name: Uint8Array,
+  method: number,
+  time: number,
+  date: number,
+): Uint8Array {
   const u16 = (v: number) => [v & 0xff, (v >>> 8) & 0xff];
-  const u32 = (v: number) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+  const u32 = (v: number) => [
+    v & 0xff,
+    (v >>> 8) & 0xff,
+    (v >>> 16) & 0xff,
+    (v >>> 24) & 0xff,
+  ];
   return new Uint8Array([
-    ...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(method), ...u16(time), ...u16(date),
-    ...u32(0), ...u32(0), ...u32(0), ...u16(name.length), ...u16(0), ...name,
+    ...u32(0x04034b50),
+    ...u16(20),
+    ...u16(0),
+    ...u16(method),
+    ...u16(time),
+    ...u16(date),
+    ...u32(0),
+    ...u32(0),
+    ...u32(0),
+    ...u16(name.length),
+    ...u16(0),
+    ...name,
   ]);
 }
 
@@ -127,11 +195,20 @@ function localHeader(name: Uint8Array, method: number, time: number, date: numbe
  * multi-GB session exports on a machine with little to spare. The wire format is
  * unchanged (still no data descriptors), so an older fox imports the result.
  */
-export async function zipFilesTo(entries: { name: string; path: string }[], outPath: string, mtimeMs = Date.now()): Promise<void> {
+export async function zipFilesTo(
+  entries: { name: string; path: string }[],
+  outPath: string,
+  mtimeMs = Date.now(),
+): Promise<void> {
   const enc = new TextEncoder();
   const { time, date } = dosTime(mtimeMs);
   const u16 = (v: number) => [v & 0xff, (v >>> 8) & 0xff];
-  const u32 = (v: number) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+  const u32 = (v: number) => [
+    v & 0xff,
+    (v >>> 8) & 0xff,
+    (v >>> 16) & 0xff,
+    (v >>> 24) & 0xff,
+  ];
   const fd = openSync(outPath, "w");
   try {
     const central: Uint8Array[] = [];
@@ -154,7 +231,8 @@ export async function zipFilesTo(entries: { name: string; path: string }[], outP
         closeSync(psrc);
       }
       const head = probe.subarray(0, probeLen);
-      const method = head.length < 64 || deflateRawSync(head).length >= head.length ? 0 : 8;
+      const method =
+        head.length < 64 || deflateRawSync(head).length >= head.length ? 0 : 8;
 
       const header = localHeader(nameBytes, method, time, date);
       const headerPos = offset;
@@ -206,7 +284,11 @@ export async function zipFilesTo(entries: { name: string; path: string }[], outP
       crc = (crc ^ 0xffffffff) >>> 0;
 
       // patch the three unknown fields into the local header
-      const hv = new DataView(header.buffer, header.byteOffset, header.byteLength);
+      const hv = new DataView(
+        header.buffer,
+        header.byteOffset,
+        header.byteLength,
+      );
       hv.setUint32(14, crc, true);
       hv.setUint32(18, csize, true);
       hv.setUint32(22, usize, true);
@@ -214,17 +296,38 @@ export async function zipFilesTo(entries: { name: string; path: string }[], outP
 
       central.push(
         new Uint8Array([
-          ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(method), ...u16(time), ...u16(date),
-          ...u32(crc), ...u32(csize), ...u32(usize), ...u16(nameBytes.length), ...u16(0), ...u16(0),
-          ...u16(0), ...u16(0), ...u32(0), ...u32(headerPos), ...nameBytes,
+          ...u32(0x02014b50),
+          ...u16(20),
+          ...u16(20),
+          ...u16(0),
+          ...u16(method),
+          ...u16(time),
+          ...u16(date),
+          ...u32(crc),
+          ...u32(csize),
+          ...u32(usize),
+          ...u16(nameBytes.length),
+          ...u16(0),
+          ...u16(0),
+          ...u16(0),
+          ...u16(0),
+          ...u32(0),
+          ...u32(headerPos),
+          ...nameBytes,
         ]),
       );
       offset = dataStart + csize;
     }
     const cdSize = central.reduce((n, c) => n + c.length, 0);
     const eocd = new Uint8Array([
-      ...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(entries.length), ...u16(entries.length),
-      ...u32(cdSize), ...u32(offset), ...u16(0),
+      ...u32(0x06054b50),
+      ...u16(0),
+      ...u16(0),
+      ...u16(entries.length),
+      ...u16(entries.length),
+      ...u32(cdSize),
+      ...u32(offset),
+      ...u16(0),
     ]);
     let p = offset;
     for (const c of [...central, eocd]) {
@@ -246,7 +349,11 @@ export async function zipFilesTo(entries: { name: string; path: string }[], outP
  * cut off the moment actual output passes what the central directory claimed.
  * The existing length + CRC checks still run afterwards.
  */
-export async function unzipEntryToFile(buf: Uint8Array, name: string, destPath: string): Promise<number> {
+export async function unzipEntryToFile(
+  buf: Uint8Array,
+  name: string,
+  destPath: string,
+): Promise<number> {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
@@ -266,12 +373,17 @@ export async function unzipEntryToFile(buf: Uint8Array, name: string, destPath: 
     const xlen = dv.getUint16(p + 30, true);
     const clen = dv.getUint16(p + 32, true);
     const lho = dv.getUint32(p + 42, true);
-    const entryName = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nlen));
+    const entryName = new TextDecoder().decode(
+      buf.subarray(p + 46, p + 46 + nlen),
+    );
     if (entryName === name) {
       assertPlausibleSize(name, csize, usize);
       const lnlen = dv.getUint16(lho + 26, true);
       const lxlen = dv.getUint16(lho + 28, true);
-      const raw = buf.subarray(lho + 30 + lnlen + lxlen, lho + 30 + lnlen + lxlen + csize);
+      const raw = buf.subarray(
+        lho + 30 + lnlen + lxlen,
+        lho + 30 + lnlen + lxlen + csize,
+      );
       const wantCrc = dv.getUint32(p + 16, true);
       const fd = openSync(destPath, "w");
       try {
@@ -294,7 +406,10 @@ export async function unzipEntryToFile(buf: Uint8Array, name: string, destPath: 
         const emit = (chunk: Uint8Array) => {
           if (failure) return;
           try {
-            if (written + chunk.length > usize) throw new Error(`zip: ${name} produced more than its declared ${usize} bytes`);
+            if (written + chunk.length > usize)
+              throw new Error(
+                `zip: ${name} produced more than its declared ${usize} bytes`,
+              );
             crc = crc32Chunk(chunk, crc);
             writeSync(fd, chunk);
             written += chunk.length;
@@ -307,7 +422,9 @@ export async function unzipEntryToFile(buf: Uint8Array, name: string, destPath: 
         else {
           const inf = createInflateRaw({ chunkSize: CHUNK });
           inflater = inf;
-          inf.on("data", (c: Buffer) => emit(new Uint8Array(c.buffer, c.byteOffset, c.byteLength)));
+          inf.on("data", (c: Buffer) =>
+            emit(new Uint8Array(c.buffer, c.byteOffset, c.byteLength)),
+          );
           await new Promise<void>((res) => {
             inf.on("end", () => res());
             // destroy() emits 'error' with the original failure only sometimes;
@@ -322,7 +439,10 @@ export async function unzipEntryToFile(buf: Uint8Array, name: string, destPath: 
         }
         if (failure) throw failure;
         crc = (crc ^ 0xffffffff) >>> 0;
-        if (written !== usize) throw new Error(`zip: ${name} produced ${written}, declared ${usize}`);
+        if (written !== usize)
+          throw new Error(
+            `zip: ${name} produced ${written}, declared ${usize}`,
+          );
         if (crc !== wantCrc) throw new Error(`zip: corrupt entry ${name}`);
         return written;
       } finally {
@@ -399,9 +519,19 @@ export function unzipEntry(buf: Uint8Array, name: string): Uint8Array {
       assertPlausibleSize(name, csize, usize);
       const lnlen = dv.getUint16(lho + 26, true);
       const lxlen = dv.getUint16(lho + 28, true);
-      const raw = buf.subarray(lho + 30 + lnlen + lxlen, lho + 30 + lnlen + lxlen + csize);
-      const data = method === 0 ? raw.slice() : inflateRawSync(raw, usize > 0 ? { maxOutputLength: usize } : undefined);
-      if (data.length !== usize || crc32(data) !== dv.getUint32(p + 16, true)) throw new Error(`zip: corrupt entry ${name}`);
+      const raw = buf.subarray(
+        lho + 30 + lnlen + lxlen,
+        lho + 30 + lnlen + lxlen + csize,
+      );
+      const data =
+        method === 0
+          ? raw.slice()
+          : inflateRawSync(
+              raw,
+              usize > 0 ? { maxOutputLength: usize } : undefined,
+            );
+      if (data.length !== usize || crc32(data) !== dv.getUint32(p + 16, true))
+        throw new Error(`zip: corrupt entry ${name}`);
       return data;
     }
     p += 46 + nlen + xlen + clen;
@@ -426,7 +556,8 @@ export function unzipSync(buf: Uint8Array): Map<string, Uint8Array> {
   let p = dv.getUint32(eocd + 16, true);
   const out = new Map<string, Uint8Array>();
   for (let i = 0; i < count; i++) {
-    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("zip: bad central directory");
+    if (dv.getUint32(p, true) !== 0x02014b50)
+      throw new Error("zip: bad central directory");
     const method = dv.getUint16(p + 10, true);
     const csize = dv.getUint32(p + 20, true);
     const usize = dv.getUint32(p + 24, true);
@@ -446,8 +577,15 @@ export function unzipSync(buf: Uint8Array): Map<string, Uint8Array> {
     // produce more than the central directory claimed. A real archive's declared
     // size IS its exact size (this format writes no data descriptors), so this
     // never rejects a good entry.
-    const data = method === 0 ? raw.slice() : inflateRawSync(raw, usize > 0 ? { maxOutputLength: usize } : undefined);
-    if (data.length !== usize || crc32(data) !== dv.getUint32(p + 16, true)) throw new Error(`zip: corrupt entry ${name}`);
+    const data =
+      method === 0
+        ? raw.slice()
+        : inflateRawSync(
+            raw,
+            usize > 0 ? { maxOutputLength: usize } : undefined,
+          );
+    if (data.length !== usize || crc32(data) !== dv.getUint32(p + 16, true))
+      throw new Error(`zip: corrupt entry ${name}`);
     out.set(name, data);
     p += 46 + nlen + xlen + clen;
   }
@@ -473,7 +611,11 @@ export function unzipSync(buf: Uint8Array): Map<string, Uint8Array> {
 const MAX_EXPANSION_RATIO = 1000;
 const RATIO_FLOOR = 1024 * 1024;
 
-export function assertPlausibleSize(name: string, csize: number, usize: number): void {
+export function assertPlausibleSize(
+  name: string,
+  csize: number,
+  usize: number,
+): void {
   if (usize < RATIO_FLOOR) return; // small file: the ratio is meaningless noise
   if (csize > 0 && usize / csize > MAX_EXPANSION_RATIO) {
     throw new Error(

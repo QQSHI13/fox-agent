@@ -15,7 +15,12 @@
  *   bun scripts/logo-preview.ts --plain    no colour at all
  *   bun scripts/logo-preview.ts --256      quantise to the 256-colour cube
  */
-import { foxMarkSegs, foxMarkText, MARK_COLS, MARK_ROWS } from "../src/tui/logo.ts";
+import {
+  foxMarkSegs,
+  foxMarkText,
+  MARK_COLS,
+  MARK_ROWS,
+} from "../src/tui/logo.ts";
 import type { Seg } from "../src/tui/wrap.ts";
 
 const argv = process.argv.slice(2);
@@ -80,7 +85,11 @@ function welcome(): void {
   for (const r of rows) console.log("  " + r);
   console.log();
   console.log(rule());
-  console.log(dim(`  the mark above is ${MARK_COLS} columns wide, ${MARK_ROWS} rows tall`));
+  console.log(
+    dim(
+      `  the mark above is ${MARK_COLS} columns wide, ${MARK_ROWS} rows tall`,
+    ),
+  );
   console.log();
 }
 
@@ -126,4 +135,8 @@ switch (want) {
 // Sanity: the plain grid must match the coloured one column for column, or the
 // half-block packing has drifted.
 const plainRows = foxMarkText();
-console.error(dim(`[mark ${MARK_COLS}x${MARK_ROWS} · rows ${plainRows.length} · colour=${plain ? "none" : use256 ? "256" : "truecolor"}]`));
+console.error(
+  dim(
+    `[mark ${MARK_COLS}x${MARK_ROWS} · rows ${plainRows.length} · colour=${plain ? "none" : use256 ? "256" : "truecolor"}]`,
+  ),
+);

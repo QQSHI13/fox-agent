@@ -82,7 +82,13 @@ function body(script: FakeScript, seenToolResult: boolean): string {
     // what src/loop/turn.ts:safeParseArgs is written against
     const call =
       script === "tool"
-        ? { name: "write", arguments: JSON.stringify({ path: FAKE_TOOL_FILE, content: FAKE_TOOL_BODY }) }
+        ? {
+            name: "write",
+            arguments: JSON.stringify({
+              path: FAKE_TOOL_FILE,
+              content: FAKE_TOOL_BODY,
+            }),
+          }
         : {
             name: "question",
             arguments: JSON.stringify({
@@ -113,7 +119,9 @@ function body(script: FakeScript, seenToolResult: boolean): string {
     parts.push(chunk({}, "tool_calls"));
   } else {
     const half = Math.ceil(FAKE_TEXT_REPLY.length / 2);
-    parts.push(chunk({ role: "assistant", content: FAKE_TEXT_REPLY.slice(0, half) }));
+    parts.push(
+      chunk({ role: "assistant", content: FAKE_TEXT_REPLY.slice(0, half) }),
+    );
     parts.push(chunk({ content: FAKE_TEXT_REPLY.slice(half) }));
     parts.push(chunk({}, "stop"));
   }
@@ -128,7 +136,10 @@ function hasToolResult(payload: unknown): boolean {
   return Array.isArray(msgs) && msgs.some((m) => m?.role === "tool");
 }
 
-export function startFakeProvider(script: FakeScript = "text", port = 0): FakeProvider {
+export function startFakeProvider(
+  script: FakeScript = "text",
+  port = 0,
+): FakeProvider {
   let requests = 0;
   const server = Bun.serve({
     port,
@@ -138,10 +149,15 @@ export function startFakeProvider(script: FakeScript = "text", port = 0): FakePr
     async fetch(req) {
       const url = new URL(req.url);
       if (!url.pathname.endsWith("/chat/completions")) {
-        return new Response(JSON.stringify({ error: { message: `fake provider: no route ${url.pathname}` } }), {
-          status: 404,
-          headers: { "content-type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            error: { message: `fake provider: no route ${url.pathname}` },
+          }),
+          {
+            status: 404,
+            headers: { "content-type": "application/json" },
+          },
+        );
       }
       requests++;
       let payload: unknown = null;
@@ -152,7 +168,11 @@ export function startFakeProvider(script: FakeScript = "text", port = 0): FakePr
         // the test, not in a 400 that looks like a transport failure
       }
       return new Response(body(script, hasToolResult(payload)), {
-        headers: { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" },
+        headers: {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        },
       });
     },
   });
@@ -174,7 +194,9 @@ export function startFakeProvider(script: FakeScript = "text", port = 0): FakePr
 if (import.meta.main) {
   const script = (process.env.FAKE_SCRIPT as FakeScript) ?? "text";
   if (script !== "text" && script !== "tool" && script !== "question") {
-    console.error(`fake-provider: FAKE_SCRIPT must be "text", "tool" or "question", got ${JSON.stringify(script)}`);
+    console.error(
+      `fake-provider: FAKE_SCRIPT must be "text", "tool" or "question", got ${JSON.stringify(script)}`,
+    );
     process.exit(2);
   }
   const p = startFakeProvider(script, Number(process.env.FAKE_PORT ?? 0));

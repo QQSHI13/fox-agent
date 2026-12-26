@@ -14,7 +14,15 @@
  * created because no test exercised one.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { computed, effect, flushNow, setScheduler, signal, type Disposable, type Signal } from "../src/tui/reactive.ts";
+import {
+  computed,
+  effect,
+  flushNow,
+  setScheduler,
+  signal,
+  type Disposable,
+  type Signal,
+} from "../src/tui/reactive.ts";
 
 /** A stand-in for Plane that records what a paint wrote. */
 function fakePlane() {
@@ -41,9 +49,22 @@ function fakePlane() {
  * per-region effect, a cleared plane, and the `p` handle whose `w`/`h` read the
  * size signal.
  */
-function wire(regions: { key: string; paint: (p: { w: number; h: number; text: (x: number, y: number, str: string) => void }) => void }[]) {
-  const W = 120, H = 40;
-  const sizeV = signal({ w: W, h: H }, { equals: (a, b) => a.w === b.w && a.h === b.h });
+function wire(
+  regions: {
+    key: string;
+    paint: (p: {
+      w: number;
+      h: number;
+      text: (x: number, y: number, str: string) => void;
+    }) => void;
+  }[],
+) {
+  const W = 120,
+    H = 40;
+  const sizeV = signal(
+    { w: W, h: H },
+    { equals: (a, b) => a.w === b.w && a.h === b.h },
+  );
   const disposers: Disposable[] = [];
   const painted: Record<string, number> = {};
 
@@ -51,8 +72,14 @@ function wire(regions: { key: string; paint: (p: { w: number; h: number; text: (
     const plane = fakePlane();
     painted[r.key] = 0;
     const handle = {
-      get w() { sizeV(); return sizeV().w; },
-      get h() { sizeV(); return sizeV().h; },
+      get w() {
+        sizeV();
+        return sizeV().w;
+      },
+      get h() {
+        sizeV();
+        return sizeV().h;
+      },
       text: plane.text.bind(plane),
     };
     disposers.push(
@@ -167,8 +194,18 @@ describe("plugin region: pull contract", () => {
         }
       };
       let good = 0;
-      const d1 = effect(safe(() => { a(); throw new Error("boom"); }));
-      const d2 = effect(safe(() => { a(); good++; }));
+      const d1 = effect(
+        safe(() => {
+          a();
+          throw new Error("boom");
+        }),
+      );
+      const d2 = effect(
+        safe(() => {
+          a();
+          good++;
+        }),
+      );
       a(1);
       flushNow();
       expect(good).toBe(2); // the healthy region still repainted

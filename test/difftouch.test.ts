@@ -102,7 +102,8 @@ describe("diffTouchKeys", () => {
   test("changing a node's kind (not just text) touches it", () => {
     const sigs = new Map<number, string>();
     // kind is part of the real itemSig; emulate by folding it into text here
-    const kindSig = (t: Fake & { kind?: string }) => `${t.kind ?? ""}|${t.text}`;
+    const kindSig = (t: Fake & { kind?: string }) =>
+      `${t.kind ?? ""}|${t.text}`;
     const before = [{ k: 1, text: "x", kind: "md" }];
     diffTouchKeys([], before, key, kindSig, sigs);
     const after = [{ k: 1, text: "x", kind: "error" }]; // same text, different kind

@@ -1,9 +1,31 @@
-import { appendMessage, appendOps, getRef, getSession, kvDelete, kvGet, kvSet, recordUsage, type MessageRow } from "../store/db.ts";
+import {
+  appendMessage,
+  appendOps,
+  getRef,
+  getSession,
+  kvDelete,
+  kvGet,
+  kvSet,
+  recordUsage,
+  type MessageRow,
+} from "../store/db.ts";
 import { externalizeMedia, prepareMessagesMedia } from "../store/media.ts";
 import { estimateTokens } from "../providers/models.ts";
-import type { ProviderConfig, ChatMessage, ToolDef, ToolCall, ChatFn } from "../providers/types.ts";
+import type {
+  ProviderConfig,
+  ChatMessage,
+  ToolDef,
+  ToolCall,
+  ChatFn,
+} from "../providers/types.ts";
 import { resolveChat, routeConfig } from "../providers/index.ts";
-import { classifyProviderError, diagnoseProviderError, FoxError, isTimeout, isTruncated } from "../core/errors.ts";
+import {
+  classifyProviderError,
+  diagnoseProviderError,
+  FoxError,
+  isTimeout,
+  isTruncated,
+} from "../core/errors.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Tool, ToolContext, ToolResult, PtyState } from "../core/tool.ts";
 import { validateArgs } from "../core/tool.ts";
@@ -15,10 +37,26 @@ import { loadPlugins } from "../plugins/load.ts";
 import { dirname } from "node:path";
 import type { UiBridge } from "../core/ui.ts";
 import { buildSystemPrompt, buildRuntimeHeader } from "./prompt.ts";
-import { renderContext, stripEchoedMarkers, dropRenderCache } from "../context/render.ts";
-import { projectView, visibleNodes, retainModelView, releaseModelView } from "../context/view.ts";
-import { truncateToolResult, resolvePresentationCap } from "../context/truncate.ts";
-import { checkBudget, sessionContextTokens, type BudgetThresholds } from "../context/budget.ts";
+import {
+  renderContext,
+  stripEchoedMarkers,
+  dropRenderCache,
+} from "../context/render.ts";
+import {
+  projectView,
+  visibleNodes,
+  retainModelView,
+  releaseModelView,
+} from "../context/view.ts";
+import {
+  truncateToolResult,
+  resolvePresentationCap,
+} from "../context/truncate.ts";
+import {
+  checkBudget,
+  sessionContextTokens,
+  type BudgetThresholds,
+} from "../context/budget.ts";
 import { cutHead } from "../core/text.ts";
 
 export interface TurnOptions {
@@ -94,7 +132,11 @@ interface StepOutcome {
   /** `cached_tokens` is not optional here: the wire event may omit it (a
    *  plugin's `ChatFn` never heard of caches), so the step folds `?? 0` once
    *  and everything downstream — storage, the status bar — gets a number. */
-  usage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number } | null;
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    cached_tokens: number;
+  } | null;
   finish: string;
   reasoning: string;
 }
@@ -226,7 +268,13 @@ async function* drainStep(
   signal: AbortSignal | undefined,
   retryLimit: number,
 ): AsyncGenerator<AgentEvent, StepOutcome> {
-  const acc: StepOutcome = { text: "", calls: [], usage: null, finish: "", reasoning: "" };
+  const acc: StepOutcome = {
+    text: "",
+    calls: [],
+    usage: null,
+    finish: "",
+    reasoning: "",
+  };
 
   // The request body for the next attempt. A resume appends the partial answer
   // plus RESUME_PROMPT; a restart goes back to the caller's own messages.
@@ -259,7 +307,9 @@ async function* drainStep(
         // ADDITIONAL to the ones the cut-off attempt already produced. Prompt
         // tokens are the last request's window (which is what the status bar
         // and the budget mean), so only completion sums.
-        const priorCompletion = continuing ? (acc.usage?.completion_tokens ?? 0) : 0;
+        const priorCompletion = continuing
+          ? (acc.usage?.completion_tokens ?? 0)
+          : 0;
         acc.usage = {
           prompt_tokens: ev.prompt_tokens,
           completion_tokens: ev.completion_tokens + priorCompletion,
@@ -307,14 +357,22 @@ async function* drainStep(
       // still restarts (hence `truncated` in the guard), because that call's
       // arguments were never fully delivered.
       const canContinue = acc.text.length > 0 && acc.calls.length === 0;
-      if (!pe.retriable || n >= retryLimit || (emitted && !canContinue && !truncated)) {
+      if (
+        !pe.retriable ||
+        n >= retryLimit ||
+        (emitted && !canContinue && !truncated)
+      ) {
         if (emitted) return { ...acc, finish: `error: ${pe.message}` }; // keep partials
         throw pe;
       }
       const resume = emitted && canContinue;
       continuing = resume;
       attemptMessages = resume
-        ? [...messages, { role: "assistant", content: acc.text }, { role: "user", content: RESUME_PROMPT }]
+        ? [
+            ...messages,
+            { role: "assistant", content: acc.text },
+            { role: "user", content: RESUME_PROMPT },
+          ]
         : messages;
       // Backoff: honor the provider's own Retry-After when it sent one, else
       // exponential with a LONG ceiling. The old ceiling was 8s, which is far
@@ -323,7 +381,8 @@ async function* drainStep(
       // few seconds and reported a permanent failure. A resume waits the same
       // way: a socket that just dropped may need a moment before the endpoint
       // will take the connection again.
-      const backoff = Math.min(60_000, 1_000 * 2 ** n) + Math.floor(Math.random() * 500);
+      const backoff =
+        Math.min(60_000, 1_000 * 2 ** n) + Math.floor(Math.random() * 500);
       // A metered window ("resets in 2h 48m") legitimately wants a wait far past
       // any backoff ceiling, and retrying early just burns an attempt on a
       // request the endpoint will refuse again. Honor the reset ONCE, and cap it
@@ -337,18 +396,24 @@ async function* drainStep(
         throw pe;
       }
       if (quota) waitedQuota = true;
-      const delay = asked !== undefined ? Math.min(asked, MAX_WAIT_MS) : backoff;
+      const delay =
+        asked !== undefined ? Math.min(asked, MAX_WAIT_MS) : backoff;
       yield {
         type: "retry",
         attempt: n + 1,
         delay_ms: delay,
-        error: resume ? `${pe.message} — resuming the answer from where it stopped` : pe.message,
+        error: resume
+          ? `${pe.message} — resuming the answer from where it stopped`
+          : pe.message,
       };
       // A long quota wait is not a hiccup: say so in the transcript, because the
       // status bar's elapsed clock alone reads like a hang. ESC still lands —
       // the sleep below is abort-aware.
       if (quota) {
-        yield { type: "warn", message: `waiting ${formatWait(delay)} for the provider's limit to reset — esc cancels` };
+        yield {
+          type: "warn",
+          message: `waiting ${formatWait(delay)} for the provider's limit to reset — esc cancels`,
+        };
       }
       // abort-aware sleep: ESC during a long backoff (anything up to the 60s
       // ceiling) must not wait the whole delay out before the interrupt lands
@@ -396,7 +461,11 @@ function eventArgs(args: string): string {
   return args.length > EVENT_ARGS_CAP ? args.slice(0, EVENT_ARGS_CAP) : args;
 }
 
-async function execToolCall(call: ToolCall, tools: Map<string, Tool>, tctx: ToolContext): Promise<ToolResult> {
+async function execToolCall(
+  call: ToolCall,
+  tools: Map<string, Tool>,
+  tctx: ToolContext,
+): Promise<ToolResult> {
   const tool = tools.get(call.name);
   if (!tool) {
     return { ok: false, output: `error: unknown tool ${call.name}` };
@@ -404,7 +473,10 @@ async function execToolCall(call: ToolCall, tools: Map<string, Tool>, tctx: Tool
 
   const { args, error: parseErr } = safeParseArgs(call.arguments);
   if (parseErr) {
-    return { ok: false, output: `error: ${parseErr} for ${call.name}; send valid JSON matching the schema` };
+    return {
+      ok: false,
+      output: `error: ${parseErr} for ${call.name}; send valid JSON matching the schema`,
+    };
   }
   const reqErr = missingRequired(tool.def, args);
   if (reqErr) {
@@ -424,7 +496,12 @@ async function execToolCall(call: ToolCall, tools: Map<string, Tool>, tctx: Tool
     // presented exec `full: true` / read's explicit limit truncated — the exact
     // behaviour those flags exist to prevent, and invisible because the stored
     // row was still whole.
-    return { ok: result.ok, output: result.output, media: result.media, uncapped: result.uncapped };
+    return {
+      ok: result.ok,
+      output: result.output,
+      media: result.media,
+      uncapped: result.uncapped,
+    };
   } catch (e) {
     return { ok: false, output: `error: ${(e as Error).message}` };
   }
@@ -467,7 +544,9 @@ async function runHook<T>(
   try {
     return await fn();
   } catch (e) {
-    warn(`plugin '${plugin.name}' ${which} failed: ${(e as Error).message.slice(0, 200)}`);
+    warn(
+      `plugin '${plugin.name}' ${which} failed: ${(e as Error).message.slice(0, 200)}`,
+    );
     return null;
   }
 }
@@ -477,8 +556,12 @@ async function runHook<T>(
  * tool batch so an interrupt is not held hostage by a tool that never checks
  * `ctx.signal`.
  */
-function whenAborted(signal: AbortSignal | undefined): { promise: Promise<void>; dispose: () => void } {
-  if (!signal) return { promise: new Promise<void>(() => {}), dispose: () => {} };
+function whenAborted(signal: AbortSignal | undefined): {
+  promise: Promise<void>;
+  dispose: () => void;
+} {
+  if (!signal)
+    return { promise: new Promise<void>(() => {}), dispose: () => {} };
   if (signal.aborted) return { promise: Promise.resolve(), dispose: () => {} };
   let onAbort: (() => void) | undefined;
   const promise = new Promise<void>((resolve) => {
@@ -556,7 +639,10 @@ async function* turnBody(
     // an override skips buildRegistry, so config-named plugins are loaded here —
     // otherwise a test that injects a registry would silently lose every hook
     if (!opts.pluginsOverride && effCfg.plugins?.length) {
-      const res = await loadPlugins(effCfg.plugins, dirname(effectiveConfigPath()));
+      const res = await loadPlugins(
+        effCfg.plugins,
+        dirname(effectiveConfigPath()),
+      );
       plugins = res.plugins;
       setupWarnings = [...(effCfg.warnings ?? []), ...res.warnings];
       // buildRegistry registers plugin providers; the override path must too,
@@ -583,7 +669,10 @@ async function* turnBody(
     // Deferring this one edge keeps turn.ts from eagerly pulling the tool
     // registry (and through it every bundled plugin) into its own load.
     const { buildRegistry } = await import("../tools/index.ts");
-    const built = await buildRegistry(effCfg, opts.excludeTools ? new Set(opts.excludeTools) : undefined);
+    const built = await buildRegistry(
+      effCfg,
+      opts.excludeTools ? new Set(opts.excludeTools) : undefined,
+    );
     tools = built.tools;
     setupWarnings = built.warnings;
     // plugin-packed delegation targets ride along: `task` reads this table,
@@ -622,7 +711,10 @@ async function* turnBody(
   // plugins that both expand something compose instead of fighting. `abort` is
   // sticky — once one plugin refuses the turn, a later one cannot resurrect it.
   let userText = rawUserText;
-  if (opts.continuationParentId === undefined && hooked.some((p) => p.hooks?.beforeInput)) {
+  if (
+    opts.continuationParentId === undefined &&
+    hooked.some((p) => p.hooks?.beforeInput)
+  ) {
     // getRef is the cheapest "has this session ever been written" probe: it is
     // null until the first message, and the first-turn flag is what lets an
     // input hook greet, seed context, or stay quiet on later turns.
@@ -632,20 +724,31 @@ async function* turnBody(
       const patch = await runHook(
         p,
         "beforeInput",
-        () => p.hooks!.beforeInput!({ sessionId, cwd: session.cwd, text: userText, source: opts.source ?? "tui", isFirstTurn }),
+        () =>
+          p.hooks!.beforeInput!({
+            sessionId,
+            cwd: session.cwd,
+            text: userText,
+            source: opts.source ?? "tui",
+            isFirstTurn,
+          }),
         hookWarn,
       );
       if (!patch) continue;
       if (typeof patch.abort === "string") {
         // a vetoed turn stores nothing and answers with the plugin's reason, so
         // a guard can explain itself without polluting the transcript
-        if (!quiet) for (const w of pendingWarnings.splice(0)) yield { type: "warn", message: w };
+        if (!quiet)
+          for (const w of pendingWarnings.splice(0))
+            yield { type: "warn", message: w };
         yield { type: "done", reason: patch.abort };
         return;
       }
       if (typeof patch.text === "string") userText = patch.text;
     }
-    if (!quiet) for (const w of pendingWarnings.splice(0)) yield { type: "warn", message: w };
+    if (!quiet)
+      for (const w of pendingWarnings.splice(0))
+        yield { type: "warn", message: w };
   }
 
   // A continuation turn answers a message that landed outside any turn (an
@@ -693,13 +796,19 @@ async function* turnBody(
   // the user message now has a seq — emit it so a live UI stamps the [N] marker
   // on the in-flight user line instead of waiting for the turn to settle.
   // Continuation turns appended no user message, so there is nothing to stamp.
-  if (userNodeSeq > 0 && !quiet) yield { type: "user", seq: userNodeSeq, text: userText };
+  if (userNodeSeq > 0 && !quiet)
+    yield { type: "user", seq: userNodeSeq, text: userText };
 
   /** Fire onTurnEnd everywhere the loop ends; the done event goes out after. */
   const endTurn = async (reason: string, steps: number) => {
     for (const p of hooked) {
       if (!p.hooks?.onTurnEnd) continue;
-      await runHook(p, "onTurnEnd", () => p.hooks!.onTurnEnd!({ sessionId, reason, steps }), hookWarn);
+      await runHook(
+        p,
+        "onTurnEnd",
+        () => p.hooks!.onTurnEnd!({ sessionId, reason, steps }),
+        hookWarn,
+      );
     }
     return { type: "done" as const, reason };
   };
@@ -715,7 +824,12 @@ async function* turnBody(
     let drained = false;
     for (const text of owner.drainSteer(sessionId)) {
       drained = true;
-      appendMessage(sessionId, { parent_id: parentId, role: "user", content: text, tokens: estTok(text) });
+      appendMessage(sessionId, {
+        parent_id: parentId,
+        role: "user",
+        content: text,
+        tokens: estTok(text),
+      });
     }
     // Wakes are not persisted — their messages already landed, that is the
     // point — but an ending turn must not swallow them either: put them back
@@ -730,9 +844,22 @@ async function* turnBody(
 
   for (const p of hooked) {
     if (!p.hooks?.onTurnStart) continue;
-    await runHook(p, "onTurnStart", () => p.hooks!.onTurnStart!({ sessionId, cwd: session.cwd, model: cfg.model, userText }), hookWarn);
+    await runHook(
+      p,
+      "onTurnStart",
+      () =>
+        p.hooks!.onTurnStart!({
+          sessionId,
+          cwd: session.cwd,
+          model: cfg.model,
+          userText,
+        }),
+      hookWarn,
+    );
   }
-  if (!quiet) for (const w of pendingWarnings.splice(0)) yield { type: "warn", message: w };
+  if (!quiet)
+    for (const w of pendingWarnings.splice(0))
+      yield { type: "warn", message: w };
 
   // `onSessionStart` fires when this turn's user message is the session's first,
   // which is exactly `seq === 1` — no extra state to keep, and it stays correct
@@ -740,9 +867,21 @@ async function* turnBody(
   if (userNodeSeq === 1) {
     for (const p of hooked) {
       if (!p.hooks?.onSessionStart) continue;
-      await runHook(p, "onSessionStart", () => p.hooks!.onSessionStart!({ sessionId, cwd: session.cwd, model: cfg.model }), hookWarn);
+      await runHook(
+        p,
+        "onSessionStart",
+        () =>
+          p.hooks!.onSessionStart!({
+            sessionId,
+            cwd: session.cwd,
+            model: cfg.model,
+          }),
+        hookWarn,
+      );
     }
-    if (!quiet) for (const w of pendingWarnings.splice(0)) yield { type: "warn", message: w };
+    if (!quiet)
+      for (const w of pendingWarnings.splice(0))
+        yield { type: "warn", message: w };
   }
 
   // the parent of each step's assistant node was set where the turn's first
@@ -767,7 +906,12 @@ async function* turnBody(
       // rendering "steering 1/1" under a turn that had already ended, and some
       // later turn answered it (or never did). Same persist an abort takes.
       persistParkedSteers(stepParentId);
-      appendMessage(sessionId, { parent_id: null, role: "system", content: `fox-agent: step limit (${maxSteps}) reached mid-turn`, tokens: 16 });
+      appendMessage(sessionId, {
+        parent_id: null,
+        role: "system",
+        content: `fox-agent: step limit (${maxSteps}) reached mid-turn`,
+        tokens: 16,
+      });
       yield { type: "warn", message: `step limit ${maxSteps} reached` };
       yield await endTurn("max_steps", step);
       return;
@@ -779,7 +923,12 @@ async function* turnBody(
     // landed) needs no new message — it only moves the chain parent to the
     // landed result, which the next call's request will then contain.
     for (const text of owner.drainSteer(sessionId)) {
-      const node = appendMessage(sessionId, { parent_id: stepParentId, role: "user", content: text, tokens: estTok(text) });
+      const node = appendMessage(sessionId, {
+        parent_id: stepParentId,
+        role: "user",
+        content: text,
+        tokens: estTok(text),
+      });
       stepParentId = node.id;
       if (!quiet) yield { type: "steered", text };
     }
@@ -839,7 +988,12 @@ async function* turnBody(
           p.hooks!.beforeContext!({
             sessionId,
             step,
-            budget: { reported: budget.reported, limit: budget.limit, ratio: budget.ratio, stage: budget.stage },
+            budget: {
+              reported: budget.reported,
+              limit: budget.limit,
+              ratio: budget.ratio,
+              stage: budget.stage,
+            },
             nodes: visibleNodes(projectView(sessionId)).map((n) => ({
               seq: n.msg.seq,
               role: n.msg.role,
@@ -856,7 +1010,9 @@ async function* turnBody(
       // stamp a derived compaction so replay can tell it from a deliberate
       // `ctx` edit (see ReplaceOp.version)
       const ops = patch.policyVersion
-        ? patch.ops.map((o) => (o.kind === "replace" ? { ...o, version: patch.policyVersion } : o))
+        ? patch.ops.map((o) =>
+            o.kind === "replace" ? { ...o, version: patch.policyVersion } : o,
+          )
         : patch.ops;
       appendOps(sessionId, ops);
     }
@@ -889,7 +1045,11 @@ async function* turnBody(
     // endpoint's body cap and the turn dies with `HTTP 413` — measured 69.1 MB
     // of base64 against a 64 MiB cap in one real session. PNG goes lossless
     // WebP, JPEG goes q90, and the stored blob keeps the original.
-    const hydratedMessages = await prepareMessagesMedia(sessionId, messages, effCfg.mediaWebp !== false);
+    const hydratedMessages = await prepareMessagesMedia(
+      sessionId,
+      messages,
+      effCfg.mediaWebp !== false,
+    );
 
     // `beforeLLMCall`: additive only. The patch appends to the system message
     // rather than replacing the array, so `renderContext`'s invariant — every
@@ -900,28 +1060,46 @@ async function* turnBody(
       const patch = await runHook(
         p,
         "beforeLLMCall",
-        () => p.hooks!.beforeLLMCall!({ sessionId, step, messages: hydratedMessages, tools: callableTools }),
+        () =>
+          p.hooks!.beforeLLMCall!({
+            sessionId,
+            step,
+            messages: hydratedMessages,
+            tools: callableTools,
+          }),
         hookWarn,
       );
       const extra = patch?.appendSystem;
       if (typeof extra !== "string" || !extra.trim()) continue;
       // the system message is index 0 by construction in renderContext; appending
       // there keeps the prompt deterministic per step, so caching still works
-      if (hydratedMessages[0]?.role === "system") hydratedMessages[0].content += `\n\n${extra.trim()}`;
+      if (hydratedMessages[0]?.role === "system")
+        hydratedMessages[0].content += `\n\n${extra.trim()}`;
       else hydratedMessages.unshift({ role: "system", content: extra.trim() });
     }
-    if (!quiet) for (const w of pendingWarnings.splice(0)) yield { type: "warn", message: w };
+    if (!quiet)
+      for (const w of pendingWarnings.splice(0))
+        yield { type: "warn", message: w };
 
     let outcome: StepOutcome;
     try {
-      outcome = yield* drainStep(chat, reqCfg, hydratedMessages, callableTools, signal, opts.retryLimit ?? 3);
+      outcome = yield* drainStep(
+        chat,
+        reqCfg,
+        hydratedMessages,
+        callableTools,
+        signal,
+        opts.retryLimit ?? 3,
+      );
     } catch (e) {
       const pe = classifyProviderError(e);
       // the transcript gets the short line PLUS the diagnosis (what went wrong
       // and what to do); the full text/stack goes to messages.error so a bug is
       // still recoverable from the session
       const diag = diagnoseProviderError(pe.message, pe.status);
-      const explained = diag ? `${pe.message} — ${diag.cause}; ${diag.fix}` : pe.message;
+      const explained = diag
+        ? `${pe.message} — ${diag.cause}; ${diag.fix}`
+        : pe.message;
       appendMessage(sessionId, {
         parent_id: null,
         role: "system",
@@ -943,9 +1121,20 @@ async function* turnBody(
       // lose the turn's only output. The think block is saved too (it streams
       // before the reply and is just as much partial state as the text).
       if (outcome.reasoning.trim()) {
-        appendMessage(sessionId, { parent_id: stepParentId, role: "think", content: outcome.reasoning, tokens: estTok(outcome.reasoning) });
+        appendMessage(sessionId, {
+          parent_id: stepParentId,
+          role: "think",
+          content: outcome.reasoning,
+          tokens: estTok(outcome.reasoning),
+        });
       }
-      if (outcome.text) appendMessage(sessionId, { parent_id: stepParentId, role: "assistant", content: outcome.text, tokens: estTok(outcome.text) });
+      if (outcome.text)
+        appendMessage(sessionId, {
+          parent_id: stepParentId,
+          role: "assistant",
+          content: outcome.text,
+          tokens: estTok(outcome.text),
+        });
       persistParkedSteers(stepParentId); // steer parked during this in-flight call
       yield await endTurn("aborted", step);
       return;
@@ -961,7 +1150,17 @@ async function* turnBody(
       await runHook(
         p,
         "afterLLMCall",
-        () => p.hooks!.afterLLMCall!({ sessionId, step, model: cfg.model, text: outcome.text, calls: outcome.calls, usage: outcome.usage, finish: outcome.finish, reasoning: outcome.reasoning }),
+        () =>
+          p.hooks!.afterLLMCall!({
+            sessionId,
+            step,
+            model: cfg.model,
+            text: outcome.text,
+            calls: outcome.calls,
+            usage: outcome.usage,
+            finish: outcome.finish,
+            reasoning: outcome.reasoning,
+          }),
         hookWarn,
       );
     }
@@ -970,7 +1169,12 @@ async function* turnBody(
     if (outcome.reasoning.trim()) {
       // Stage 3: capture the think node's seq — the assistant event carries it
       // so a live UI can anchor the think block to the store (not a minted item)
-      thinkSeq = appendMessage(sessionId, { parent_id: stepParentId, role: "think", content: outcome.reasoning, tokens: estTok(outcome.reasoning) }).seq;
+      thinkSeq = appendMessage(sessionId, {
+        parent_id: stepParentId,
+        role: "think",
+        content: outcome.reasoning,
+        tokens: estTok(outcome.reasoning),
+      }).seq;
     }
 
     // `beforeTool` resolves BEFORE the assistant node is persisted, so a guard
@@ -1003,13 +1207,20 @@ async function* turnBody(
         const patch = await runHook(
           p,
           "beforeTool",
-          () => p.hooks!.beforeTool!({ sessionId, name: c.name, args: safeParseArgs(c.arguments).args }),
+          () =>
+            p.hooks!.beforeTool!({
+              sessionId,
+              name: c.name,
+              args: safeParseArgs(c.arguments).args,
+            }),
           (message) => preWarns.push(message),
         );
-        if (patch?.args !== undefined) c = { ...c, arguments: JSON.stringify(patch.args) };
+        if (patch?.args !== undefined)
+          c = { ...c, arguments: JSON.stringify(patch.args) };
         // a veto answers for the tool outright — the skipped run still lands
         // in the transcript so tool_call/tool_result pairing holds
-        if (typeof patch?.output === "string") veto = { ok: true, output: patch.output };
+        if (typeof patch?.output === "string")
+          veto = { ok: true, output: patch.output };
       }
       prepared.push({ call: c, veto });
     }
@@ -1019,11 +1230,22 @@ async function* turnBody(
       parent_id: stepParentId,
       role: "assistant",
       content: outcome.text,
-      tool_calls: prepared.length ? JSON.stringify(prepared.map((p) => p.call)) : null,
-      tokens: estTok(outcome.text) + prepared.reduce((a, p) => a + estTok(p.call.arguments), 0),
+      tool_calls: prepared.length
+        ? JSON.stringify(prepared.map((p) => p.call))
+        : null,
+      tokens:
+        estTok(outcome.text) +
+        prepared.reduce((a, p) => a + estTok(p.call.arguments), 0),
     });
     if (!quiet) yield { type: "assistant", seq: asstNode.seq, thinkSeq };
-    if (outcome.usage) recordUsage(sessionId, asstNode.id, outcome.usage.prompt_tokens, outcome.usage.completion_tokens, outcome.usage.cached_tokens);
+    if (outcome.usage)
+      recordUsage(
+        sessionId,
+        asstNode.id,
+        outcome.usage.prompt_tokens,
+        outcome.usage.completion_tokens,
+        outcome.usage.cached_tokens,
+      );
     if (outcome.usage && !quiet) yield { type: "usage", ...outcome.usage };
 
     if (!prepared.length) {
@@ -1035,7 +1257,11 @@ async function* turnBody(
       // something is waiting, instead of peeking once and stranding input that
       // arrives after the final reply resolved. The cap still bounds it: an
       // over-cap turn ends without consuming it.
-      if (owner.hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
+      if (
+        owner.hasPending(sessionId) &&
+        (maxSteps <= 0 || step + 1 <= maxSteps)
+      )
+        continue;
       // Input can arrive in the window between the peek above and the turn's
       // return. Re-peek rather than persist-and-continue: `persistParkedSteers`
       // DRAINS the queue, so a `continue` after it finds nothing at the top of
@@ -1044,7 +1270,11 @@ async function* turnBody(
       // ignored" bug). Re-peeking lets `continue` reach the top-of-loop drain,
       // which injects it as a real step-boundary user message AND emits
       // `steered`, so the next call answers it in this turn.
-      if (owner.hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
+      if (
+        owner.hasPending(sessionId) &&
+        (maxSteps <= 0 || step + 1 <= maxSteps)
+      )
+        continue;
       // A background job can finish on the macrotask right AFTER the reply
       // resolved — its completion steer or wake queues a tick later than the
       // synchronous peeks above, so they miss it and the turn ends with the
@@ -1052,12 +1282,21 @@ async function* turnBody(
       // macrotask before giving up so a just-finished job's input lands, then
       // re-check once.
       await new Promise((r) => setTimeout(r, 0));
-      if (owner.hasPending(sessionId) && (maxSteps <= 0 || step + 1 <= maxSteps)) continue;
+      if (
+        owner.hasPending(sessionId) &&
+        (maxSteps <= 0 || step + 1 <= maxSteps)
+      )
+        continue;
       // Actually ending (nothing waiting, or the cap refuses the extra step):
       // persist whatever steered text is parked so it survives to be answered
       // next turn, and requeue any wakes so the pump below starts one.
       persistParkedSteers(asstNode.id);
-      yield await endTurn(outcome.finish.startsWith("error") ? outcome.finish : outcome.finish || "stop", step);
+      yield await endTurn(
+        outcome.finish.startsWith("error")
+          ? outcome.finish
+          : outcome.finish || "stop",
+        step,
+      );
       return;
     }
 
@@ -1065,7 +1304,12 @@ async function* turnBody(
     // announce every call before awaiting any of them, so consumers can show
     // work as in-flight rather than only after the whole batch settles
     for (const { call } of prepared) {
-      yield { type: "tool_start", id: call.id, name: call.name, args: eventArgs(call.arguments) };
+      yield {
+        type: "tool_start",
+        id: call.id,
+        name: call.name,
+        args: eventArgs(call.arguments),
+      };
     }
 
     const liveEvents = new EventQueue();
@@ -1080,126 +1324,155 @@ async function* turnBody(
         const onTurnAbort = () => ac.abort();
         signal?.addEventListener("abort", onTurnAbort, { once: true });
         if (signal?.aborted) ac.abort();
-        const runOne = async (): Promise<{ call: typeof call; node: MessageRow | null; res: ToolResult }> => {
-        let res: ToolResult | undefined = veto;
-        res ??= await execToolCall(call, tools, {
+        const runOne = async (): Promise<{
+          call: typeof call;
+          node: MessageRow | null;
+          res: ToolResult;
+        }> => {
+          let res: ToolResult | undefined = veto;
+          res ??= await execToolCall(call, tools, {
+            sessionId,
+            cwd: session.cwd,
+            signal: ac.signal,
+            providerCfg: cfg,
+            agents,
+            tools,
+            lsp: effCfg.lsp,
+            diagnostics: effCfg.diagnostics,
+            emit: quiet ? undefined : liveEvents.push,
+            callId: call.id,
+            ui: opts.ui,
+            toolOutputCap: effCfg.toolOutputCap,
+            readCap: effCfg.readCap,
+            searchLimit: effCfg.searchLimit,
+            searchHidden: effCfg.searchHidden,
+            // Steer/background lifecycle: the loop owns the session's turn state,
+            // so only it can populate these. Tools (repl) call them to notify the
+            // agent when a detached job finishes; bare ToolContexts get undefined.
+            steer: (text) => owner.steer(sessionId, text),
+            backgroundStarted: () => owner.backgroundStarted(sessionId),
+            backgroundEnded: () => owner.backgroundEnded(sessionId),
+            // Session-scoped state for this tool, namespaced by the tool's own
+            // name so a plugin cannot read or clobber the harness's keys
+            // (`todos`, `children`, `live`) or another plugin's. Tool names are
+            // unique in the registry, which is what makes the namespace free.
+            kv: {
+              get: <T>(key: string) =>
+                kvGet<T>(sessionId, `${call.name}:${key}`),
+              set: (key, value) =>
+                kvSet(sessionId, `${call.name}:${key}`, value),
+              delete: (key) => kvDelete(sessionId, `${call.name}:${key}`),
+            },
+            get pty() {
+              return ptyState;
+            },
+            set pty(v: PtyState | undefined) {
+              ptyState = v;
+            },
+          } satisfies ToolContext);
 
+          // `afterTool` runs HERE — after the tool, before appendMessage. That
+          // ordering is the point: the patched output becomes the only version in
+          // the system, so what the transcript stores, what the model reads on the
+          // next step, and what `tool_end` reports are all the same text. Patching
+          // after the append would leave the DB holding the unpatched output and
+          // the model seeing it on every subsequent step.
+          for (const p of hooked) {
+            if (!p.hooks?.afterTool) continue;
+            const patch = await runHook(
+              p,
+              "afterTool",
+              () =>
+                p.hooks!.afterTool!({
+                  sessionId,
+                  name: call.name,
+                  args: safeParseArgs(call.arguments).args,
+                  ok: res.ok,
+                  output: res.output,
+                }),
+              // a warning from inside this closure cannot be yielded, so it takes
+              // the same route a tool's own progress does
+              (message) => liveEvents.push({ type: "warn", message }),
+            );
+            if (typeof patch?.output === "string") res.output = patch.output;
+          }
 
+          const node = appendMessage(sessionId, {
+            parent_id: asstNode.id,
+            role: "tool",
+            content: res.output,
+            tool_call_id: call.id,
+            // the row stores REFS, not base64: the bytes were moved into
+            // media_blobs by externalizeMedia (evaluated before this append), so
+            // the row — and every cache built from it — stays a few dozen bytes
+            // no matter how large the attachment is
+            media: res.media?.length
+              ? JSON.stringify(externalizeMedia(sessionId, res.media))
+              : undefined,
+            // media is billed at a flat estimate: chars/4 of base64 would report
+            // ~3/4 of the raw file size as "tokens", drowning the real figure
+            tokens: estTok(res.output) + (res.media?.length ?? 0) * 1500,
+            // 200 chars is enough for every UI that shows a failed call, and the
+            // cut is surrogate-safe: a lone half is stored as U+FFFD and never
+            // comes back. An empty output stays "" — a failure must not read as
+            // a success just because the command printed nothing.
+            error: res.ok ? null : cutHead(res.output, 200),
+          });
 
-          sessionId,
-          cwd: session.cwd,
-          signal: ac.signal,
-          providerCfg: cfg,
-          agents,
-          tools,
-          lsp: effCfg.lsp,
-          diagnostics: effCfg.diagnostics,
-          emit: quiet ? undefined : liveEvents.push,
-          callId: call.id,
-          ui: opts.ui,
-          toolOutputCap: effCfg.toolOutputCap,
-          readCap: effCfg.readCap,
-          searchLimit: effCfg.searchLimit,
-          searchHidden: effCfg.searchHidden,
-          // Steer/background lifecycle: the loop owns the session's turn state,
-          // so only it can populate these. Tools (repl) call them to notify the
-          // agent when a detached job finishes; bare ToolContexts get undefined.
-          steer: (text) => owner.steer(sessionId, text),
-          backgroundStarted: () => owner.backgroundStarted(sessionId),
-          backgroundEnded: () => owner.backgroundEnded(sessionId),
-          // Session-scoped state for this tool, namespaced by the tool's own
-          // name so a plugin cannot read or clobber the harness's keys
-          // (`todos`, `children`, `live`) or another plugin's. Tool names are
-          // unique in the registry, which is what makes the namespace free.
-          kv: {
-            get: <T,>(key: string) => kvGet<T>(sessionId, `${call.name}:${key}`),
-            set: (key, value) => kvSet(sessionId, `${call.name}:${key}`, value),
-            delete: (key) => kvDelete(sessionId, `${call.name}:${key}`),
-          },
-          get pty() {
-            return ptyState;
-          },
-          set pty(v: PtyState | undefined) {
-            ptyState = v;
-          },
-        } satisfies ToolContext);
-
-        // `afterTool` runs HERE — after the tool, before appendMessage. That
-        // ordering is the point: the patched output becomes the only version in
-        // the system, so what the transcript stores, what the model reads on the
-        // next step, and what `tool_end` reports are all the same text. Patching
-        // after the append would leave the DB holding the unpatched output and
-        // the model seeing it on every subsequent step.
-        for (const p of hooked) {
-          if (!p.hooks?.afterTool) continue;
-          const patch = await runHook(
-            p,
-            "afterTool",
-            () => p.hooks!.afterTool!({ sessionId, name: call.name, args: safeParseArgs(call.arguments).args, ok: res.ok, output: res.output }),
-            // a warning from inside this closure cannot be yielded, so it takes
-            // the same route a tool's own progress does
-            (message) => liveEvents.push({ type: "warn", message }),
-          );
-          if (typeof patch?.output === "string") res.output = patch.output;
-        }
-
-        const node = appendMessage(sessionId, {
-          parent_id: asstNode.id,
-          role: "tool",
-          content: res.output,
-          tool_call_id: call.id,
-          // the row stores REFS, not base64: the bytes were moved into
-          // media_blobs by externalizeMedia (evaluated before this append), so
-          // the row — and every cache built from it — stays a few dozen bytes
-          // no matter how large the attachment is
-          media: res.media?.length ? JSON.stringify(externalizeMedia(sessionId, res.media)) : undefined,
-          // media is billed at a flat estimate: chars/4 of base64 would report
-          // ~3/4 of the raw file size as "tokens", drowning the real figure
-          tokens: estTok(res.output) + (res.media?.length ?? 0) * 1500,
-          // 200 chars is enough for every UI that shows a failed call, and the
-          // cut is surrogate-safe: a lone half is stored as U+FFFD and never
-          // comes back. An empty output stays "" — a failure must not read as
-          // a success just because the command printed nothing.
-          error: res.ok ? null : cutHead(res.output, 200),
-        });
-
-        // Presentation truncation, as a VIEW op rather than a rewrite: the row
-        // above keeps `res.output` whole, and this op makes the model (and the
-        // transcript) read a head+tail excerpt of it. The original is never
-        // lost — `ctx restore` re-exposes it, and so does /undo.
-        //
-        // An op, not a smaller stored string, for three reasons: storage stays
-        // append-only and replay stays deterministic; the budget is config, so
-        // changing it must not require rewriting history; and the model needs
-        // to be able to UNDO it, which is exactly what the existing op log
-        // already supports for the ctx tool.
-        //
-        // `version` records which policy produced the text, so a session
-        // truncated by an older policy is identifiable (and re-derivable).
-        // `uncapped` (exec full, read with an explicit in-range limit) means the
-        // caller sized this result on purpose: presenting it truncated would
-        // silently undo the exact thing the caller asked for.
-        const trunc = res.uncapped ? null : truncateToolResult(call.name, res.output, presentationCap);
-        if (trunc) {
-          appendOps(sessionId, [{ kind: "replace", id: node.seq, content: trunc.text, version: trunc.version }]);
-          // the model reads the view, not the row, so the truncated text is
-          // what must ALSO ride tool_end — otherwise the live UI shows the
-          // full body while the next step sees the excerpt
-          res.output = trunc.text;
-        }
-        // Announce THIS call's completion now, not when the whole batch settles.
-        //
-        // The results are gathered by `Promise.all`, so a batch of three calls
-        // used to emit all three `tool_end`s only after the SLOWEST finished: a
-        // fast `read` next to a 30 s `bun test` stayed invisible for 30 s, and
-        // the transcript showed nothing for a call that had already completed.
-        // Pushing through the same live-event queue the tools' own progress uses
-        // means the UI sees each result the moment it lands, in settle order.
-        //
-        // It goes AFTER the truncation above on purpose: `tool_end` must carry
-        // the same text the next step reads.
-        liveEvents.push({ type: "tool_end", id: call.id, seq: node.seq, name: call.name, args: eventArgs(call.arguments), output: res.output, ok: res.ok });
-        return { call, node, res };
+          // Presentation truncation, as a VIEW op rather than a rewrite: the row
+          // above keeps `res.output` whole, and this op makes the model (and the
+          // transcript) read a head+tail excerpt of it. The original is never
+          // lost — `ctx restore` re-exposes it, and so does /undo.
+          //
+          // An op, not a smaller stored string, for three reasons: storage stays
+          // append-only and replay stays deterministic; the budget is config, so
+          // changing it must not require rewriting history; and the model needs
+          // to be able to UNDO it, which is exactly what the existing op log
+          // already supports for the ctx tool.
+          //
+          // `version` records which policy produced the text, so a session
+          // truncated by an older policy is identifiable (and re-derivable).
+          // `uncapped` (exec full, read with an explicit in-range limit) means the
+          // caller sized this result on purpose: presenting it truncated would
+          // silently undo the exact thing the caller asked for.
+          const trunc = res.uncapped
+            ? null
+            : truncateToolResult(call.name, res.output, presentationCap);
+          if (trunc) {
+            appendOps(sessionId, [
+              {
+                kind: "replace",
+                id: node.seq,
+                content: trunc.text,
+                version: trunc.version,
+              },
+            ]);
+            // the model reads the view, not the row, so the truncated text is
+            // what must ALSO ride tool_end — otherwise the live UI shows the
+            // full body while the next step sees the excerpt
+            res.output = trunc.text;
+          }
+          // Announce THIS call's completion now, not when the whole batch settles.
+          //
+          // The results are gathered by `Promise.all`, so a batch of three calls
+          // used to emit all three `tool_end`s only after the SLOWEST finished: a
+          // fast `read` next to a 30 s `bun test` stayed invisible for 30 s, and
+          // the transcript showed nothing for a call that had already completed.
+          // Pushing through the same live-event queue the tools' own progress uses
+          // means the UI sees each result the moment it lands, in settle order.
+          //
+          // It goes AFTER the truncation above on purpose: `tool_end` must carry
+          // the same text the next step reads.
+          liveEvents.push({
+            type: "tool_end",
+            id: call.id,
+            seq: node.seq,
+            name: call.name,
+            args: eventArgs(call.arguments),
+            output: res.output,
+            ok: res.ok,
+          });
+          return { call, node, res };
         };
 
         return runOne();
@@ -1249,7 +1522,9 @@ async function* turnBody(
     // A detached call settles as `null` — its own row and `tool_end` still land
     // when the work finishes, but this step must not wait for it, so it is not a
     // parent candidate and not a result the model sees this turn.
-    const landed = results.filter((r): r is NonNullable<typeof r> => r !== null);
+    const landed = results.filter(
+      (r): r is NonNullable<typeof r> => r !== null,
+    );
 
     // No second `tool_end` pass here: each call emitted its own through
     // `liveEvents` the moment it settled (see the closure above). Emitting again

@@ -24,13 +24,15 @@
   "use strict";
 
   var MD = window.FoxMD;
-  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $ = function (sel, root) {
+    return (root || document).querySelector(sel);
+  };
   var esc = MD.escape;
 
   // ---- constants ---------------------------------------------------------
-  var RPC_TIMEOUT = 20000;     // a request older than this is dead, not slow
+  var RPC_TIMEOUT = 20000; // a request older than this is dead, not slow
   var MAX_BACKOFF = 8000;
-  var PAGE = 60;               // messages per session.get page
+  var PAGE = 60; // messages per session.get page
   var MODELS = { model: "", version: "" };
 
   var mModel = document.querySelector('meta[name="fox-model"]');
@@ -42,7 +44,7 @@
   var S = {
     ws: null,
     ready: false,
-    status: "connecting",   // connecting | open | down
+    status: "connecting", // connecting | open | down
     backoff: 500,
     retryAt: 0,
     ticker: null,
@@ -51,7 +53,7 @@
     commands: [],
     sid: null,
     meta: null,
-    runs: new Map(),        // sessionId -> run buffer (live + replayable)
+    runs: new Map(), // sessionId -> run buffer (live + replayable)
     firstSeq: null,
     hasMore: false,
     total: 0,
@@ -60,7 +62,7 @@
     theme: "auto",
   };
 
-  var pending = new Map();   // rpc id -> {resolve, reject, frame, deadline, sent}
+  var pending = new Map(); // rpc id -> {resolve, reject, frame, deadline, sent}
   var nextId = 0;
 
   // ---- small helpers -----------------------------------------------------
@@ -86,7 +88,13 @@
   function dayGroup(ts) {
     var d = new Date(Number(ts) || 0);
     var now = new Date();
-    var same = function (a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
+    var same = function (a, b) {
+      return (
+        a.getFullYear() === b.getFullYear() &&
+        a.getMonth() === b.getMonth() &&
+        a.getDate() === b.getDate()
+      );
+    };
     if (same(d, now)) return "Today";
     var y = new Date(now.getTime() - 86400000);
     if (same(d, y)) return "Yesterday";
@@ -108,7 +116,12 @@
     t.dataset.kind = kind || "";
     t.classList.add("on");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove("on"); }, kind === "error" ? 6000 : 3200);
+    toastTimer = setTimeout(
+      function () {
+        t.classList.remove("on");
+      },
+      kind === "error" ? 6000 : 3200,
+    );
   }
 
   /** Screen-reader announcements: state changes, never every token. */
@@ -116,7 +129,9 @@
   function announce(msg) {
     var a = $("#ariaLive");
     clearTimeout(ariaTimer);
-    ariaTimer = setTimeout(function () { a.textContent = msg; }, 150);
+    ariaTimer = setTimeout(function () {
+      a.textContent = msg;
+    }, 150);
   }
 
   // ---- connection --------------------------------------------------------
@@ -129,7 +144,13 @@
     dot.dataset.state = kind;
     // The rail carries the connection state in words when it is not normal:
     // "Connected" is the resting truth and needs no announcement.
-    if (label) label.textContent = kind === "open" ? "Connected" : kind === "down" ? "Offline" : "Connecting";
+    if (label)
+      label.textContent =
+        kind === "open"
+          ? "Connected"
+          : kind === "down"
+            ? "Offline"
+            : "Connecting";
     if (kind === "open") {
       bar.classList.remove("on");
       dot.title = "connected";
@@ -144,14 +165,21 @@
   }
 
   function connect(force) {
-    if (S.ws && (S.ws.readyState === 0 || S.ws.readyState === 1) && !force) return;
+    if (S.ws && (S.ws.readyState === 0 || S.ws.readyState === 1) && !force)
+      return;
     clearTimeout(S.timer);
-    try { if (S.ws) S.ws.close(); } catch (e) {}
+    try {
+      if (S.ws) S.ws.close();
+    } catch (e) {}
 
     var proto = location.protocol === "https:" ? "wss:" : "ws:";
     var ws;
-    try { ws = new WebSocket(proto + "//" + location.host + "/ws"); }
-    catch (e) { scheduleReconnect("cannot open a WebSocket"); return; }
+    try {
+      ws = new WebSocket(proto + "//" + location.host + "/ws");
+    } catch (e) {
+      scheduleReconnect("cannot open a WebSocket");
+      return;
+    }
     S.ws = ws;
     setStatus("connecting", "Connecting…");
 
@@ -168,7 +196,11 @@
 
     ws.onmessage = function (ev) {
       var m;
-      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      try {
+        m = JSON.parse(ev.data);
+      } catch (e) {
+        return;
+      }
       // A reply is keyed by a NUMBER id; a tool event carries a STRING id under
       // the same key. Dispatch on the type, or a tool card is mistaken for a
       // reply nobody is waiting for and disappears.
@@ -191,7 +223,9 @@
       scheduleReconnect();
     };
 
-    ws.onerror = function () { /* onclose follows */ };
+    ws.onerror = function () {
+      /* onclose follows */
+    };
   }
 
   function scheduleReconnect(note) {
@@ -199,7 +233,14 @@
     S.ready = false;
     S.retryAt = Date.now() + S.backoff;
     var secs = Math.max(1, Math.round(S.backoff / 1000));
-    setStatus("down", (note ? note + " — " : "Disconnected. ") + "Reconnecting in " + secs + "s…", true);
+    setStatus(
+      "down",
+      (note ? note + " — " : "Disconnected. ") +
+        "Reconnecting in " +
+        secs +
+        "s…",
+      true,
+    );
     startTicker();
     S.timer = setTimeout(function () {
       S.retryAt = 0;
@@ -213,11 +254,17 @@
     S.ticker = setInterval(function () {
       if (!S.retryAt) return;
       var left = Math.max(0, Math.ceil((S.retryAt - Date.now()) / 1000));
-      var base = $("#statusText").textContent.replace(/Reconnecting in \d+s…$/, "");
+      var base = $("#statusText").textContent.replace(
+        /Reconnecting in \d+s…$/,
+        "",
+      );
       $("#statusText").textContent = base + "Reconnecting in " + left + "s…";
     }, 500);
   }
-  function stopTicker() { if (S.ticker) clearInterval(S.ticker); S.ticker = null; }
+  function stopTicker() {
+    if (S.ticker) clearInterval(S.ticker);
+    S.ticker = null;
+  }
 
   /** Reject everything in flight so the UI shows an error instead of hanging. */
   function failInFlight(why) {
@@ -254,8 +301,17 @@
   function rpc(method, params) {
     return new Promise(function (resolve, reject) {
       var id = ++nextId;
-      var frame = params === undefined ? { id: id, method: method } : { id: id, method: method, params: params };
-      var entry = { resolve: resolve, reject: reject, frame: frame, deadline: Date.now() + RPC_TIMEOUT, sent: false };
+      var frame =
+        params === undefined
+          ? { id: id, method: method }
+          : { id: id, method: method, params: params };
+      var entry = {
+        resolve: resolve,
+        reject: reject,
+        frame: frame,
+        deadline: Date.now() + RPC_TIMEOUT,
+        sent: false,
+      };
       pending.set(id, entry);
       var timer = setTimeout(function () {
         if (pending.has(id)) {
@@ -264,7 +320,10 @@
         }
       }, RPC_TIMEOUT);
       var done = function (f) {
-        return function (v) { clearTimeout(timer); f(v); };
+        return function (v) {
+          clearTimeout(timer);
+          f(v);
+        };
       };
       entry.resolve = done(resolve);
       entry.reject = done(reject);
@@ -288,7 +347,9 @@
     b.textContent = THEME_LABEL[S.theme];
     b.title = "Theme: " + S.theme + " (click to change)";
     b.setAttribute("aria-label", "Theme: " + S.theme + ". Click to change.");
-    try { localStorage.setItem("fox.theme", S.theme); } catch (e) {}
+    try {
+      localStorage.setItem("fox.theme", S.theme);
+    } catch (e) {}
   }
   function cycleTheme() {
     applyTheme(THEMES[(THEMES.indexOf(S.theme) + 1) % THEMES.length]);
@@ -298,25 +359,33 @@
   // ---- sessions ----------------------------------------------------------
 
   function reloadSessions(opts) {
-    return rpc("session.list").then(function (list) {
-      S.sessions = Array.isArray(list) ? list : [];
-      renderSessions();
-      renderPickList();
-      return S.sessions;
-    }).catch(function (e) {
-      S.sessions = [];
-      renderSessions(e);
-      throw e;
-    });
+    return rpc("session.list")
+      .then(function (list) {
+        S.sessions = Array.isArray(list) ? list : [];
+        renderSessions();
+        renderPickList();
+        return S.sessions;
+      })
+      .catch(function (e) {
+        S.sessions = [];
+        renderSessions(e);
+        throw e;
+      });
   }
 
   function filtered() {
     var q = S.sessionFilter.trim().toLowerCase();
     if (!q) return S.sessions;
     return S.sessions.filter(function (s) {
-      return String(s.title || "").toLowerCase().indexOf(q) >= 0 ||
-             String(s.cwd || "").toLowerCase().indexOf(q) >= 0 ||
-             String(s.id).toLowerCase().indexOf(q) >= 0;
+      return (
+        String(s.title || "")
+          .toLowerCase()
+          .indexOf(q) >= 0 ||
+        String(s.cwd || "")
+          .toLowerCase()
+          .indexOf(q) >= 0 ||
+        String(s.id).toLowerCase().indexOf(q) >= 0
+      );
     });
   }
 
@@ -334,12 +403,16 @@
     row1.appendChild(el("span", "label", s.title || "(untitled)"));
     // The age sits at the row's right edge, where the eye can scan it down the
     // column, instead of riding along in a mixed-content subtitle.
-    if (s.updated_at) row1.appendChild(el("span", "at", shortAge(s.updated_at)));
+    if (s.updated_at)
+      row1.appendChild(el("span", "at", shortAge(s.updated_at)));
     b.appendChild(row1);
 
     b.appendChild(el("div", "row2", shortPath(s.cwd || "")));
     b.title = (s.title || s.id) + "\n" + (s.cwd || "") + "\n" + s.id;
-    b.addEventListener("click", function () { openSession(s.id); closeDrawer(); });
+    b.addEventListener("click", function () {
+      openSession(s.id);
+      closeDrawer();
+    });
     return b;
   }
 
@@ -352,7 +425,10 @@
     if (s < 3600) return Math.round(s / 60) + "m";
     if (s < 86400) return Math.round(s / 3600) + "h";
     if (s < 86400 * 7) return Math.round(s / 86400) + "d";
-    return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return new Date(t).toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "short",
+    });
   }
 
   function renderSessions(err) {
@@ -363,25 +439,43 @@
     if (!S.sessions.length) {
       var st = el("div", "state");
       st.style.margin = "8vh auto 0";
-      st.appendChild(el("h2", "", err ? "Could not load sessions" : "No sessions yet"));
-      st.appendChild(el("p", "", err ? String(err.message || err) : "Start one with New session."));
+      st.appendChild(
+        el("h2", "", err ? "Could not load sessions" : "No sessions yet"),
+      );
+      st.appendChild(
+        el(
+          "p",
+          "",
+          err ? String(err.message || err) : "Start one with New session.",
+        ),
+      );
       if (err) {
         var rb = el("button", "link-btn", "Retry");
-        rb.addEventListener("click", function () { reloadSessions().catch(function () {}); });
+        rb.addEventListener("click", function () {
+          reloadSessions().catch(function () {});
+        });
         st.appendChild(rb);
       }
       box.appendChild(st);
       return;
     }
     if (!list.length) {
-      box.appendChild(el("div", "empty-row", "Nothing matches \u201c" + S.sessionFilter.trim() + "\u201d"));
+      box.appendChild(
+        el(
+          "div",
+          "empty-row",
+          "Nothing matches \u201c" + S.sessionFilter.trim() + "\u201d",
+        ),
+      );
       return;
     }
 
     // Group by day only when unfiltered: a filtered list is a search result, and
     // date headers there are noise.
     if (S.sessionFilter.trim()) {
-      list.forEach(function (s) { box.appendChild(sessionRow(s)); });
+      list.forEach(function (s) {
+        box.appendChild(sessionRow(s));
+      });
       return;
     }
     var lastGroup = null;
@@ -437,7 +531,9 @@
     $("#stopBtn").hidden = !running;
     $("#sendBtn").disabled = running;
     $("#inputWrap").dataset.muted = running ? "true" : "false";
-    $("#prompt").placeholder = running ? "A turn is running — Stop it to type a new message" : "Message fox-agent…";
+    $("#prompt").placeholder = running
+      ? "A turn is running — Stop it to type a new message"
+      : "Message fox-agent…";
     $("#footHint").innerHTML = running
       ? '<span class="kbd">Esc</span> stop the turn'
       : '<span class="kbd">Enter</span> send <span class="kbd">Shift+Enter</span> newline <span class="kbd">/</span> commands';
@@ -465,18 +561,30 @@
     var parts = [];
     var total = (u.prompt || 0) + (u.completion || 0);
     if (total) {
-      parts.push('<span class="stat"><b>' + fmtTok(total) + '</b> tok</span>');
+      parts.push('<span class="stat"><b>' + fmtTok(total) + "</b> tok</span>");
     }
     if (u.prompt && u.cached) {
-      parts.push('<span class="stat opt">cache <b>' + Math.round((u.cached / u.prompt) * 100) + '%</b></span>');
+      parts.push(
+        '<span class="stat opt">cache <b>' +
+          Math.round((u.cached / u.prompt) * 100) +
+          "%</b></span>",
+      );
     }
     if (u.window) {
       var pct = Math.min(100, Math.round((u.last / u.trigger) * 100));
       parts.push(
-        '<span class="stat" title="context: ' + fmtTok(u.last) + ' of ' + fmtTok(u.trigger) +
+        '<span class="stat" title="context: ' +
+          fmtTok(u.last) +
+          " of " +
+          fmtTok(u.trigger) +
           ' tokens before compaction">' +
-          '<span class="bar" data-hot="' + (pct >= 85) + '"><i style="width:' + pct + '%"></i></span>' +
-          pct + '%</span>',
+          '<span class="bar" data-hot="' +
+          (pct >= 85) +
+          '"><i style="width:' +
+          pct +
+          '%"></i></span>' +
+          pct +
+          "%</span>",
       );
     }
     box.innerHTML = parts.join('<span class="sep">·</span>');
@@ -506,7 +614,9 @@
 
   // ---- transcript scaffolding -------------------------------------------
 
-  var scrollBox = function () { return $("#scroll"); };
+  var scrollBox = function () {
+    return $("#scroll");
+  };
 
   function clearTranscript() {
     var s = scrollBox();
@@ -552,7 +662,9 @@
     if (opts.body) st.appendChild(el("p", "", opts.body));
     if (opts.spinner) {
       var sk = el("div", "skeleton");
-      ["w90", "w70", "w40"].forEach(function (w) { sk.appendChild(el("div", "skel " + w)); });
+      ["w90", "w70", "w40"].forEach(function (w) {
+        sk.appendChild(el("div", "skel " + w));
+      });
       st.appendChild(sk);
     } else if (opts.actions) {
       var row = el("div", "row");
@@ -579,7 +691,9 @@
     var d = el("div", "entry " + kind);
     var gutter = el("div", "gutter");
     gutter.setAttribute("aria-hidden", "true");
-    gutter.appendChild(el("span", "seq", seq === undefined || seq === null ? "" : String(seq)));
+    gutter.appendChild(
+      el("span", "seq", seq === undefined || seq === null ? "" : String(seq)),
+    );
     d.appendChild(gutter);
     var body = el("div", "body");
     if (roleLabel) body.appendChild(el("div", "role", roleLabel));
@@ -620,7 +734,10 @@
     if (m.role === "think") {
       var text = String(m.content || "");
       var words = text.trim().split(/\s+/).filter(Boolean).length;
-      var th = thinkNode("Thought for " + words + (words === 1 ? " word" : " words"), m.seq);
+      var th = thinkNode(
+        "Thought for " + words + (words === 1 ? " word" : " words"),
+        m.seq,
+      );
       th._content.textContent = text;
       th._raw = text;
       return th;
@@ -649,7 +766,13 @@
    */
   function itemNode(it) {
     if (it.kind === "tool") {
-      return toolNode({ name: it.name, args: it.args, output: it.output, ok: it.ok, seq: it.seq });
+      return toolNode({
+        name: it.name,
+        args: it.args,
+        output: it.output,
+        ok: it.ok,
+        seq: it.seq,
+      });
     }
     return messageNode(it);
   }
@@ -694,8 +817,10 @@
     sum.appendChild(el("span", "nm", t.name || "tool"));
     sum.appendChild(el("span", "arg", t.args ? String(t.args) : ""));
     var state = el("span", "tool-state");
-    state.dataset.s = t.ok === false ? "fail" : t.output === undefined ? "running" : "ok";
-    state.textContent = t.ok === false ? "failed" : t.output === undefined ? "running" : "ok";
+    state.dataset.s =
+      t.ok === false ? "fail" : t.output === undefined ? "running" : "ok";
+    state.textContent =
+      t.ok === false ? "failed" : t.output === undefined ? "running" : "ok";
     sum.appendChild(state);
     d.appendChild(sum);
 
@@ -705,7 +830,11 @@
       pane.appendChild(el("pre", "", String(t.args)));
     }
     pane.appendChild(el("div", "lbl", "output"));
-    var out = el("pre", t.output ? "" : "muted", t.output === undefined ? "running…" : (t.output || "(no output)"));
+    var out = el(
+      "pre",
+      t.output ? "" : "muted",
+      t.output === undefined ? "running…" : t.output || "(no output)",
+    );
     pane.appendChild(out);
     d.appendChild(pane);
     d._state = state;
@@ -750,7 +879,10 @@
 
   function nearBottom(slack) {
     var box = $("#transcript");
-    return box.scrollHeight - box.scrollTop - box.clientHeight <= (slack === undefined ? 80 : slack);
+    return (
+      box.scrollHeight - box.scrollTop - box.clientHeight <=
+      (slack === undefined ? 80 : slack)
+    );
   }
 
   function scrollToLatest(smooth) {
@@ -759,7 +891,10 @@
     // Smooth scrolling across a 6,000-message session takes seconds, which is
     // not what "jump" means: past a screenful or two, land immediately.
     var far = box.scrollHeight - box.scrollTop - box.clientHeight > 3000;
-    box.scrollTo({ top: box.scrollHeight, behavior: smooth === false || far ? "auto" : "smooth" });
+    box.scrollTo({
+      top: box.scrollHeight,
+      behavior: smooth === false || far ? "auto" : "smooth",
+    });
     $("#jump").classList.remove("on");
   }
 
@@ -768,13 +903,19 @@
     else $("#jump").classList.add("on");
   }
 
-  $("#transcript").addEventListener("scroll", function () {
-    var atBottom = nearBottom();
-    S.pinned = atBottom;
-    $("#jump").classList.toggle("on", !atBottom);
-  }, { passive: true });
+  $("#transcript").addEventListener(
+    "scroll",
+    function () {
+      var atBottom = nearBottom();
+      S.pinned = atBottom;
+      $("#jump").classList.toggle("on", !atBottom);
+    },
+    { passive: true },
+  );
 
-  $("#jump").addEventListener("click", function () { scrollToLatest(true); });
+  $("#jump").addEventListener("click", function () {
+    scrollToLatest(true);
+  });
 
   // ---- opening a session -------------------------------------------------
 
@@ -787,7 +928,9 @@
     S.pinned = true;
     S.firstSeq = null;
     S.hasMore = false;
-    var existing = S.sessions.find(function (s) { return s.id === id; });
+    var existing = S.sessions.find(function (s) {
+      return s.id === id;
+    });
     S.meta = existing || null;
     patchSessionMeta();
     syncComposer();
@@ -796,34 +939,54 @@
     showState({ title: "", body: "", spinner: true });
     $("#jump").classList.remove("on");
 
-    rpc("session.get", { id: id, limit: PAGE }).then(function (res) {
-      if (token !== S.openToken) return;   // a newer open won the race
-      if (!res) {
-        S.runs.delete(id);
+    rpc("session.get", { id: id, limit: PAGE })
+      .then(function (res) {
+        if (token !== S.openToken) return; // a newer open won the race
+        if (!res) {
+          S.runs.delete(id);
+          showState({
+            mark: "!",
+            title: "Session not found",
+            body: "It may have been deleted. Pick another one.",
+            actions: [
+              { label: "Sessions", primary: true, onClick: openSwitcher },
+              { label: "New session", onClick: newSession },
+            ],
+          });
+          return;
+        }
+        S.meta = {
+          id: res.id,
+          title: res.title,
+          cwd: res.cwd,
+          model: res.model,
+          updated_at: res.updated_at,
+        };
+        if (opts && opts.fromDrop) S.sessionFilter = "";
+        patchSessionMeta();
+        loadUsage(res.id);
+        paintTranscript(res);
+        var inp = $("#prompt");
+        if (window.matchMedia("(min-width: 821px)").matches && !opts?.keepFocus)
+          inp.focus();
+      })
+      .catch(function (e) {
+        if (token !== S.openToken) return;
         showState({
           mark: "!",
-          title: "Session not found",
-          body: "It may have been deleted. Pick another one.",
-          actions: [{ label: "Sessions", primary: true, onClick: openSwitcher }, { label: "New session", onClick: newSession }],
+          title: "Could not open the session",
+          body: String(e.message || e),
+          actions: [
+            {
+              label: "Retry",
+              primary: true,
+              onClick: function () {
+                openSession(id);
+              },
+            },
+          ],
         });
-        return;
-      }
-      S.meta = { id: res.id, title: res.title, cwd: res.cwd, model: res.model, updated_at: res.updated_at };
-      if (opts && opts.fromDrop) S.sessionFilter = "";
-      patchSessionMeta();
-      loadUsage(res.id);
-      paintTranscript(res);
-      var inp = $("#prompt");
-      if (window.matchMedia("(min-width: 821px)").matches && !opts?.keepFocus) inp.focus();
-    }).catch(function (e) {
-      if (token !== S.openToken) return;
-      showState({
-        mark: "!",
-        title: "Could not open the session",
-        body: String(e.message || e),
-        actions: [{ label: "Retry", primary: true, onClick: function () { openSession(id); } }],
       });
-    });
   }
 
   function paintTranscript(res) {
@@ -835,9 +998,15 @@
     S.firstSeq = msgs.length ? msgs[0].seq : null;
 
     if (S.hasMore) {
-      var more = el("button", "", "Load earlier messages" + (S.total ? " (" + S.total + " total)" : ""));
+      var more = el(
+        "button",
+        "",
+        "Load earlier messages" + (S.total ? " (" + S.total + " total)" : ""),
+      );
       more.id = "loadOlder";
-      more.addEventListener("click", function () { loadOlder(more); });
+      more.addEventListener("click", function () {
+        loadOlder(more);
+      });
       box.appendChild(more);
     }
 
@@ -873,7 +1042,12 @@
       run.thinkEl = th;
     }
     run.tools.forEach(function (t) {
-      var n = toolNode({ name: t.name, args: t.args, output: t.output, ok: t.ok });
+      var n = toolNode({
+        name: t.name,
+        args: t.args,
+        output: t.output,
+        ok: t.ok,
+      });
       box.appendChild(n);
       t.node = n;
     });
@@ -892,37 +1066,41 @@
     var boxEl = $("#transcript");
     var before = boxEl.scrollHeight;
     var token = S.openToken;
-    rpc("session.get", { id: S.sid, limit: PAGE, before: S.firstSeq }).then(function (res) {
-      if (token !== S.openToken || !res) return;
-      var box = scrollBox();
-      var msgs = res.messages || [];
-      S.hasMore = !!res.hasMore;
-      S.firstSeq = msgs.length ? msgs[0].seq : S.firstSeq;
-      // Insert ABOVE the existing messages but BELOW the "load earlier" button,
-      // which is the transcript's first child while there is more to fetch.
-      // Anchoring on the button itself (rather than on the node after it) put
-      // each newly loaded page above the button, so the button ended up wedged
-      // between two pages of history instead of staying at the very top.
-      var btnEl = $("#loadOlder");
-      var anchor = btnEl ? btnEl.nextSibling : box.firstChild;
-      appendItems(box, msgs, anchor);
-      if (!S.hasMore) {
-        var old = $("#loadOlder");
-        if (old) old.remove();
-      } else {
+    rpc("session.get", { id: S.sid, limit: PAGE, before: S.firstSeq })
+      .then(function (res) {
+        if (token !== S.openToken || !res) return;
+        var box = scrollBox();
+        var msgs = res.messages || [];
+        S.hasMore = !!res.hasMore;
+        S.firstSeq = msgs.length ? msgs[0].seq : S.firstSeq;
+        // Insert ABOVE the existing messages but BELOW the "load earlier" button,
+        // which is the transcript's first child while there is more to fetch.
+        // Anchoring on the button itself (rather than on the node after it) put
+        // each newly loaded page above the button, so the button ended up wedged
+        // between two pages of history instead of staying at the very top.
+        var btnEl = $("#loadOlder");
+        var anchor = btnEl ? btnEl.nextSibling : box.firstChild;
+        appendItems(box, msgs, anchor);
+        if (!S.hasMore) {
+          var old = $("#loadOlder");
+          if (old) old.remove();
+        } else {
+          btn.disabled = false;
+          btn.textContent =
+            "Load earlier messages" +
+            (S.total ? " (" + S.total + " total)" : "");
+        }
+        // keep the reader's place: the viewport must not jump when content is
+        // inserted ABOVE it
+        var after = boxEl.scrollHeight;
+        boxEl.scrollTop += after - before;
+        S.pinned = nearBottom();
+      })
+      .catch(function (e) {
         btn.disabled = false;
-        btn.textContent = "Load earlier messages" + (S.total ? " (" + S.total + " total)" : "");
-      }
-      // keep the reader's place: the viewport must not jump when content is
-      // inserted ABOVE it
-      var after = boxEl.scrollHeight;
-      boxEl.scrollTop += after - before;
-      S.pinned = nearBottom();
-    }).catch(function (e) {
-      btn.disabled = false;
-      btn.textContent = "Load earlier messages";
-      toast("Could not load earlier messages: " + (e.message || e), "error");
-    });
+        btn.textContent = "Load earlier messages";
+        toast("Could not load earlier messages: " + (e.message || e), "error");
+      });
   }
 
   // ---- live turns --------------------------------------------------------
@@ -930,7 +1108,17 @@
   function runFor(id) {
     var r = S.runs.get(id);
     if (!r) {
-      r = { live: false, done: true, text: "", think: "", tools: new Map(), bubble: null, thinkEl: null, userText: "", frame: 0 };
+      r = {
+        live: false,
+        done: true,
+        text: "",
+        think: "",
+        tools: new Map(),
+        bubble: null,
+        thinkEl: null,
+        userText: "",
+        frame: 0,
+      };
       S.runs.set(id, r);
     }
     return r;
@@ -952,12 +1140,14 @@
     var r = S.runs.get(id);
     if (!r) return;
     if (r.text && r.bubble) {
-      r.bubble._bubble.innerHTML = MD.render(r.text) + (r.live ? '<span class="caret"></span>' : "");
+      r.bubble._bubble.innerHTML =
+        MD.render(r.text) + (r.live ? '<span class="caret"></span>' : "");
     }
     if (r.think && r.thinkEl) {
       r.thinkEl._content.textContent = r.think;
       var words = r.think.trim().split(/\s+/).length;
-      r.thinkEl._label.textContent = (r.live ? "Thinking… " : "Thought ") + words + " words";
+      r.thinkEl._label.textContent =
+        (r.live ? "Thinking… " : "Thought ") + words + " words";
     }
     afterAppend(false);
   }
@@ -980,8 +1170,10 @@
       } else {
         finishRun(id, ev.state);
       }
-      if (visible) { renderSessions(); syncComposer(); }
-      else renderSessions();
+      if (visible) {
+        renderSessions();
+        syncComposer();
+      } else renderSessions();
       return;
     }
 
@@ -1008,8 +1200,12 @@
           r.bubble = a;
         }
         // thinking is over once the answer starts
-        if (r.thinkEl && r.thinkEl._label.textContent.indexOf("Thinking") === 0) {
-          r.thinkEl._label.textContent = "Thought " + r.think.trim().split(/\s+/).length + " words";
+        if (
+          r.thinkEl &&
+          r.thinkEl._label.textContent.indexOf("Thinking") === 0
+        ) {
+          r.thinkEl._label.textContent =
+            "Thought " + r.think.trim().split(/\s+/).length + " words";
         }
         schedulePaint(id);
       }
@@ -1018,7 +1214,14 @@
     }
 
     if (ev.event === "turn.tool_start") {
-      var tool = { id: ev.id, name: ev.name, args: ev.args, output: undefined, ok: undefined, node: null };
+      var tool = {
+        id: ev.id,
+        name: ev.name,
+        args: ev.args,
+        output: undefined,
+        ok: undefined,
+        node: null,
+      };
       r.tools.set(ev.id, tool);
       if (visible) {
         var node = toolNode({ name: ev.name, args: ev.args });
@@ -1033,7 +1236,12 @@
     if (ev.event === "turn.tool_end") {
       var t = r.tools.get(ev.id);
       if (!t) {
-        t = { id: ev.id, name: ev.name || "tool", args: ev.args || "", node: null };
+        t = {
+          id: ev.id,
+          name: ev.name || "tool",
+          args: ev.args || "",
+          node: null,
+        };
         r.tools.set(ev.id, t);
         if (visible) {
           var fresh = toolNode({ name: t.name, args: t.args });
@@ -1063,29 +1271,47 @@
     var visible = id === S.sid;
     if (visible) {
       if (r.bubble) {
-        r.bubble._bubble.innerHTML = r.text ? MD.render(r.text) : "<p><em>(no text)</em></p>";
+        r.bubble._bubble.innerHTML = r.text
+          ? MD.render(r.text)
+          : "<p><em>(no text)</em></p>";
         // Now that it is final, make the reply readable by a screen reader as
         // one settled block instead of announcing every streamed token.
         r.bubble._bubble.setAttribute("aria-live", "polite");
       }
       if (r.thinkEl) {
-        r.thinkEl._label.textContent = "Thought " + r.think.trim().split(/\s+/).length + " words";
+        r.thinkEl._label.textContent =
+          "Thought " + r.think.trim().split(/\s+/).length + " words";
       }
       if (state === "failed") {
-        $("#scroll").appendChild(notice("error", "The turn failed",
-          "The provider or a tool failed. The error is in the reply above."));
+        $("#scroll").appendChild(
+          notice(
+            "error",
+            "The turn failed",
+            "The provider or a tool failed. The error is in the reply above.",
+          ),
+        );
       } else if (state === "cancelled") {
-        $("#scroll").appendChild(notice("warn", "Cancelled", "The turn was stopped."));
+        $("#scroll").appendChild(
+          notice("warn", "Cancelled", "The turn was stopped."),
+        );
       }
       S.pinned = S.pinned || nearBottom();
       afterAppend(false);
-      announce(state === "completed" ? "Reply finished" : state === "cancelled" ? "Turn cancelled" : "Turn failed");
+      announce(
+        state === "completed"
+          ? "Reply finished"
+          : state === "cancelled"
+            ? "Turn cancelled"
+            : "Turn failed",
+      );
     }
     // Keep the buffer (a switch back to this session within the same page load
     // must show the finished turn, and it is cheap); drop the DOM refs.
     r.bubble = null;
     r.thinkEl = null;
-    r.tools.forEach(function (t) { t.node = null; });
+    r.tools.forEach(function (t) {
+      t.node = null;
+    });
     r.userText = "";
     syncComposer();
     renderSessions();
@@ -1106,7 +1332,10 @@
       return;
     }
     if (runningVisible()) {
-      toast("A turn is already running here — Stop it first, or switch session", "error");
+      toast(
+        "A turn is already running here — Stop it first, or switch session",
+        "error",
+      );
       return;
     }
     hidePalette();
@@ -1140,19 +1369,37 @@
     announce("Message sent");
 
     var mine = S.sid;
-    rpc("turn.send", { sessionId: mine, prompt: text }).then(function () {
-      if (mine === S.sid) syncComposer();
-    }).catch(function (e) {
-      var rr = S.runs.get(mine);
-      if (rr) { rr.live = false; rr.done = true; }
-      if (mine === S.sid) {
-        $("#scroll").appendChild(notice("error", "Could not start the turn", String(e.message || e), [
-          { label: "Retry", onClick: function () { $("#prompt").value = text; send(); } },
-        ]));
-        afterAppend(true);
-        syncComposer();
-      }
-    });
+    rpc("turn.send", { sessionId: mine, prompt: text })
+      .then(function () {
+        if (mine === S.sid) syncComposer();
+      })
+      .catch(function (e) {
+        var rr = S.runs.get(mine);
+        if (rr) {
+          rr.live = false;
+          rr.done = true;
+        }
+        if (mine === S.sid) {
+          $("#scroll").appendChild(
+            notice(
+              "error",
+              "Could not start the turn",
+              String(e.message || e),
+              [
+                {
+                  label: "Retry",
+                  onClick: function () {
+                    $("#prompt").value = text;
+                    send();
+                  },
+                },
+              ],
+            ),
+          );
+          afterAppend(true);
+          syncComposer();
+        }
+      });
   }
 
   function stopTurn() {
@@ -1162,11 +1409,16 @@
       toast("Could not cancel: " + (e.message || e), "error");
     });
     $("#stopBtn").disabled = true;
-    setTimeout(function () { $("#stopBtn").disabled = false; }, 1500);
+    setTimeout(function () {
+      $("#stopBtn").disabled = false;
+    }, 1500);
   }
 
   function runCommand(input) {
-    if (!S.sid) { toast("Pick or create a session first", "error"); return; }
+    if (!S.sid) {
+      toast("Pick or create a session first", "error");
+      return;
+    }
     var sid = S.sid;
     var box = scrollBox();
     var empty = box.querySelector(".state");
@@ -1175,40 +1427,58 @@
     box.appendChild(pendingNode);
     afterAppend(true);
 
-    rpc("command.run", { sessionId: sid, input: input }).then(function (res) {
-      pendingNode.remove();
-      if (sid !== S.sid) return;
-      if (res && res.output) {
-        box.appendChild(notice("", input, res.output));
-        afterAppend(true);
-      } else if (res && res.handled) {
-        box.appendChild(notice("", input, "(no output)"));
-        afterAppend(true);
-      } else if (res && res.handled === false) {
-        box.appendChild(notice("warn", input, "Not a command — sent as nothing. Type / to see the list."));
-        afterAppend(true);
-      }
-      if (res && res.newSessionId) {
+    rpc("command.run", { sessionId: sid, input: input })
+      .then(function (res) {
+        pendingNode.remove();
+        if (sid !== S.sid) return;
+        if (res && res.output) {
+          box.appendChild(notice("", input, res.output));
+          afterAppend(true);
+        } else if (res && res.handled) {
+          box.appendChild(notice("", input, "(no output)"));
+          afterAppend(true);
+        } else if (res && res.handled === false) {
+          box.appendChild(
+            notice(
+              "warn",
+              input,
+              "Not a command — sent as nothing. Type / to see the list.",
+            ),
+          );
+          afterAppend(true);
+        }
+        if (res && res.newSessionId) {
+          reloadSessions().catch(function () {});
+          openSession(res.newSessionId);
+          return;
+        }
+        if (res && res.exit) {
+          toast("This command would exit the harness; it has no effect here.");
+        }
         reloadSessions().catch(function () {});
-        openSession(res.newSessionId);
-        return;
-      }
-      if (res && res.exit) {
-        toast("This command would exit the harness; it has no effect here.");
-      }
-      reloadSessions().catch(function () {});
-    }).catch(function (e) {
-      pendingNode.remove();
-      var msg = String(e.message || e);
-      var actions = [];
-      if (msg.indexOf("terminal-only") >= 0) {
-        actions = [{ label: "Dismiss", onClick: function () {} }];
-      } else {
-        actions = [{ label: "Retry", onClick: function () { runCommand(input); } }];
-      }
-      var n = notice("error", input, msg, actions);
-      if (sid === S.sid) { box.appendChild(n); afterAppend(true); }
-    });
+      })
+      .catch(function (e) {
+        pendingNode.remove();
+        var msg = String(e.message || e);
+        var actions = [];
+        if (msg.indexOf("terminal-only") >= 0) {
+          actions = [{ label: "Dismiss", onClick: function () {} }];
+        } else {
+          actions = [
+            {
+              label: "Retry",
+              onClick: function () {
+                runCommand(input);
+              },
+            },
+          ];
+        }
+        var n = notice("error", input, msg, actions);
+        if (sid === S.sid) {
+          box.appendChild(n);
+          afterAppend(true);
+        }
+      });
   }
 
   // ---- composer ----------------------------------------------------------
@@ -1216,7 +1486,8 @@
   var input = $("#prompt");
   function autoGrow() {
     input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.4)) + "px";
+    input.style.height =
+      Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.4)) + "px";
   }
   function updateCount() {
     // The counter is an aid, not a feature the app depends on: it is absent
@@ -1238,16 +1509,34 @@
   input.addEventListener("keydown", function (e) {
     var pal = getPalette();
     if (pal.open) {
-      if (e.key === "ArrowDown") { e.preventDefault(); movePalette(1); return; }
-      if (e.key === "ArrowUp") { e.preventDefault(); movePalette(-1); return; }
-      if (e.key === "Escape") { e.preventDefault(); hidePalette(); return; }
-      if (e.key === "Tab") { e.preventDefault(); completePalette(); return; }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        movePalette(1);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        movePalette(-1);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        hidePalette();
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        completePalette();
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey) {
         var typed = input.value.trim();
         // Enter on a bare PREFIX completes it; Enter on a full command (or a
         // command with arguments) runs what is typed. Otherwise you could never
         // run /help without first moving the selection.
-        var isExact = pal.rows.some(function (c) { return c.name.toLowerCase() === typed.toLowerCase(); });
+        var isExact = pal.rows.some(function (c) {
+          return c.name.toLowerCase() === typed.toLowerCase();
+        });
         if (!isExact && typed.indexOf(" ") < 0) {
           e.preventDefault();
           completePalette();
@@ -1271,7 +1560,13 @@
   $("#cwdChip").addEventListener("click", function () {
     var p = S.meta && S.meta.cwd;
     if (!p) return;
-    if (navigator.clipboard) navigator.clipboard.writeText(p).then(function () { toast("Copied " + p); }, function () {});
+    if (navigator.clipboard)
+      navigator.clipboard.writeText(p).then(
+        function () {
+          toast("Copied " + p);
+        },
+        function () {},
+      );
   });
 
   // ---- slash-command palette --------------------------------------------
@@ -1287,7 +1582,9 @@
     var first = v.split(/\s+/)[0];
     if (v.indexOf(" ") >= 0 && v.trim().indexOf(" ") > 0) {
       // arguments are being typed: offer the command itself as a reference
-      var exact = S.commands.filter(function (c) { return c.name.toLowerCase() === first.toLowerCase(); });
+      var exact = S.commands.filter(function (c) {
+        return c.name.toLowerCase() === first.toLowerCase();
+      });
       if (exact.length) return exact;
     }
     var q = first.toLowerCase();
@@ -1297,20 +1594,42 @@
       var rank = -1;
       if (c.name.toLowerCase() === q) rank = 0;
       else if (c.name.toLowerCase().indexOf(q) === 0) rank = 1;
-      else if (names.some(function (n) { return n.toLowerCase().indexOf(q) === 0; })) rank = 2;
-      else if (String(c.desc || "").toLowerCase().indexOf(q.slice(1)) >= 0) rank = 3;
+      else if (
+        names.some(function (n) {
+          return n.toLowerCase().indexOf(q) === 0;
+        })
+      )
+        rank = 2;
+      else if (
+        String(c.desc || "")
+          .toLowerCase()
+          .indexOf(q.slice(1)) >= 0
+      )
+        rank = 3;
       if (rank >= 0) scored.push({ c: c, rank: rank });
     });
-    return scored.sort(function (a, b) {
-      return a.rank - b.rank || (a.c.name.length - b.c.name.length) || a.c.name.localeCompare(b.c.name);
-    }).slice(0, 30).map(function (s) { return s.c; });
+    return scored
+      .sort(function (a, b) {
+        return (
+          a.rank - b.rank ||
+          a.c.name.length - b.c.name.length ||
+          a.c.name.localeCompare(b.c.name)
+        );
+      })
+      .slice(0, 30)
+      .map(function (s) {
+        return s.c;
+      });
   }
 
   function renderPalette() {
     var pal = getPalette();
     var rows = paletteMatches();
     var box = $("#palette");
-    if (!rows.length) { hidePalette(); return; }
+    if (!rows.length) {
+      hidePalette();
+      return;
+    }
     pal.rows = rows;
     pal.open = true;
     if (pal.idx >= rows.length) pal.idx = 0;
@@ -1327,9 +1646,16 @@
       if (c.usage) b.appendChild(el("span", "u", c.usage));
       b.appendChild(el("span", "d", c.desc || ""));
       if (c.mutates) b.appendChild(el("span", "lock", "terminal-only"));
-      b.addEventListener("mousedown", function (e) { e.preventDefault(); pal.idx = i; completePalette(); });
+      b.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+        pal.idx = i;
+        completePalette();
+      });
       b.addEventListener("mousemove", function () {
-        if (pal.idx !== i) { pal.idx = i; paintSelection(); }
+        if (pal.idx !== i) {
+          pal.idx = i;
+          paintSelection();
+        }
       });
       list.appendChild(b);
     });
@@ -1337,7 +1663,10 @@
     var sel = list.children[pal.idx];
     if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: "nearest" });
     box.classList.add("on");
-    $("#paletteHead").textContent = rows.length + (rows.length === 1 ? " command" : " commands") + (S.commands.length ? " of " + S.commands.length : "");
+    $("#paletteHead").textContent =
+      rows.length +
+      (rows.length === 1 ? " command" : " commands") +
+      (S.commands.length ? " of " + S.commands.length : "");
     input.setAttribute("aria-expanded", "true");
     input.setAttribute("aria-controls", "palette");
   }
@@ -1378,12 +1707,14 @@
   }
 
   function loadCommands() {
-    return rpc("command.list").then(function (list) {
-      S.commands = Array.isArray(list) ? list : [];
-      if (S.pal && S.pal.open) renderPalette();
-    }).catch(function () {
-      S.commands = [];
-    });
+    return rpc("command.list")
+      .then(function (list) {
+        S.commands = Array.isArray(list) ? list : [];
+        if (S.pal && S.pal.open) renderPalette();
+      })
+      .catch(function () {
+        S.commands = [];
+      });
   }
 
   // ---- session switcher modal -------------------------------------------
@@ -1401,7 +1732,9 @@
     $("#switchFilter").value = "";
     switchIdx = 0;
     renderPickList();
-    setTimeout(function () { $("#switchFilter").focus(); }, 20);
+    setTimeout(function () {
+      $("#switchFilter").focus();
+    }, 20);
     lastFocus = document.activeElement;
   }
 
@@ -1417,16 +1750,30 @@
     var q = $("#switchFilter").value.trim().toLowerCase();
     var list = S.sessions.filter(function (s) {
       if (!q) return true;
-      return String(s.title || "").toLowerCase().indexOf(q) >= 0 ||
-             String(s.cwd || "").toLowerCase().indexOf(q) >= 0 ||
-             String(s.id).toLowerCase().indexOf(q) >= 0;
+      return (
+        String(s.title || "")
+          .toLowerCase()
+          .indexOf(q) >= 0 ||
+        String(s.cwd || "")
+          .toLowerCase()
+          .indexOf(q) >= 0 ||
+        String(s.id).toLowerCase().indexOf(q) >= 0
+      );
     });
     switchRows = list;
     if (switchIdx >= list.length) switchIdx = Math.max(0, list.length - 1);
     var box = $("#switchList");
     box.textContent = "";
     if (!list.length) {
-      box.appendChild(el("div", "empty-row", S.sessions.length ? "No session matches that filter." : "No sessions yet."));
+      box.appendChild(
+        el(
+          "div",
+          "empty-row",
+          S.sessions.length
+            ? "No session matches that filter."
+            : "No sessions yet.",
+        ),
+      );
       return;
     }
     list.forEach(function (s, i) {
@@ -1436,14 +1783,21 @@
       b.setAttribute("aria-selected", String(i === switchIdx));
       var ti = el("div", "pti");
       ti.appendChild(el("div", "pt", s.title || "(untitled)"));
-      ti.appendChild(el("div", "pm", shortPath(s.cwd || "") + " · " + when(s.updated_at)));
+      ti.appendChild(
+        el("div", "pm", shortPath(s.cwd || "") + " · " + when(s.updated_at)),
+      );
       b.appendChild(ti);
       var run = S.runs.get(s.id);
       if (run && run.live) b.appendChild(el("span", "run-dot"));
       if (s.id === S.sid) b.appendChild(el("span", "here", "current"));
-      b.addEventListener("click", function () { chooseSession(s.id); });
+      b.addEventListener("click", function () {
+        chooseSession(s.id);
+      });
       b.addEventListener("mousemove", function () {
-        if (switchIdx !== i) { switchIdx = i; paintPickSelection(); }
+        if (switchIdx !== i) {
+          switchIdx = i;
+          paintPickSelection();
+        }
       });
       box.appendChild(b);
     });
@@ -1465,11 +1819,20 @@
     openSession(id);
   }
 
-  $("#switchFilter").addEventListener("input", function () { switchIdx = 0; renderPickList(); });
+  $("#switchFilter").addEventListener("input", function () {
+    switchIdx = 0;
+    renderPickList();
+  });
   $("#switchFilter").addEventListener("keydown", function (e) {
-    if (e.key === "ArrowDown") { e.preventDefault(); switchIdx = Math.min(switchRows.length - 1, switchIdx + 1); paintPickSelection(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); switchIdx = Math.max(0, switchIdx - 1); paintPickSelection(); }
-    else if (e.key === "Enter") {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      switchIdx = Math.min(switchRows.length - 1, switchIdx + 1);
+      paintPickSelection();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      switchIdx = Math.max(0, switchIdx - 1);
+      paintPickSelection();
+    } else if (e.key === "Enter") {
       e.preventDefault();
       if (switchRows[switchIdx]) chooseSession(switchRows[switchIdx].id);
     }
@@ -1494,14 +1857,21 @@
     var btn = $("#newBtn");
     btn.disabled = true;
     var cwd = S.meta && S.meta.cwd;
-    rpc("session.new", cwd ? { cwd: cwd } : {}).then(function (res) {
-      btn.disabled = false;
-      if (!res || !res.id) { toast("The gateway returned no session id", "error"); return; }
-      return reloadSessions().then(function () { openSession(res.id); });
-    }).catch(function (e) {
-      btn.disabled = false;
-      toast("Could not create a session: " + (e.message || e), "error");
-    });
+    rpc("session.new", cwd ? { cwd: cwd } : {})
+      .then(function (res) {
+        btn.disabled = false;
+        if (!res || !res.id) {
+          toast("The gateway returned no session id", "error");
+          return;
+        }
+        return reloadSessions().then(function () {
+          openSession(res.id);
+        });
+      })
+      .catch(function (e) {
+        btn.disabled = false;
+        toast("Could not create a session: " + (e.message || e), "error");
+      });
   }
 
   // ---- side panel: plugin panels ----------------------------------------
@@ -1522,7 +1892,9 @@
     $("#panelTabs").hidden = pluginList.length === 0;
     renderPanelTabs();
     renderPanel();
-    setTimeout(function () { $("#panelClose").focus(); }, 20);
+    setTimeout(function () {
+      $("#panelClose").focus();
+    }, 20);
   }
 
   function closePanel() {
@@ -1538,7 +1910,11 @@
     var entries = [];
     pluginList.forEach(function (p) {
       (p.panels || []).forEach(function (panel) {
-        entries.push({ id: p.name + "/" + panel.id, title: panel.title || panel.id, url: panel.url });
+        entries.push({
+          id: p.name + "/" + panel.id,
+          title: panel.title || panel.id,
+          url: panel.url,
+        });
       });
     });
     entries.forEach(function (e2) {
@@ -1548,7 +1924,11 @@
       b.dataset.tab = e2.id;
       b.setAttribute("aria-selected", String(e2.id === panelTab));
       if (e2.url) b.dataset.url = e2.url;
-      b.addEventListener("click", function () { panelTab = e2.id; renderPanelTabs(); renderPanel(); });
+      b.addEventListener("click", function () {
+        panelTab = e2.id;
+        renderPanelTabs();
+        renderPanel();
+      });
       tabs.appendChild(b);
     });
   }
@@ -1561,9 +1941,20 @@
     var parts = panelTab.split("/");
     var pname = parts[0];
     var pid = parts.slice(1).join("/");
-    var plug = pluginList.find(function (p) { return p.name === pname; });
-    var panel = plug && (plug.panels || []).find(function (p) { return p.id === pid; });
-    if (!panel) { body.appendChild(el("div", "empty-row", "This panel is no longer available.")); return; }
+    var plug = pluginList.find(function (p) {
+      return p.name === pname;
+    });
+    var panel =
+      plug &&
+      (plug.panels || []).find(function (p) {
+        return p.id === pid;
+      });
+    if (!panel) {
+      body.appendChild(
+        el("div", "empty-row", "This panel is no longer available."),
+      );
+      return;
+    }
     $("#panelTitle").textContent = panel.title || pid;
     meta.textContent = "plugin: " + pname + " · " + panel.url;
     var frame = document.createElement("iframe");
@@ -1575,7 +1966,9 @@
     frame.src = panel.url;
     body.appendChild(frame);
     bridgeFrame(frame, pname);
-    $("#panelRefresh").onclick = function () { frame.src = frame.src; };
+    $("#panelRefresh").onclick = function () {
+      frame.src = frame.src;
+    };
   }
 
   /**
@@ -1604,16 +1997,31 @@
         // namespace is added here, never supplied by the frame.
         var method = "plugin." + pname + "." + d.method;
         var reply = function (payload) {
-          try { port.postMessage(payload); } catch (err) {}
+          try {
+            port.postMessage(payload);
+          } catch (err) {}
         };
         rpc(method, d.params).then(
-          function (result) { reply({ type: "fox.reply", id: d.id, result: result }); },
-          function (err) { reply({ type: "fox.reply", id: d.id, error: String(err && err.message || err) }); },
+          function (result) {
+            reply({ type: "fox.reply", id: d.id, result: result });
+          },
+          function (err) {
+            reply({
+              type: "fox.reply",
+              id: d.id,
+              error: String((err && err.message) || err),
+            });
+          },
         );
       };
       try {
         frame.contentWindow.postMessage(
-          { type: "fox.hello", plugin: pname, theme: S.theme, model: (S.meta && S.meta.model) || MODELS.model },
+          {
+            type: "fox.hello",
+            plugin: pname,
+            theme: S.theme,
+            model: (S.meta && S.meta.model) || MODELS.model,
+          },
           "*",
           [channel.port2],
         );
@@ -1648,7 +2056,9 @@
     var collapsed = app.dataset.sidebar === "collapsed";
     app.dataset.sidebar = collapsed ? "open" : "collapsed";
     $("#collapseBtn").textContent = collapsed ? "\u2039" : "\u203A";
-    try { localStorage.setItem("fox.sidebar", app.dataset.sidebar); } catch (e) {}
+    try {
+      localStorage.setItem("fox.sidebar", app.dataset.sidebar);
+    } catch (e) {}
   }
   $("#collapseBtn").addEventListener("click", toggleSidebar);
 
@@ -1673,27 +2083,77 @@
 
     if (e.key === "Escape") {
       var pal = getPalette();
-      if (pal.open) { e.preventDefault(); hidePalette(); return; }
-      if (switcherOpen) { e.preventDefault(); closeSwitcher(); return; }
-      if (panelOpen) { e.preventDefault(); closePanel(); return; }
-      if ($("#app").dataset.drawer === "open") { e.preventDefault(); closeDrawer(); return; }
-      if (runningVisible()) { e.preventDefault(); stopTurn(); return; }
+      if (pal.open) {
+        e.preventDefault();
+        hidePalette();
+        return;
+      }
+      if (switcherOpen) {
+        e.preventDefault();
+        closeSwitcher();
+        return;
+      }
+      if (panelOpen) {
+        e.preventDefault();
+        closePanel();
+        return;
+      }
+      if ($("#app").dataset.drawer === "open") {
+        e.preventDefault();
+        closeDrawer();
+        return;
+      }
+      if (runningVisible()) {
+        e.preventDefault();
+        stopTurn();
+        return;
+      }
       return;
     }
 
-    if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); openSwitcher(); return; }
-    if (mod && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSidebar(); return; }
-    if (mod && e.key.toLowerCase() === "j") { e.preventDefault(); scrollToLatest(true); return; }
-    if (mod && e.key === "Enter") { e.preventDefault(); send(); return; }
-    if (e.altKey && e.key.toLowerCase() === "n") { e.preventDefault(); newSession(); return; }
+    if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openSwitcher();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      toggleSidebar();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "j") {
+      e.preventDefault();
+      scrollToLatest(true);
+      return;
+    }
+    if (mod && e.key === "Enter") {
+      e.preventDefault();
+      send();
+      return;
+    }
+    if (e.altKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      newSession();
+      return;
+    }
 
     // "/" from anywhere focuses the composer and starts a command
-    if (e.key === "/" && document.activeElement !== input && !switcherOpen && !panelOpen) {
-      var tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (
+      e.key === "/" &&
+      document.activeElement !== input &&
+      !switcherOpen &&
+      !panelOpen
+    ) {
+      var tag =
+        (document.activeElement && document.activeElement.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       e.preventDefault();
       input.focus();
-      if (input.value === "") { input.value = "/"; autoGrow(); renderPalette(); }
+      if (input.value === "") {
+        input.value = "/";
+        autoGrow();
+        renderPalette();
+      }
       return;
     }
   });
@@ -1702,39 +2162,63 @@
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Tab" || !switcherOpen) return;
     var box = $("#switcher");
-    var f = box.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])');
+    var f = box.querySelectorAll(
+      'button, input, [tabindex]:not([tabindex="-1"])',
+    );
     if (!f.length) return;
     var first = f[0];
     var last = f[f.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
   });
 
   // ---- boot --------------------------------------------------------------
 
   function refreshAll() {
-    reloadSessions().then(function (list) {
-      if (!S.sid) {
-        // Prefer the newest session on first load: landing on an empty "no
-        // session" screen when there are 40 sessions is a worse first run.
-        var remembered = null;
-        try { remembered = localStorage.getItem("fox.session"); } catch (e) {}
-        var pick = (remembered && list.some(function (s) { return s.id === remembered; })) ? remembered
-          : (list[0] && list[0].id);
-        if (pick) openSession(pick, { keepFocus: true });
-        else bootEmpty();
-      } else if (S.meta) {
-        // reconnect: refetch the visible transcript so it is not stale
-        openSession(S.sid, { keepFocus: true });
-      }
-    }).catch(function (e) {
-      showState({
-        mark: "!",
-        title: "Could not load sessions",
-        body: String(e.message || e),
-        actions: [{ label: "Retry", primary: true, onClick: function () { refreshAll(); } }],
+    reloadSessions()
+      .then(function (list) {
+        if (!S.sid) {
+          // Prefer the newest session on first load: landing on an empty "no
+          // session" screen when there are 40 sessions is a worse first run.
+          var remembered = null;
+          try {
+            remembered = localStorage.getItem("fox.session");
+          } catch (e) {}
+          var pick =
+            remembered &&
+            list.some(function (s) {
+              return s.id === remembered;
+            })
+              ? remembered
+              : list[0] && list[0].id;
+          if (pick) openSession(pick, { keepFocus: true });
+          else bootEmpty();
+        } else if (S.meta) {
+          // reconnect: refetch the visible transcript so it is not stale
+          openSession(S.sid, { keepFocus: true });
+        }
+      })
+      .catch(function (e) {
+        showState({
+          mark: "!",
+          title: "Could not load sessions",
+          body: String(e.message || e),
+          actions: [
+            {
+              label: "Retry",
+              primary: true,
+              onClick: function () {
+                refreshAll();
+              },
+            },
+          ],
+        });
       });
-    });
     loadCommands();
     loadPlugins();
   }
@@ -1752,18 +2236,29 @@
   }
 
   function loadPlugins() {
-    return rpc("plugin.list").then(function (list) {
-      pluginList = Array.isArray(list) ? list.filter(function (p) { return (p.panels || []).length; }) : [];
-      if (panelOpen) { $("#panelTabs").hidden = pluginList.length === 0; renderPanelTabs(); }
-    }).catch(function () {
-      pluginList = [];
-    });
+    return rpc("plugin.list")
+      .then(function (list) {
+        pluginList = Array.isArray(list)
+          ? list.filter(function (p) {
+              return (p.panels || []).length;
+            })
+          : [];
+        if (panelOpen) {
+          $("#panelTabs").hidden = pluginList.length === 0;
+          renderPanelTabs();
+        }
+      })
+      .catch(function () {
+        pluginList = [];
+      });
   }
 
   // remember the open session so a reload lands where the reader was
   var origOpen = openSession;
   openSession = function (id, opts) {
-    try { localStorage.setItem("fox.session", id); } catch (e) {}
+    try {
+      localStorage.setItem("fox.session", id);
+    } catch (e) {}
     return origOpen(id, opts);
   };
 
@@ -1788,7 +2283,11 @@
   setStatus("connecting", "Connecting…");
   connect();
 
-  [[autoGrow, "autoGrow"], [updateCount, "updateCount"], [syncComposer, "syncComposer"]].forEach(function (step) {
+  [
+    [autoGrow, "autoGrow"],
+    [updateCount, "updateCount"],
+    [syncComposer, "syncComposer"],
+  ].forEach(function (step) {
     try {
       step[0]();
     } catch (e) {
@@ -1802,10 +2301,16 @@
   window.__fox = {
     state: S,
     rpc: rpc,
-    openSession: function (id) { openSession(id); },
+    openSession: function (id) {
+      openSession(id);
+    },
     send: send,
     theme: applyTheme,
-    palette: function () { return getPalette(); },
-    connected: function () { return S.ready; },
+    palette: function () {
+      return getPalette();
+    },
+    connected: function () {
+      return S.ready;
+    },
   };
 })();

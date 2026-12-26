@@ -8,7 +8,8 @@ const wrapByWidth = (s: string, cols: number) =>
   wrapText(s, cols, { lossless: true, exactWidth: true, keepLeadSpaces: true });
 import { charWidth } from "../src/tui/screen.ts";
 
-const width = (s: string) => [...s].reduce((a, c) => a + charWidth(c.codePointAt(0)!), 0);
+const width = (s: string) =>
+  [...s].reduce((a, c) => a + charWidth(c.codePointAt(0)!), 0);
 
 /**
  * The invariant the caret must satisfy, checked over every cursor position of
@@ -98,7 +99,11 @@ describe("input wrap + caret mapping", () => {
   test("an oversized word hard-splits, and its rows stay contiguous", () => {
     const text = "x".repeat(23);
     const layout = buildInputLayout(text, 10);
-    expect(layout.rows.map((r) => r.text)).toEqual(["x".repeat(10), "x".repeat(10), "xxx"]);
+    expect(layout.rows.map((r) => r.text)).toEqual([
+      "x".repeat(10),
+      "x".repeat(10),
+      "xxx",
+    ]);
     check(text, 10);
   });
 
@@ -106,7 +111,13 @@ describe("input wrap + caret mapping", () => {
     // The old space branch painted only the spaces that fit and DISCARDED the
     // rest, so the painted text stopped matching the buffer — every dropped
     // space shifted the caret a column left of what was typed, permanently.
-    for (const text of ["a   b", "a          b", "x     y     z", "    lead", "trail    "]) {
+    for (const text of [
+      "a   b",
+      "a          b",
+      "x     y     z",
+      "    lead",
+      "trail    ",
+    ]) {
       for (const cols of [8, 9, 10, 12, 20]) {
         const layout = buildInputLayout(text, cols);
         const painted = layout.rows.map((r) => r.text).join("");
@@ -158,9 +169,19 @@ describe("input wrap + caret mapping", () => {
   });
 
   test("invariant holds for every prefix of a long line", () => {
-    const words = ["alpha", "be", "gamma", "d", "epsilon", "zeta", "eta", "theta"];
+    const words = [
+      "alpha",
+      "be",
+      "gamma",
+      "d",
+      "epsilon",
+      "zeta",
+      "eta",
+      "theta",
+    ];
     let text = "";
-    for (let i = 0; i < 40; i++) text += words[i % words.length] + (i % 3 === 0 ? "   " : " ");
+    for (let i = 0; i < 40; i++)
+      text += words[i % words.length] + (i % 3 === 0 ? "   " : " ");
     for (let n = 0; n <= text.length; n++) {
       for (const cols of [8, 11, 20, 33]) {
         const layout = buildInputLayout(text.slice(0, n), cols);
@@ -177,7 +198,8 @@ describe("input wrap + caret mapping", () => {
     for (let iter = 0; iter < 200; iter++) {
       const text = "word ".repeat(iter % 17) + "x".repeat(iter % 23);
       const cols = 8 + (iter % 20);
-      for (const line of wrapByWidth(text, cols)) expect(width(line)).toBeLessThanOrEqual(cols);
+      for (const line of wrapByWidth(text, cols))
+        expect(width(line)).toBeLessThanOrEqual(cols);
     }
   });
 });
@@ -189,11 +211,16 @@ describe("an oversized token after prose fills the line instead of wasting it", 
   // though a fresh line could not hold it either — so the remaining columns of
   // the prose line went blank for nothing.
   const fill = (text: string, cols: number) =>
-    wrapText(text, cols).map((l) => l + " ".repeat(Math.max(0, cols - [...l].length)));
+    wrapText(text, cols).map(
+      (l) => l + " ".repeat(Math.max(0, cols - [...l].length)),
+    );
 
   test("a path after prose continues on the same line", () => {
     const cols = 40;
-    const rows = fill("we call some/very/long/path/without/spaces/anywhere/at/all/ok now", cols);
+    const rows = fill(
+      "we call some/very/long/path/without/spaces/anywhere/at/all/ok now",
+      cols,
+    );
     // was: ["we call", "some/very/long/path/without/spaces/anyw", "..."] with a
     // 31-column hole after "we call"
     expect(rows.length).toBe(2);
@@ -202,10 +229,14 @@ describe("an oversized token after prose fills the line instead of wasting it", 
 
   test("no line is left blank when the following token overflows", () => {
     const cols = 30;
-    const rows = fill("check a/very/long/path/with/no/spaces/in/it/whatsoever/ok.txt please", cols);
+    const rows = fill(
+      "check a/very/long/path/with/no/spaces/in/it/whatsoever/ok.txt please",
+      cols,
+    );
     for (const r of rows) expect(r.trim().length).toBeGreaterThan(0);
     // every row but the last uses at least half the width: no wasted tail
-    for (const r of rows.slice(0, -1)) expect(r.trimEnd().length).toBeGreaterThan(cols / 2);
+    for (const r of rows.slice(0, -1))
+      expect(r.trimEnd().length).toBeGreaterThan(cols / 2);
   });
 
   test("a word that WOULD fit on a fresh line still wraps before itself", () => {

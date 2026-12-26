@@ -11,16 +11,22 @@ which of two approaches to take, a missing required value, confirm-before-
 destructive.
 
 ```jsonc
-{ "title": "Auth approach",
+{
+  "title": "Auth approach",
   "questions": [
-    { "key": "approach", "label": "Session storage?", "type": "select",
+    {
+      "key": "approach",
+      "label": "Session storage?",
+      "type": "select",
       "options": [
         { "value": "sqlite", "label": "Keep SQLite" },
-        { "value": "files",  "label": "Move to files" }
+        { "value": "files", "label": "Move to files" },
       ],
-      "initial": "sqlite" },
-    { "key": "ttl", "label": "Session TTL", "type": "text", "initial": "7d" }
-  ] }
+      "initial": "sqlite",
+    },
+    { "key": "ttl", "label": "Session TTL", "type": "text", "initial": "7d" },
+  ],
+}
 ```
 
 Answers come back as a map keyed by each question's `key`.

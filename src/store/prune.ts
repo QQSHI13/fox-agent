@@ -37,7 +37,13 @@ import { allOps } from "./db.ts";
  */
 export type PruneMode = "vacuum" | "hidden" | "truncated" | "all" | "compact";
 
-export const PRUNE_MODES: PruneMode[] = ["vacuum", "hidden", "truncated", "all", "compact"];
+export const PRUNE_MODES: PruneMode[] = [
+  "vacuum",
+  "hidden",
+  "truncated",
+  "all",
+  "compact",
+];
 
 export interface PruneReport {
   /** mode this report describes */
@@ -69,7 +75,10 @@ export interface PruneReport {
  * Ops WITHOUT a `version` are ctx-authored edits: deliberate context surgery the
  * user can /undo, so they are never baked in.
  */
-function truncationPlan(sessionId: string): { bakes: { id: number; content: string }[]; opSeqs: number[] } {
+function truncationPlan(sessionId: string): {
+  bakes: { id: number; content: string }[];
+  opSeqs: number[];
+} {
   const last = new Map<number, { id: number; content: string }>();
   const opSeqs: number[] = [];
   for (const row of allOps(sessionId)) {
@@ -106,7 +115,9 @@ function dbBytes(sessionId: string): number {
  * in one place only would blank the wrong row (a summary silently vanishing from
  * the prompt, with no error anywhere).
  */
-function summarySpans(sessionId: string): { anchor: number; summary: string }[] {
+function summarySpans(
+  sessionId: string,
+): { anchor: number; summary: string }[] {
   const out: { anchor: number; summary: string }[] = [];
   const hidden = new Set<number>();
   for (const row of allOps(sessionId)) {
@@ -175,21 +186,34 @@ export function pruneSession(
   // (pairing repair), not by an op. Pruning it is still correct — it cannot
   // become visible again while its assistant is gone — but it has no body worth
   // keeping either way, so it is treated like any other hidden row.
-  const hidden = doHidden ? view.filter((n) => n.deleted).map((n) => n.msg.seq) : [];
+  const hidden = doHidden
+    ? view.filter((n) => n.deleted).map((n) => n.msg.seq)
+    : [];
   // compact mode deletes anchors outright (their summary comes back as a real
   // row); the other modes blank and keep them so renderContext keeps hanging
   // the summary off the anchor node
-  const toStub = compact ? [] : hidden.filter((s) => anchors.has(s) && (view.find((n) => n.msg.seq === s)!.msg.content ?? "") !== "");
+  const toStub = compact
+    ? []
+    : hidden.filter(
+        (s) =>
+          anchors.has(s) &&
+          (view.find((n) => n.msg.seq === s)!.msg.content ?? "") !== "",
+      );
   const toDelete = compact ? hidden : hidden.filter((s) => !anchors.has(s));
   const spans = compact ? summarySpans(sessionId) : [];
   // compact clears the whole op log anyway, so only a non-compact truncated/all
   // run deletes the truncation ops it just baked
-  const plan = doTruncated ? truncationPlan(sessionId) : { bakes: [], opSeqs: [] };
+  const plan = doTruncated
+    ? truncationPlan(sessionId)
+    : { bakes: [], opSeqs: [] };
   const opSeqsToDelete = compact ? [] : plan.opSeqs;
 
   const bytesBefore = dbBytes(sessionId);
   const nothingToWrite =
-    toDelete.length === 0 && toStub.length === 0 && plan.bakes.length === 0 && opSeqsToDelete.length === 0;
+    toDelete.length === 0 &&
+    toStub.length === 0 &&
+    plan.bakes.length === 0 &&
+    opSeqsToDelete.length === 0;
   // vacuum has no delete pass, so it always runs (that is the whole point)
   if (opts.dryRun || (nothingToWrite && mode !== "vacuum")) {
     return {
@@ -207,20 +231,30 @@ export function pruneSession(
   let usageRemoved = 0;
   d.transaction(() => {
     if (plan.bakes.length) {
-      const bake = d.prepare("UPDATE messages SET content = ? WHERE session_id = ? AND seq = ?");
+      const bake = d.prepare(
+        "UPDATE messages SET content = ? WHERE session_id = ? AND seq = ?",
+      );
       for (const b of plan.bakes) bake.run(b.content, sessionId, b.id);
-      const dropOp = d.prepare("DELETE FROM ops WHERE session_id = ? AND seq = ?");
+      const dropOp = d.prepare(
+        "DELETE FROM ops WHERE session_id = ? AND seq = ?",
+      );
       for (const seq of opSeqsToDelete) dropOp.run(sessionId, seq);
     }
-    const blank = d.prepare("UPDATE messages SET content = '', tool_calls = NULL, tokens = 0 WHERE session_id = ? AND seq = ?");
+    const blank = d.prepare(
+      "UPDATE messages SET content = '', tool_calls = NULL, tokens = 0 WHERE session_id = ? AND seq = ?",
+    );
     for (const seq of toStub) blank.run(sessionId, seq);
 
     const delUsage = d.prepare(
       "DELETE FROM usage WHERE session_id = ? AND message_id IN (SELECT id FROM messages WHERE session_id = ? AND seq = ?)",
     );
-    const delMsg = d.prepare("DELETE FROM messages WHERE session_id = ? AND seq = ?");
+    const delMsg = d.prepare(
+      "DELETE FROM messages WHERE session_id = ? AND seq = ?",
+    );
     for (const seq of toDelete) {
-      usageRemoved += (delUsage.run(sessionId, sessionId, seq) as { changes: number }).changes;
+      usageRemoved += (
+        delUsage.run(sessionId, sessionId, seq) as { changes: number }
+      ).changes;
       delMsg.run(sessionId, seq);
     }
   })();
@@ -234,10 +268,14 @@ export function pruneSession(
     // are assigned in one descending pass.
     d.transaction(() => {
       const summaries = spans.length
-        ? d.prepare("INSERT INTO messages (id, seq, session_id, parent_id, role, content, tokens, created_at) VALUES (?, ?, ?, NULL, 'assistant', ?, 0, ?)")
+        ? d.prepare(
+            "INSERT INTO messages (id, seq, session_id, parent_id, role, content, tokens, created_at) VALUES (?, ?, ?, NULL, 'assistant', ?, 0, ?)",
+          )
         : null;
       const remaining = d
-        .prepare("SELECT id, seq FROM messages WHERE session_id = ? ORDER BY seq")
+        .prepare(
+          "SELECT id, seq FROM messages WHERE session_id = ? ORDER BY seq",
+        )
         .all(sessionId) as { id: string; seq: number }[];
       // splice synthetic summary rows at their anchor positions: before the
       // first surviving row that followed the anchor (the anchor opened the span)
@@ -246,22 +284,35 @@ export function pruneSession(
       let si = 0;
       for (const r of remaining) {
         while (si < spans.length && spans[si].anchor < r.seq) {
-          ordered.push({ id: `sum-${spans[si].anchor}-${rid().slice(-8)}`, seq: spans[si].anchor, summary: spans[si].summary });
+          ordered.push({
+            id: `sum-${spans[si].anchor}-${rid().slice(-8)}`,
+            seq: spans[si].anchor,
+            summary: spans[si].summary,
+          });
           si++;
         }
         ordered.push(r);
       }
       while (si < spans.length) {
-        ordered.push({ id: `sum-${spans[si].anchor}-${rid().slice(-8)}`, seq: spans[si].anchor, summary: spans[si].summary });
+        ordered.push({
+          id: `sum-${spans[si].anchor}-${rid().slice(-8)}`,
+          seq: spans[si].anchor,
+          summary: spans[si].summary,
+        });
         si++;
       }
 
-      const shift = d.prepare("UPDATE messages SET seq = seq + 1000000 WHERE session_id = ?");
+      const shift = d.prepare(
+        "UPDATE messages SET seq = seq + 1000000 WHERE session_id = ?",
+      );
       shift.run(sessionId);
-      const setSeq = d.prepare("UPDATE messages SET seq = ? WHERE session_id = ? AND id = ?");
+      const setSeq = d.prepare(
+        "UPDATE messages SET seq = ? WHERE session_id = ? AND id = ?",
+      );
       for (let i = ordered.length - 1; i >= 0; i--) {
         const r = ordered[i];
-        if (r.summary !== undefined) summaries!.run(r.id, i + 1, sessionId, r.summary, Date.now());
+        if (r.summary !== undefined)
+          summaries!.run(r.id, i + 1, sessionId, r.summary, Date.now());
         else setSeq.run(i + 1, sessionId, r.id);
       }
 
@@ -272,9 +323,14 @@ export function pruneSession(
 
       // a tip pointer at a pruned row would dangle; repoint at the new last row
       const tip = d
-        .prepare("SELECT id FROM messages WHERE session_id = ? ORDER BY seq DESC LIMIT 1")
+        .prepare(
+          "SELECT id FROM messages WHERE session_id = ? ORDER BY seq DESC LIMIT 1",
+        )
         .get(sessionId) as { id: string } | undefined;
-      if (tip) d.prepare("UPDATE refs SET message_id = ? WHERE session_id = ? AND name = 'main'").run(tip.id, sessionId);
+      if (tip)
+        d.prepare(
+          "UPDATE refs SET message_id = ? WHERE session_id = ? AND name = 'main'",
+        ).run(tip.id, sessionId);
 
       compacted = { summaries: spans.length, renumbered: ordered.length };
     })();
@@ -289,7 +345,17 @@ export function pruneSession(
   // dropping both keeps the two caches from ever disagreeing about the view.
   dropViewCache(sessionId);
   dropRenderCache();
-  return { mode, messages: toDelete.length, truncated: plan.bakes.length, stubs: toStub.length, usage: usageRemoved, bytesBefore, bytesAfter: dbBytes(sessionId), applied: true, compacted };
+  return {
+    mode,
+    messages: toDelete.length,
+    truncated: plan.bakes.length,
+    stubs: toStub.length,
+    usage: usageRemoved,
+    bytesBefore,
+    bytesAfter: dbBytes(sessionId),
+    applied: true,
+    compacted,
+  };
 }
 
 function countOrphanUsage(sessionId: string, seqs: number[]): number {
@@ -309,10 +375,13 @@ const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 /** One line per mode describing what it charges the session for. */
 const MODE_ONE_WAY: Record<PruneMode, string> = {
   vacuum: "reclaim only — no rows touched",
-  hidden: 'one-way — hidden bodies are gone for good ("/prune compact yes" also renumbers [N])',
-  truncated: "one-way — ctx restore can no longer bring back the full originals of truncated results",
+  hidden:
+    'one-way — hidden bodies are gone for good ("/prune compact yes" also renumbers [N])',
+  truncated:
+    "one-way — ctx restore can no longer bring back the full originals of truncated results",
   all: "one-way — hidden bodies and truncated originals are both gone for good",
-  compact: "most one-way — the op log goes with it, so /undo cannot reach anything before this prune",
+  compact:
+    "most one-way — the op log goes with it, so /undo cannot reach anything before this prune",
 };
 
 /** Human-readable lines for the slash command. */
@@ -321,15 +390,20 @@ export function formatPruneReport(r: PruneReport): string {
     r.mode === "vacuum"
       ? "vacuum"
       : [
-          r.messages ? `${r.messages} hidden message${r.messages === 1 ? "" : "s"}` : "",
-          r.truncated ? `${r.truncated} truncated result${r.truncated === 1 ? "" : "s"}` : "",
+          r.messages
+            ? `${r.messages} hidden message${r.messages === 1 ? "" : "s"}`
+            : "",
+          r.truncated
+            ? `${r.truncated} truncated result${r.truncated === 1 ? "" : "s"}`
+            : "",
         ]
           .filter(Boolean)
           .join(" + ") || "nothing";
 
   if (!r.applied) {
     const empty = r.mode === "vacuum" ? false : what === "nothing";
-    if (empty) return `nothing to prune in mode "${r.mode}" — db ${kb(r.bytesBefore)}`;
+    if (empty)
+      return `nothing to prune in mode "${r.mode}" — db ${kb(r.bytesBefore)}`;
     return [
       `/prune ${r.mode} ${what === "vacuum" ? "would only VACUUM" : `would remove ${what}`}`,
       r.stubs ? `, keeping ${r.stubs} summary anchor(s) as empty stubs` : "",

@@ -140,7 +140,9 @@ export function flushNow(): void {
     while (queued.size) {
       if (++guard > 10_000) {
         queued.clear();
-        report("flush exceeded 10000 effect runs — a cycle is writing a signal it reads");
+        report(
+          "flush exceeded 10000 effect runs — a cycle is writing a signal it reads",
+        );
         break;
       }
       const e = queued.values().next().value as EffectNode;
@@ -151,7 +153,9 @@ export function flushNow(): void {
         // later flush, which is the legitimate case (a value that genuinely
         // changes once per frame).
         const label = e.label ? ` (${e.label})` : "";
-        report(`effect re-entered ${e.runsThisFlush}x in one flush${label} — it writes a signal it reads`);
+        report(
+          `effect re-entered ${e.runsThisFlush}x in one flush${label} — it writes a signal it reads`,
+        );
         continue;
       }
       try {
@@ -301,7 +305,10 @@ export interface Computed<T> {
  * expensive derive in the program, and it must not be recomputed by a write no
  * paint ever looks at.
  */
-export function computed<T>(fn: () => T, opts: { label?: string; equals?: (a: T, b: T) => boolean } = {}): Computed<T> {
+export function computed<T>(
+  fn: () => T,
+  opts: { label?: string; equals?: (a: T, b: T) => boolean } = {},
+): Computed<T> {
   const eq = opts.equals ?? Object.is;
   let value: T;
   let dirty = true;
@@ -386,7 +393,10 @@ export interface Disposable {
  * its last run — re-derived each time, never declared. `dispose()` unsubscribes
  * so a removed region cannot be resurrected by a later write.
  */
-export function effect(fn: () => void, opts: { label?: string } = {}): Disposable {
+export function effect(
+  fn: () => void,
+  opts: { label?: string } = {},
+): Disposable {
   const node: EffectNode = {
     deps: new Set(),
     disposed: false,
@@ -410,7 +420,9 @@ export function effect(fn: () => void, opts: { label?: string } = {}): Disposabl
     node.run();
   } catch (err) {
     const label = node.label ? ` (${node.label})` : "";
-    report(`effect threw on creation${label}: ${(err as Error)?.message ?? err}`);
+    report(
+      `effect threw on creation${label}: ${(err as Error)?.message ?? err}`,
+    );
   }
   return {
     dispose() {

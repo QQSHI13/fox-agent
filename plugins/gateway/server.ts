@@ -22,7 +22,12 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { clampLimit, isPaged, pageMessages, type LiteMessage } from "./paging.ts";
+import {
+  clampLimit,
+  isPaged,
+  pageMessages,
+  type LiteMessage,
+} from "./paging.ts";
 
 /**
  * The host API shape this server uses (a subset of fox-agent's `FoxHostApi`).
@@ -36,8 +41,20 @@ interface HostApi {
   version: string;
   provider: { model: string };
   sessions: {
-    list(limit?: number): { id: string; title: string | null; cwd: string; model: string; updated_at: number }[];
-    get(id: string): { id: string; title: string | null; cwd: string; model: string; updated_at: number } | null;
+    list(limit?: number): {
+      id: string;
+      title: string | null;
+      cwd: string;
+      model: string;
+      updated_at: number;
+    }[];
+    get(id: string): {
+      id: string;
+      title: string | null;
+      cwd: string;
+      model: string;
+      updated_at: number;
+    } | null;
     messages(id: string): {
       role: string;
       content: string;
@@ -56,10 +73,23 @@ interface HostApi {
       trigger: number;
     };
   };
-  turn(sessionId: string, prompt: string, signal?: AbortSignal): AsyncGenerator<{ type: string; [k: string]: unknown }>;
+  turn(
+    sessionId: string,
+    prompt: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<{ type: string; [k: string]: unknown }>;
   commands: {
-    list(): { name: string; desc: string; usage?: string; arg?: boolean; mutates?: boolean }[];
-    run(sessionId: string, input: string): Promise<{ output?: string; newSessionId?: string; handled: boolean }>;
+    list(): {
+      name: string;
+      desc: string;
+      usage?: string;
+      arg?: boolean;
+      mutates?: boolean;
+    }[];
+    run(
+      sessionId: string,
+      input: string,
+    ): Promise<{ output?: string; newSessionId?: string; handled: boolean }>;
   };
   /** live plugin list, for the `gateway` contributions of OTHER plugins */
   plugins?: { active(): GatewayPlugin[] };
@@ -69,7 +99,10 @@ interface HostApi {
 interface GatewayPlugin {
   name: string;
   gateway?: {
-    methods?: Record<string, (params: unknown, ctx: MethodContext) => unknown | Promise<unknown>>;
+    methods?: Record<
+      string,
+      (params: unknown, ctx: MethodContext) => unknown | Promise<unknown>
+    >;
     routes?: Record<string, (req: Request) => Response | Promise<Response>>;
     panels?: Record<string, { title: string; html: string | (() => string) }>;
   };
@@ -83,7 +116,10 @@ interface MethodContext {
 
 function host(): HostApi {
   const h = (globalThis as { foxHost?: HostApi }).foxHost;
-  if (!h) throw new Error("fox-agent host API not installed — plugins run under the CLI, which publishes it");
+  if (!h)
+    throw new Error(
+      "fox-agent host API not installed — plugins run under the CLI, which publishes it",
+    );
   return h;
 }
 
@@ -101,15 +137,42 @@ function host(): HostApi {
 interface ClientMsg {
   id: number;
   method: string;
-  params?: { id?: string; cwd?: string; sessionId?: string; prompt?: string; input?: string; lines?: number; before?: unknown; limit?: unknown } & Record<string, unknown>;
+  params?: {
+    id?: string;
+    cwd?: string;
+    sessionId?: string;
+    prompt?: string;
+    input?: string;
+    lines?: number;
+    before?: unknown;
+    limit?: unknown;
+  } & Record<string, unknown>;
 }
 
 type ServerEvent =
   | { event: "turn.delta"; sessionId: string; delta: string }
   | { event: "turn.think"; sessionId: string; delta: string }
-  | { event: "turn.tool_start"; sessionId: string; id: string; name: string; args: string }
-  | { event: "turn.tool_end"; sessionId: string; id: string; name?: string; args?: string; output: string; ok: boolean }
-  | { event: "turn.status"; sessionId: string; state: "started" | "completed" | "failed" | "cancelled" };
+  | {
+      event: "turn.tool_start";
+      sessionId: string;
+      id: string;
+      name: string;
+      args: string;
+    }
+  | {
+      event: "turn.tool_end";
+      sessionId: string;
+      id: string;
+      name?: string;
+      args?: string;
+      output: string;
+      ok: boolean;
+    }
+  | {
+      event: "turn.status";
+      sessionId: string;
+      state: "started" | "completed" | "failed" | "cancelled";
+    };
 
 /** A client worth sending to: the socket's own send plus a liveness flag. */
 interface Client {
@@ -117,7 +180,11 @@ interface Client {
 }
 
 const esc = (s: unknown) =>
-  String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 // The UI is an ON-DISK asset beside this file — deliberately not imported, so
 // it stays out of the compiled binary. An allowlist (not a path join) because
@@ -146,10 +213,15 @@ function asset(path: string): Response | null {
     const body = readFileSync(join(here, file), "utf8");
     const ext = file.slice(file.lastIndexOf("."));
     return new Response(body, {
-      headers: { "content-type": TYPES[ext] ?? "application/octet-stream", "cache-control": "no-cache" },
+      headers: {
+        "content-type": TYPES[ext] ?? "application/octet-stream",
+        "cache-control": "no-cache",
+      },
     });
   } catch {
-    return new Response(`asset ${file} not found beside server.ts`, { status: 404 });
+    return new Response(`asset ${file} not found beside server.ts`, {
+      status: 404,
+    });
   }
 }
 
@@ -159,7 +231,11 @@ function loadUi(model: string, version: string): string {
       .replaceAll("%MODEL%", esc(model))
       .replaceAll("%VERSION%", esc(version));
   } catch {
-    return "<!doctype html><title>fox-agent gateway</title><p>gateway UI not found at " + esc(join(here, "ui.html")) + "</p>";
+    return (
+      "<!doctype html><title>fox-agent gateway</title><p>gateway UI not found at " +
+      esc(join(here, "ui.html")) +
+      "</p>"
+    );
   }
 }
 
@@ -188,9 +264,18 @@ async function runTurn(
   };
   try {
     for await (const ev of h.turn(sessionId, prompt, ctl.signal)) {
-      if (ev.type === "text") push({ event: "turn.delta", sessionId, delta: String(ev.delta ?? "") });
-      else if (ev.type === "reasoning") push({ event: "turn.think", sessionId, delta: String(ev.delta ?? "") });
-      else if (ev.type === "tool_start") push({ event: "turn.tool_start", sessionId, id: String(ev.id), name: String(ev.name), args: String(ev.args ?? "") });
+      if (ev.type === "text")
+        push({ event: "turn.delta", sessionId, delta: String(ev.delta ?? "") });
+      else if (ev.type === "reasoning")
+        push({ event: "turn.think", sessionId, delta: String(ev.delta ?? "") });
+      else if (ev.type === "tool_start")
+        push({
+          event: "turn.tool_start",
+          sessionId,
+          id: String(ev.id),
+          name: String(ev.name),
+          args: String(ev.args ?? ""),
+        });
       else if (ev.type === "tool_end")
         push({
           event: "turn.tool_end",
@@ -202,7 +287,13 @@ async function runTurn(
           ok: ev.ok !== false,
         });
       else if (ev.type === "done") {
-        end(ev.reason === "error" ? "failed" : ctl.signal.aborted ? "cancelled" : "completed");
+        end(
+          ev.reason === "error"
+            ? "failed"
+            : ctl.signal.aborted
+              ? "cancelled"
+              : "completed",
+        );
         break;
       }
     }
@@ -211,7 +302,11 @@ async function runTurn(
     if (ctl.signal.aborted) {
       end("cancelled");
     } else {
-      push({ event: "turn.delta", sessionId, delta: `\n[error: ${(e as Error)?.message ?? e}]` });
+      push({
+        event: "turn.delta",
+        sessionId,
+        delta: `\n[error: ${(e as Error)?.message ?? e}]`,
+      });
       end("failed");
     }
   } finally {
@@ -223,7 +318,13 @@ async function runTurn(
 function sessionMeta(id: string) {
   const s = host().sessions.get(id);
   if (!s) return null;
-  return { id: s.id, title: s.title, cwd: s.cwd, model: s.model, updated_at: s.updated_at };
+  return {
+    id: s.id,
+    title: s.title,
+    cwd: s.cwd,
+    model: s.model,
+    updated_at: s.updated_at,
+  };
 }
 
 export interface GatewayOptions {
@@ -247,7 +348,9 @@ export interface GatewayHandle {
  * Start the gateway. Resolves once the socket is bound (so a caller can connect
  * immediately and a test does not sleep-and-hope); `stop()` closes it.
  */
-export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayHandle> {
+export async function createGateway(
+  opts: GatewayOptions = {},
+): Promise<GatewayHandle> {
   const h = host();
   // Keyed by socket, not a Set cleared on close: one tab closing must not
   // silence the broadcast for every other tab.
@@ -265,7 +368,9 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
 
   /** Contributions from every loaded plugin that has a `gateway` field. */
   const contributions = (): GatewayPlugin[] =>
-    (h.plugins?.active() ?? []).filter((p) => p?.gateway && typeof p.name === "string");
+    (h.plugins?.active() ?? []).filter(
+      (p) => p?.gateway && typeof p.name === "string",
+    );
 
   const server = Bun.serve<{ remoteId: string }>({
     port: opts.port ?? 0,
@@ -275,12 +380,19 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
       const path = url.pathname;
 
       if (path === "/ws") {
-        const ok = serverUp.upgrade(req, { data: { remoteId: `${Math.random().toString(36).slice(2)}` } });
-        return ok ? undefined : new Response("websocket upgrade failed", { status: 400 });
+        const ok = serverUp.upgrade(req, {
+          data: { remoteId: `${Math.random().toString(36).slice(2)}` },
+        });
+        return ok
+          ? undefined
+          : new Response("websocket upgrade failed", { status: 400 });
       }
       if (path === "/" || path === "/index.html") {
         return new Response(loadUi(h.provider.model, h.version), {
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" },
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-cache",
+          },
         });
       }
       const a = asset(path);
@@ -300,12 +412,19 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
           const panel = p?.gateway?.panels?.[id];
           if (panel) {
             try {
-              const html = typeof panel.html === "function" ? panel.html() : panel.html;
+              const html =
+                typeof panel.html === "function" ? panel.html() : panel.html;
               return new Response(html, {
-                headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" },
+                headers: {
+                  "content-type": "text/html; charset=utf-8",
+                  "cache-control": "no-cache",
+                },
               });
             } catch (e) {
-              return new Response(`panel '${id}' failed: ${esc((e as Error)?.message ?? e)}`, { status: 500 });
+              return new Response(
+                `panel '${id}' failed: ${esc((e as Error)?.message ?? e)}`,
+                { status: 500 },
+              );
             }
           }
         }
@@ -314,7 +433,10 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
           try {
             return await route(req);
           } catch (e) {
-            return Response.json({ error: (e as Error)?.message ?? String(e) }, { status: 500 });
+            return Response.json(
+              { error: (e as Error)?.message ?? String(e) },
+              { status: 500 },
+            );
           }
         }
         return new Response("no such plugin route", { status: 404 });
@@ -333,12 +455,15 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
         });
       }
       if (path === "/api/sessions") return Response.json(h.sessions.list(100));
-      if (path === "/api/new" && req.method === "POST") return Response.json(h.sessions.create());
+      if (path === "/api/new" && req.method === "POST")
+        return Response.json(h.sessions.create());
       const m = path.match(/^\/api\/session\/(.+)$/);
       if (m) {
         const id = decodeURIComponent(m[1]);
         const s = h.sessions.get(id);
-        return s ? Response.json({ ...s, messages: h.sessions.messages(id) }) : Response.json({ error: "no session" }, { status: 404 });
+        return s
+          ? Response.json({ ...s, messages: h.sessions.messages(id) })
+          : Response.json({ error: "no session" }, { status: 404 });
       }
       return new Response("not found", { status: 404 });
     },
@@ -359,7 +484,8 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
           ws.send(JSON.stringify({ error: { message: "malformed JSON" } }));
           return;
         }
-        const reply = (result: unknown) => ws.send(JSON.stringify({ id: msg.id, result }));
+        const reply = (result: unknown) =>
+          ws.send(JSON.stringify({ id: msg.id, result }));
         // Failures must carry the id. A throw used to escape this handler and
         // leave the client waiting for a reply that never came, until its own
         // timeout — the request looked "slow" instead of broken.
@@ -375,7 +501,12 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
               reply(h.sessions.list(100));
               break;
             case "session.get": {
-              const p = (msg as { params?: { id?: string; before?: unknown; limit?: unknown } }).params ?? {};
+              const p =
+                (
+                  msg as {
+                    params?: { id?: string; before?: unknown; limit?: unknown };
+                  }
+                ).params ?? {};
               if (!p.id) {
                 reply(null);
                 break;
@@ -393,7 +524,12 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
                 break;
               }
               const page = pageMessages(all, p);
-              reply({ ...meta, messages: page.messages, hasMore: page.hasMore, total: all.length });
+              reply({
+                ...meta,
+                messages: page.messages,
+                hasMore: page.hasMore,
+                total: all.length,
+              });
               break;
             }
             case "session.usage": {
@@ -409,16 +545,22 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
               break;
             }
             case "session.new":
-              reply(h.sessions.create((msg as { params?: { cwd?: string } }).params?.cwd));
+              reply(
+                h.sessions.create(
+                  (msg as { params?: { cwd?: string } }).params?.cwd,
+                ),
+              );
               break;
             case "turn.send": {
               const sessionId = String(msg.params?.sessionId ?? "");
               const prompt = String(msg.params?.prompt ?? "");
-              if (!sessionId || !prompt) throw new Error("turn.send needs sessionId and prompt");
+              if (!sessionId || !prompt)
+                throw new Error("turn.send needs sessionId and prompt");
               if (running.has(sessionId)) {
                 throw new Error("a turn is already running in this session");
               }
-              if (!h.sessions.get(sessionId)) throw new Error(`no such session: ${sessionId}`);
+              if (!h.sessions.get(sessionId))
+                throw new Error(`no such session: ${sessionId}`);
               void runTurn(sessionId, prompt, broadcast);
               reply({ ok: true });
               break;
@@ -446,7 +588,9 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
               // mutate the harness (the global config, another session's db) and
               // some REPLACE the process's provider — behind a browser button
               // that is a foot-gun, so they are refused with a reason.
-              const spec = h.commands.list().find((c) => c.name.toLowerCase() === word);
+              const spec = h.commands
+                .list()
+                .find((c) => c.name.toLowerCase() === word);
               if (!spec) throw new Error(`unknown command: ${word}`);
               if (spec.mutates) {
                 throw new Error(
@@ -464,11 +608,13 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
                   name: p.name,
                   methods: Object.keys(p.gateway?.methods ?? {}),
                   routes: Object.keys(p.gateway?.routes ?? {}),
-                  panels: Object.entries(p.gateway?.panels ?? {}).map(([id, panel]) => ({
-                    id,
-                    title: panel.title,
-                    url: `/plugin/${encodeURIComponent(p.name)}/${encodeURIComponent(id)}.html`,
-                  })),
+                  panels: Object.entries(p.gateway?.panels ?? {}).map(
+                    ([id, panel]) => ({
+                      id,
+                      title: panel.title,
+                      url: `/plugin/${encodeURIComponent(p.name)}/${encodeURIComponent(id)}.html`,
+                    }),
+                  ),
                 })),
               );
               break;
@@ -482,11 +628,14 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
                 const [, name, method] = pm;
                 const p = contributions().find((c) => c.name === name);
                 const fn = p?.gateway?.methods?.[method];
-                if (!fn) throw new Error(`no method '${method}' on plugin '${name}'`);
+                if (!fn)
+                  throw new Error(`no method '${method}' on plugin '${name}'`);
                 const params = (msg as { params?: unknown }).params;
                 const sessionId =
                   params && typeof params === "object" && "sessionId" in params
-                    ? String((params as { sessionId?: unknown }).sessionId ?? "")
+                    ? String(
+                        (params as { sessionId?: unknown }).sessionId ?? "",
+                      )
                     : undefined;
                 reply(
                   await fn(params, {
@@ -526,7 +675,9 @@ export async function createGateway(opts: GatewayOptions = {}): Promise<GatewayH
  */
 export async function runGateway(opts: GatewayOptions = {}): Promise<void> {
   const gw = await createGateway(opts);
-  console.error(`fox-agent gateway: http://${gw.hostname}:${gw.port}/  (Ctrl+C to stop)`);
+  console.error(
+    `fox-agent gateway: http://${gw.hostname}:${gw.port}/  (Ctrl+C to stop)`,
+  );
   await new Promise<void>((resolve) => {
     let done = false;
     const stop = () => {

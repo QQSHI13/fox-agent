@@ -32,8 +32,18 @@
  */
 import type { Tool } from "../core/tool.ts";
 import type { Style } from "../core/style.ts";
-import type { ChatFn, ChatMessage, ToolDef, ToolCall, ProviderConfig } from "../providers/types.ts";
-import type { Config, ExternalAgentConfig, McpServerConfig } from "../core/config.ts";
+import type {
+  ChatFn,
+  ChatMessage,
+  ToolDef,
+  ToolCall,
+  ProviderConfig,
+} from "../providers/types.ts";
+import type {
+  Config,
+  ExternalAgentConfig,
+  McpServerConfig,
+} from "../core/config.ts";
 // Type-only: store/ sits below plugins/ in the layer order, and a type import
 // is erased at build time, so this adds a vocabulary dependency without a
 // runtime one. `ViewOp` is the context-surgery primitive `beforeContext` hands
@@ -72,7 +82,10 @@ export interface PluginCommand {
   usage?: string;
   /** longer /help line; falls back to `description` */
   help?: string;
-  run: (arg: string, ctx: PluginCommandContext) => import("../commands.ts").CommandResult;
+  run: (
+    arg: string,
+    ctx: PluginCommandContext,
+  ) => import("../commands.ts").CommandResult;
 }
 
 /** Fires once per session, on the turn whose user message is the session's first. */
@@ -152,7 +165,11 @@ export interface AfterLLMCallContext {
   /** tool calls the model requested this step */
   calls: readonly ToolCall[];
   /** token counts the provider reported for the request, if any */
-  usage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number } | null;
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    cached_tokens: number;
+  } | null;
   /** finish reason: "stop" | "length" | "aborted" | "error …" */
   finish: string;
   /** reasoning/think content the model produced this step, if any */
@@ -200,7 +217,12 @@ export interface BeforeContextContext {
     stage: "none" | "warn" | "ctxOnly";
   };
   /** the visible transcript, oldest first — read to decide what to compact */
-  nodes: readonly { seq: number; role: string; content: string; tokens: number }[];
+  nodes: readonly {
+    seq: number;
+    role: string;
+    content: string;
+    tokens: number;
+  }[];
   /** the session's provider, already routed (routeConfig: session headers + cache
    *  affinity applied), so the hook's own LLM call (e.g. a summary) is a
    *  first-class request identical to the turn's own */
@@ -291,15 +313,21 @@ export interface PluginHooks {
    * Runs before the user node is appended, so a rewrite reaches storage, the
    * transcript and the model as one text. Plugins chain in load order.
    */
-  beforeInput?(c: BeforeInputContext): BeforeInputPatch | void | Promise<BeforeInputPatch | void>;
+  beforeInput?(
+    c: BeforeInputContext,
+  ): BeforeInputPatch | void | Promise<BeforeInputPatch | void>;
   /**
    * Before the step's context is assembled — the only hook that changes what
    * the model sees on THIS step. Runs before `beforeLLMCall`, and its view ops
    * are appended before projection, so a compaction written here lands now
    * rather than a step later.
    */
-  beforeContext?(c: BeforeContextContext): BeforeContextPatch | void | Promise<BeforeContextPatch | void>;
-  beforeLLMCall?(c: BeforeLLMCallContext): BeforeLLMCallPatch | void | Promise<BeforeLLMCallPatch | void>;
+  beforeContext?(
+    c: BeforeContextContext,
+  ): BeforeContextPatch | void | Promise<BeforeContextPatch | void>;
+  beforeLLMCall?(
+    c: BeforeLLMCallContext,
+  ): BeforeLLMCallPatch | void | Promise<BeforeLLMCallPatch | void>;
   /**
    * After the model responds for a step — observe-only, with the settled
    * outcome (reply text, requested tool calls, usage, finish reason, reasoning).
@@ -308,7 +336,9 @@ export interface PluginHooks {
    * change the step.
    */
   afterLLMCall?(c: AfterLLMCallContext): void | Promise<void>;
-  afterTool?(c: AfterToolContext): AfterToolPatch | void | Promise<AfterToolPatch | void>;
+  afterTool?(
+    c: AfterToolContext,
+  ): AfterToolPatch | void | Promise<AfterToolPatch | void>;
   /** once per turn, after the user message is stored, before the first request */
   onTurnStart?(c: TurnStartContext): void | Promise<void>;
   /** once per turn, after the loop ends — any reason, including errors and aborts */
@@ -324,7 +354,9 @@ export interface PluginHooks {
    * skip the run entirely (a guard plugin's veto). Additive-only like the rest:
    * it cannot touch the transcript.
    */
-  beforeTool?(c: BeforeToolContext): BeforeToolPatch | void | Promise<BeforeToolPatch | void>;
+  beforeTool?(
+    c: BeforeToolContext,
+  ): BeforeToolPatch | void | Promise<BeforeToolPatch | void>;
 }
 
 export interface TurnStartContext {
@@ -518,7 +550,10 @@ export interface GatewayMethodContext {
  */
 export interface GatewayContribution {
   /** RPC handlers, keyed by the method name the client appends after `plugin.<name>.` */
-  methods?: Record<string, (params: unknown, ctx: GatewayMethodContext) => unknown | Promise<unknown>>;
+  methods?: Record<
+    string,
+    (params: unknown, ctx: GatewayMethodContext) => unknown | Promise<unknown>
+  >;
   /** HTTP handlers, keyed by the path segment after `/plugin/<name>/` */
   routes?: Record<string, (req: Request) => Response | Promise<Response>>;
   /**
@@ -600,7 +635,14 @@ export interface FoxPlugin {
     name: string;
     /** shown in `fox --help` under "plugin commands" */
     description?: string;
-    run: (args: string[], ctx: { config: unknown; provider: unknown; flags?: Map<string, string | boolean> }) => Promise<void> | void;
+    run: (
+      args: string[],
+      ctx: {
+        config: unknown;
+        provider: unknown;
+        flags?: Map<string, string | boolean>;
+      },
+    ) => Promise<void> | void;
   };
   /**
    * Status bar slots this plugin contributes, by name — a config's `statusBar`

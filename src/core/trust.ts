@@ -56,7 +56,8 @@ export function findProjectConfig(cwd: string): string | null {
 
 /** Never prompt in scripts/tests: explicit opt-out or missing TTY. */
 export function shouldSkipTrustCheck(): boolean {
-  const v = process.env.FOX_AGENT_NO_TRUST_CHECK ?? process.env.FOX_AGENT_TRUST_CHECK;
+  const v =
+    process.env.FOX_AGENT_NO_TRUST_CHECK ?? process.env.FOX_AGENT_TRUST_CHECK;
   if (v === "0" || v === "false" || v === "no" || v === "off") return true;
   if (process.env.FOX_AGENT_NO_TRUST_CHECK === "1") return true;
   return false;
@@ -73,7 +74,9 @@ function err(msg: string): void {
  * Multi-char escape sequences (arrows, etc.) are unknown: stray keys must
  * re-prompt, never abort or trust.
  */
-export function classifyTrustKey(key: string): "yes" | "no" | "change" | "unknown" {
+export function classifyTrustKey(
+  key: string,
+): "yes" | "no" | "change" | "unknown" {
   if (key.startsWith("\x1b") && key.length > 1) return "unknown";
   const k = key[0]?.toLowerCase() ?? "";
   if (k === "y" || k === "\r" || k === "\n") return "yes";
@@ -100,7 +103,11 @@ export function classifyTrustKey(key: string): "yes" | "no" | "change" | "unknow
  * forever). Anything the user types after reading the next screen arrives
  * long after the quiet window and is untouched.
  */
-async function drainBurst(stdin: NodeJS.ReadStream, quietMs = 150, maxMs = 800): Promise<void> {
+async function drainBurst(
+  stdin: NodeJS.ReadStream,
+  quietMs = 150,
+  maxMs = 800,
+): Promise<void> {
   const end = Date.now() + maxMs;
   for (;;) {
     const got = await new Promise<boolean>((resolve) => {
@@ -123,7 +130,9 @@ async function readTrustKey(prompt: string): Promise<string> {
   // deciding key lands right after it, on the same line, so the prompt line
   // reads "… [c]hange directory: y" and nothing else follows it.
   err(prompt);
-  const stdin = process.stdin as NodeJS.ReadStream & { setRawMode?: (mode: boolean) => void };
+  const stdin = process.stdin as NodeJS.ReadStream & {
+    setRawMode?: (mode: boolean) => void;
+  };
   if (process.stdin.isTTY && typeof stdin.setRawMode === "function") {
     stdin.setRawMode(true);
     stdin.resume();
@@ -140,7 +149,11 @@ async function readTrustKey(prompt: string): Promise<string> {
       // else follows it (console.error here used to spend an extra line
       // after the prompt; first char only: a pasted "yes" decides on y)
       const first = key[0] ?? "";
-      process.stderr.write(first === "\r" || first === "\n" ? "\n" : `${first.replace(/[\x00-\x1f\x7f]/g, "")}\n`);
+      process.stderr.write(
+        first === "\r" || first === "\n"
+          ? "\n"
+          : `${first.replace(/[\x00-\x1f\x7f]/g, "")}\n`,
+      );
       await drainBurst(process.stdin as NodeJS.ReadStream);
       return key;
     } finally {
@@ -171,22 +184,37 @@ export async function promptTrustDir(startCwd: string): Promise<string | null> {
     const project = findProjectConfig(cwd);
     err(`fox-agent working directory: ${cwd}`);
     err(`Do you trust this folder? Only continue if it is a repo you created,`);
-    err(`your team's repo, or a well-known project you verified — stars can be faked`);
+    err(
+      `your team's repo, or a well-known project you verified — stars can be faked`,
+    );
     err(`and even team repos can be compromised.`);
-    if (project) err(`project config found: ${project} ([mcpServers.*]/[agents.*]/[lsp.*]/[providers.*] run as your user)`);
-    else err(`no project ${PROJECT_CONFIG_NAME} found here (parent dirs checked too).`);
-    err(`AGENTS.md/CLAUDE.md instructions + any file the agent reads can steer it.`);
+    if (project)
+      err(
+        `project config found: ${project} ([mcpServers.*]/[agents.*]/[lsp.*]/[providers.*] run as your user)`,
+      );
+    else
+      err(
+        `no project ${PROJECT_CONFIG_NAME} found here (parent dirs checked too).`,
+      );
+    err(
+      `AGENTS.md/CLAUDE.md instructions + any file the agent reads can steer it.`,
+    );
     err(`Children get your FULL environment (no key stripping).`);
     // single keypress, no enter: y trusts, n aborts, c asks for a directory
     // (that answer is a path, so it still uses a line read). Anything else —
     // arrows, typos — re-prompts rather than deciding for you.
-    const kind = classifyTrustKey(await readTrustKey(`trust ${cwd}? [Y]es / [n]o / [c]hange directory: `));
+    const kind = classifyTrustKey(
+      await readTrustKey(`trust ${cwd}? [Y]es / [n]o / [c]hange directory: `),
+    );
     if (kind === "yes") {
       markTrusted(cwd);
       return cwd;
     }
     if (kind === "change") {
-      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      const rl = createInterface({
+        input: process.stdin,
+        output: process.stderr,
+      });
       let next: string;
       try {
         next = ((await rl.question(`new working directory: `)) ?? "").trim();
@@ -214,7 +242,10 @@ export async function promptTrustDir(startCwd: string): Promise<string | null> {
  * untrusted interactive dirs go through promptTrustDir (which may return a
  * different directory), non-TTY callers pass through so scripts never block.
  */
-export async function resolveTrustedCwd(startCwd: string, opts: { autoTrust?: boolean } = {}): Promise<string | null> {
+export async function resolveTrustedCwd(
+  startCwd: string,
+  opts: { autoTrust?: boolean } = {},
+): Promise<string | null> {
   const cwd = normalizeDir(startCwd);
   if (opts.autoTrust) {
     markTrusted(cwd);

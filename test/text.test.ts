@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { cutHead, cutTail } from "../src/core/text.ts";
 
-const lone = (t: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t);
+const lone = (t: string) =>
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
+    t,
+  );
 
 describe("cutting text to a length budget", () => {
   // A cut between the two halves of an emoji is stored as U+FFFD and never

@@ -96,7 +96,8 @@ export interface Item {
   hidden?: boolean;
 }
 
-export type ItemKind = "user" | "toolhead" | "toolbody" | "info" | "error" | "md" | "think";
+export type ItemKind =
+  "user" | "toolhead" | "toolbody" | "info" | "error" | "md" | "think";
 
 /**
  * Tool-call metadata, keyed by `tool_call_id`.
@@ -146,12 +147,27 @@ export interface NodeViewOptions {
  * (with its `[N]` chip) and the body behind it (`markerCont`, so the pair shows
  * one chip). That split is the reason this function returns an array.
  */
-export function nodeToItems(m: MessageRow, callMaps: CallMaps, opts: NodeViewOptions, hidden?: boolean, modelTruncated?: boolean): Item[] {
+export function nodeToItems(
+  m: MessageRow,
+  callMaps: CallMaps,
+  opts: NodeViewOptions,
+  hidden?: boolean,
+  modelTruncated?: boolean,
+): Item[] {
   // the [N] marker is not baked into text — it rides `it.seq` as a gutter chip.
   // `hidden` (a revert hid this node from the model's context) marks every item
   // so the renderer can dim it: the op stays visible in the transcript even
   // though storage is append-only.
-  if (m.role === "user") return [{ k: opts.key(m.seq, 0), kind: "user", seq: m.seq, text: `❯ ${m.content}`, hidden }];
+  if (m.role === "user")
+    return [
+      {
+        k: opts.key(m.seq, 0),
+        kind: "user",
+        seq: m.seq,
+        text: `❯ ${m.content}`,
+        hidden,
+      },
+    ];
   if (m.role === "tool") {
     // todo bodies are markdown task lists — rendered as md, always visible.
     // ctx bodies stay expanded too: the per-op report is the audit trail for
@@ -166,7 +182,8 @@ export function nodeToItems(m: MessageRow, callMaps: CallMaps, opts: NodeViewOpt
     // row itself is never cut, so a reader who wants the full output should get
     // it. `keepTail` here is only a memory guard for pathological bodies;
     // expanding re-reads the row from SQLite and shows it all.
-    const shown = isTodo || isCtx ? m.content : keepTail(m.content, opts.keptChars * 4);
+    const shown =
+      isTodo || isCtx ? m.content : keepTail(m.content, opts.keptChars * 4);
     const seq = m.seq;
     return [
       {
@@ -195,8 +212,26 @@ export function nodeToItems(m: MessageRow, callMaps: CallMaps, opts: NodeViewOpt
     ];
   }
   if (m.role === "think")
-    return [{ k: opts.key(m.seq, 0), kind: "think", seq: m.seq, text: m.content, ref: m.seq, expanded: opts.expanded(m.seq), hidden }];
-  return [{ k: opts.key(m.seq, 0), kind: "md", seq: m.seq, text: m.content || "", hidden }];
+    return [
+      {
+        k: opts.key(m.seq, 0),
+        kind: "think",
+        seq: m.seq,
+        text: m.content,
+        ref: m.seq,
+        expanded: opts.expanded(m.seq),
+        hidden,
+      },
+    ];
+  return [
+    {
+      k: opts.key(m.seq, 0),
+      kind: "md",
+      seq: m.seq,
+      text: m.content || "",
+      hidden,
+    },
+  ];
 }
 
 /**
@@ -206,7 +241,10 @@ export function nodeToItems(m: MessageRow, callMaps: CallMaps, opts: NodeViewOpt
  * JSON; a malformed payload degrades to "no calls" rather than throwing, because
  * one bad historical row must not make a whole session unrenderable.
  */
-export function callMaps(rows: readonly MessageRow[], summarize: (name: string, args: string) => string): CallMaps {
+export function callMaps(
+  rows: readonly MessageRow[],
+  summarize: (name: string, args: string) => string,
+): CallMaps {
   const label = new Map<string, string>();
   const raw = new Map<string, string>();
   const name = new Map<string, string>();
@@ -222,7 +260,10 @@ export function callMaps(rows: readonly MessageRow[], summarize: (name: string, 
     for (const c of calls) {
       const tc = c as { id?: unknown; name?: unknown; arguments?: unknown };
       if (typeof tc?.id !== "string" || typeof tc?.name !== "string") continue;
-      const argsText = typeof tc.arguments === "string" ? tc.arguments : JSON.stringify(tc.arguments ?? {});
+      const argsText =
+        typeof tc.arguments === "string"
+          ? tc.arguments
+          : JSON.stringify(tc.arguments ?? {});
       name.set(tc.id, tc.name);
       raw.set(tc.id, argsText);
       label.set(tc.id, summarize(tc.name, argsText));

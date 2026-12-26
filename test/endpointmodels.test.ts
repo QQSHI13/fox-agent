@@ -26,18 +26,17 @@ describe("endpoint /models cache", () => {
     const server = Bun.serve({
       port: 0,
       fetch: (req) => {
-        if (req.headers.get("authorization") !== "Bearer k") return new Response("nope", { status: 401 });
+        if (req.headers.get("authorization") !== "Bearer k")
+          return new Response("nope", { status: 401 });
         return Response.json({
-          data: [
-            { id: "b-model", context_window: 200_000 },
-            { id: "a-model" },
-          ],
+          data: [{ id: "b-model", context_window: 200_000 }, { id: "a-model" }],
         });
       },
     });
     try {
       const base = `http://127.0.0.1:${server.port}/v1`;
-      const { endpointModels, refreshEndpointModels } = await import("../src/providers/endpointmodels.ts");
+      const { endpointModels, refreshEndpointModels } =
+        await import("../src/providers/endpointmodels.ts");
       expect(endpointModels(base)).toBeNull();
       expect(await refreshEndpointModels(base, "k")).toBe(true);
       const models = endpointModels(base)!;
@@ -62,13 +61,18 @@ describe("endpoint /models cache", () => {
               supports_video_in: true,
               modalities: { input: ["text", "image", "video"] },
             },
-            { id: "text-only", context_length: 8192, modalities: { input: ["text"] } },
+            {
+              id: "text-only",
+              context_length: 8192,
+              modalities: { input: ["text"] },
+            },
           ],
         }),
     });
     try {
       const base = `http://127.0.0.1:${server.port}/v1`;
-      const { endpointModels, refreshEndpointModels } = await import("../src/providers/endpointmodels.ts");
+      const { endpointModels, refreshEndpointModels } =
+        await import("../src/providers/endpointmodels.ts");
       expect(await refreshEndpointModels(base, "k")).toBe(true);
       const [kimi, textOnly] = endpointModels(base)!;
       expect(kimi.inputs).toContain("image");
@@ -82,11 +86,15 @@ describe("endpoint /models cache", () => {
   test("google listings strip the models/ prefix; failure leaves the cache alone", async () => {
     const server = Bun.serve({
       port: 0,
-      fetch: () => Response.json({ models: [{ name: "models/gemini-x", inputTokenLimit: 1_000_000 }] }),
+      fetch: () =>
+        Response.json({
+          models: [{ name: "models/gemini-x", inputTokenLimit: 1_000_000 }],
+        }),
     });
     try {
       const base = `http://127.0.0.1:${server.port}`;
-      const { endpointModels, refreshEndpointModels } = await import("../src/providers/endpointmodels.ts");
+      const { endpointModels, refreshEndpointModels } =
+        await import("../src/providers/endpointmodels.ts");
       expect(await refreshEndpointModels(base, "k", "google")).toBe(true);
       expect(endpointModels(base)![0].id).toBe("gemini-x");
       expect(endpointModels(base)![0].context).toBe(1_000_000);

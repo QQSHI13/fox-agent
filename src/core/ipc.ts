@@ -86,7 +86,11 @@ export class Link {
   }
 
   private async dispatch(line: string) {
-    let msg: Record<string, unknown> & { id?: number; result?: unknown; error?: unknown };
+    let msg: Record<string, unknown> & {
+      id?: number;
+      result?: unknown;
+      error?: unknown;
+    };
     try {
       msg = JSON.parse(line);
     } catch {
@@ -142,7 +146,8 @@ export class Link {
       this.pending.set(id, finish);
       if (timeoutMs > 0) {
         const t = setTimeout(() => {
-          if (this.pending.delete(id)) finish({ error: `timed out after ${timeoutMs}ms` });
+          if (this.pending.delete(id))
+            finish({ error: `timed out after ${timeoutMs}ms` });
         }, timeoutMs);
         t.unref?.();
       }

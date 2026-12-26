@@ -25,7 +25,10 @@ import { selfCommand } from "./selfexec.ts";
 import { agentHome } from "./paths.ts";
 
 /** Marker written while a daemon swaps binaries (drain → unlink → execve). */
-export type ReloadMarker = { phase: "starting" | "ready" | "failed"; pid: number };
+export type ReloadMarker = {
+  phase: "starting" | "ready" | "failed";
+  pid: number;
+};
 
 /** The marker path a daemon uses: `<agentHome>/<name>.reload`. */
 export function reloadMarkerPath(name: string): string {
@@ -40,8 +43,12 @@ export function writeReloadMarker(name: string, m: ReloadMarker): void {
 
 export function readReloadMarker(name: string): ReloadMarker | null {
   try {
-    const m = JSON.parse(readFileSync(reloadMarkerPath(name), "utf8")) as ReloadMarker;
-    return m && typeof m.phase === "string" && typeof m.pid === "number" ? m : null;
+    const m = JSON.parse(
+      readFileSync(reloadMarkerPath(name), "utf8"),
+    ) as ReloadMarker;
+    return m && typeof m.phase === "string" && typeof m.pid === "number"
+      ? m
+      : null;
   } catch {
     return null;
   }

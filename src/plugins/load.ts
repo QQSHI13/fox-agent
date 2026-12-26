@@ -81,12 +81,15 @@ export const repaint = s.repaint;
  * there is nothing to paint, and `requestRepaint` returning false is the honest
  * answer rather than an error.
  */
-export type RepaintRegion = "transcript" | "dock" | "floats" | "overlay" | "status";
+export type RepaintRegion =
+  "transcript" | "dock" | "floats" | "overlay" | "status";
 
 let repaintHandler: ((region?: RepaintRegion) => void) | null = null;
 
 /** Installed by the TUI once its regions exist; cleared on teardown. */
-export function setRepaintHandler(fn: ((region?: RepaintRegion) => void) | null): void {
+export function setRepaintHandler(
+  fn: ((region?: RepaintRegion) => void) | null,
+): void {
   repaintHandler = fn;
 }
 
@@ -120,14 +123,19 @@ export function requestRepaint(region?: RepaintRegion): boolean {
  * global. `Bun.build` is available in the compiled binary — verified — so this
  * needs no toolchain on the user's machine.
  */
-async function importPlugin(href: string, fresh: boolean, raw: string): Promise<unknown> {
+async function importPlugin(
+  href: string,
+  fresh: boolean,
+  raw: string,
+): Promise<unknown> {
   const spec = fresh ? `${href}?foxreload=${Date.now()}` : href;
   try {
     return await import(spec);
   } catch (e) {
     // Only a module RESOLUTION failure is retried. A plugin that throws on its
     // own line 3 is a real bug in the plugin and must report as one.
-    if (!/Cannot find (package|module) 'fox-agent/i.test((e as Error).message)) throw e;
+    if (!/Cannot find (package|module) 'fox-agent/i.test((e as Error).message))
+      throw e;
     (globalThis as { __FOX_SDK__?: unknown }).__FOX_SDK__ = sdkRuntime();
     const dir = mkdtempSync(join(tmpdir(), "fox-plugin-"));
     try {
@@ -135,22 +143,38 @@ async function importPlugin(href: string, fresh: boolean, raw: string): Promise<
         entrypoints: [decodeURIComponent(new URL(href).pathname)],
         target: "bun",
         format: "esm",
-        plugins: [{
-          name: "fox-sdk-shim",
-          setup(build) {
-            build.onResolve({ filter: /^fox-agent(\/sdk)?$/ }, () => ({ path: "fox-sdk", namespace: "foxsdk" }));
-            build.onLoad({ filter: /.*/, namespace: "foxsdk" }, () => ({ contents: SDK_SHIM, loader: "js" }));
+        plugins: [
+          {
+            name: "fox-sdk-shim",
+            setup(build) {
+              build.onResolve({ filter: /^fox-agent(\/sdk)?$/ }, () => ({
+                path: "fox-sdk",
+                namespace: "foxsdk",
+              }));
+              build.onLoad({ filter: /.*/, namespace: "foxsdk" }, () => ({
+                contents: SDK_SHIM,
+                loader: "js",
+              }));
+            },
           },
-        }],
+        ],
       });
-      if (!res.success) throw new Error(res.logs.map(String).join("; ") || "could not bundle", { cause: e });
+      if (!res.success)
+        throw new Error(res.logs.map(String).join("; ") || "could not bundle", {
+          cause: e,
+        });
       const out = join(dir, "plugin.mjs");
       await Bun.write(out, await res.outputs[0]!.text());
       // imported, not copied into memory: the module keeps its own state, and
       // the temp dir is removed once the import has been evaluated
-      return await import(`${pathToFileURL(out).href}${fresh ? `?foxreload=${Date.now()}` : ""}`);
+      return await import(
+        `${pathToFileURL(out).href}${fresh ? `?foxreload=${Date.now()}` : ""}`
+      );
     } catch (inner) {
-      throw new Error(`${(e as Error).message} (and the SDK-shim fallback failed: ${(inner as Error).message}) for '${raw}'`, { cause: inner });
+      throw new Error(
+        `${(e as Error).message} (and the SDK-shim fallback failed: ${(inner as Error).message}) for '${raw}'`,
+        { cause: inner },
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -165,7 +189,12 @@ export interface LoadedPluginFile {
   skipReason?: string;
 }
 
-let cache: { key: string; plugins: FoxPlugin[]; warnings: string[]; files: LoadedPluginFile[] } | null = null;
+let cache: {
+  key: string;
+  plugins: FoxPlugin[];
+  warnings: string[];
+  files: LoadedPluginFile[];
+} | null = null;
 
 /**
  * `~/plugin.ts` in a config file should mean what it means in a shell. Node's
@@ -187,23 +216,53 @@ function expand(p: string, cwd: string): string {
  */
 function validate(mod: unknown): { plugin: FoxPlugin } | { error: string } {
   const candidate = (mod as { default?: unknown })?.default ?? mod;
-  if (!candidate || typeof candidate !== "object") return { error: "module has no default export object" };
+  if (!candidate || typeof candidate !== "object")
+    return { error: "module has no default export object" };
   const p = candidate as Partial<FoxPlugin>;
-  if (typeof p.name !== "string" || !p.name.trim()) return { error: "default export has no string `name`" };
-  if (p.tools !== undefined && !Array.isArray(p.tools) && typeof p.tools !== "function") {
+  if (typeof p.name !== "string" || !p.name.trim())
+    return { error: "default export has no string `name`" };
+  if (
+    p.tools !== undefined &&
+    !Array.isArray(p.tools) &&
+    typeof p.tools !== "function"
+  ) {
     return { error: "`tools` must be an array or a function" };
   }
-  if (p.hooks !== undefined && (typeof p.hooks !== "object" || p.hooks === null)) return { error: "`hooks` must be an object" };
-  if (p.providers !== undefined && (typeof p.providers !== "object" || p.providers === null)) return { error: "`providers` must be an object" };
-  if (p.themes !== undefined && (typeof p.themes !== "object" || p.themes === null)) return { error: "`themes` must be an object" };
-  if (p.mcpServers !== undefined && (typeof p.mcpServers !== "object" || p.mcpServers === null)) return { error: "`mcpServers` must be an object" };
-  if (p.agents !== undefined && (typeof p.agents !== "object" || p.agents === null)) return { error: "`agents` must be an object" };
-  if (p.commands !== undefined && !Array.isArray(p.commands)) return { error: "`commands` must be an array" };
+  if (
+    p.hooks !== undefined &&
+    (typeof p.hooks !== "object" || p.hooks === null)
+  )
+    return { error: "`hooks` must be an object" };
+  if (
+    p.providers !== undefined &&
+    (typeof p.providers !== "object" || p.providers === null)
+  )
+    return { error: "`providers` must be an object" };
+  if (
+    p.themes !== undefined &&
+    (typeof p.themes !== "object" || p.themes === null)
+  )
+    return { error: "`themes` must be an object" };
+  if (
+    p.mcpServers !== undefined &&
+    (typeof p.mcpServers !== "object" || p.mcpServers === null)
+  )
+    return { error: "`mcpServers` must be an object" };
+  if (
+    p.agents !== undefined &&
+    (typeof p.agents !== "object" || p.agents === null)
+  )
+    return { error: "`agents` must be an object" };
+  if (p.commands !== undefined && !Array.isArray(p.commands))
+    return { error: "`commands` must be an array" };
   // a tool that is not shaped like a Tool would fail deep inside the turn loop
   // with no mention of the plugin, so it is rejected here where the path is known
   if (Array.isArray(p.tools)) {
     for (const t of p.tools) {
-      if (typeof (t as { def?: { name?: unknown } })?.def?.name !== "string" || typeof (t as { run?: unknown })?.run !== "function") {
+      if (
+        typeof (t as { def?: { name?: unknown } })?.def?.name !== "string" ||
+        typeof (t as { run?: unknown })?.run !== "function"
+      ) {
         return { error: "a tool is not { def: { name, ... }, run }" };
       }
     }
@@ -211,7 +270,12 @@ function validate(mod: unknown): { plugin: FoxPlugin } | { error: string } {
   // same for commands: a nameless or unrunnable command would only fail when typed
   for (const c of p.commands ?? []) {
     const name = (c as { name?: unknown })?.name;
-    if (typeof name !== "string" || !name.startsWith("/") || name.includes(" ") || typeof (c as { run?: unknown })?.run !== "function") {
+    if (
+      typeof name !== "string" ||
+      !name.startsWith("/") ||
+      name.includes(" ") ||
+      typeof (c as { run?: unknown })?.run !== "function"
+    ) {
       return { error: "a command is not { name: '/word', run }" };
     }
   }
@@ -257,7 +321,12 @@ interface PendingExternalPlugin {
   manifest: PluginManifest;
 }
 
-async function readManifestForEntry(raw: string, path: string): Promise<{ pending: PendingExternalPlugin; warnings: string[] } | { error: string }> {
+async function readManifestForEntry(
+  raw: string,
+  path: string,
+): Promise<
+  { pending: PendingExternalPlugin; warnings: string[] } | { error: string }
+> {
   const manifestPath = manifestPathFor(path);
   let text: string;
   try {
@@ -272,33 +341,45 @@ async function readManifestForEntry(raw: string, path: string): Promise<{ pendin
     return { error: `invalid manifest JSON in '${manifestPath}'` };
   }
   const parsed = parsePluginManifest(json);
-  if (!parsed.ok) return { error: `invalid manifest '${manifestPath}': ${parsed.error}` };
+  if (!parsed.ok)
+    return { error: `invalid manifest '${manifestPath}': ${parsed.error}` };
   const manifest = parsed.manifest;
-  if (manifest.manifestOnly) return { pending: { raw, path, manifest }, warnings: parsed.warnings };
+  if (manifest.manifestOnly)
+    return { pending: { raw, path, manifest }, warnings: parsed.warnings };
 
   // A configured module file imports exactly the path the user wrote. A
   // directory imports the entry its manifest names, and that entry may not
   // leave the directory: the static manifest is the contract for what code
   // runs, so it cannot point at someone else's file.
   if (pluginModuleExtension(path)) {
-    return { pending: { raw, path, importPath: path, manifest }, warnings: parsed.warnings };
+    return {
+      pending: { raw, path, importPath: path, manifest },
+      warnings: parsed.warnings,
+    };
   }
 
   const entry = manifest.entry!;
   if (isAbsolute(entry)) {
-    return { error: `manifest entry '${entry}' must be relative to the plugin directory` };
+    return {
+      error: `manifest entry '${entry}' must be relative to the plugin directory`,
+    };
   }
   const importPath = resolve(path, entry);
   const inside = relative(path, importPath);
   if (!inside || inside.startsWith("..") || isAbsolute(inside)) {
-    return { error: `manifest entry '${entry}' escapes the plugin directory '${path}'` };
+    return {
+      error: `manifest entry '${entry}' escapes the plugin directory '${path}'`,
+    };
   }
   if (!pluginModuleExtension(importPath)) {
     return {
       error: `manifest entry '${entry}' does not name a plugin module (${PLUGIN_MODULE_EXTENSIONS.join(", ")})`,
     };
   }
-  return { pending: { raw, path, importPath, manifest }, warnings: parsed.warnings };
+  return {
+    pending: { raw, path, importPath, manifest },
+    warnings: parsed.warnings,
+  };
 }
 
 /**
@@ -307,11 +388,16 @@ async function readManifestForEntry(raw: string, path: string): Promise<{ pendin
  * resolved against a registry the loader does not have; gateway contributions
  * have no matching runtime map on `FoxPlugin`).
  */
-function runtimeContributionIds(plugin: FoxPlugin, kind: PluginContributionKind): string[] | null {
+function runtimeContributionIds(
+  plugin: FoxPlugin,
+  kind: PluginContributionKind,
+): string[] | null {
   switch (kind) {
     case "tools":
       if (plugin.tools === undefined) return [];
-      return Array.isArray(plugin.tools) ? plugin.tools.map((tool) => tool.def.name) : null;
+      return Array.isArray(plugin.tools)
+        ? plugin.tools.map((tool) => tool.def.name)
+        : null;
     case "commands":
       return (plugin.commands ?? []).map((command) => command.name);
     case "providers":
@@ -349,12 +435,16 @@ function checkDeclaredContributions(
     const implementedSet = new Set(implemented);
     for (const id of declaredSet) {
       if (!implementedSet.has(id)) {
-        warnings.push(`plugin '${raw}': manifest declares ${kind} '${id}' but the plugin does not implement it`);
+        warnings.push(
+          `plugin '${raw}': manifest declares ${kind} '${id}' but the plugin does not implement it`,
+        );
       }
     }
     for (const id of implementedSet) {
       if (!declaredSet.has(id)) {
-        warnings.push(`plugin '${raw}': plugin implements ${kind} '${id}' but the manifest does not declare it`);
+        warnings.push(
+          `plugin '${raw}': plugin implements ${kind} '${id}' but the manifest does not declare it`,
+        );
       }
     }
   }
@@ -367,11 +457,20 @@ export async function loadPlugins(
   // "cd repo && fox" load that repo's code despite the global-only rule.
   cwd = join(homedir(), ".config", "fox-agent"),
   disabled: string[] = [],
-): Promise<{ plugins: FoxPlugin[]; warnings: string[]; files: LoadedPluginFile[] }> {
+): Promise<{
+  plugins: FoxPlugin[];
+  warnings: string[];
+  files: LoadedPluginFile[];
+}> {
   const fresh = forceFresh;
   forceFresh = false;
   const key = JSON.stringify([paths, cwd, disabled]);
-  if (!fresh && cache?.key === key) return { plugins: cache.plugins, warnings: cache.warnings, files: cache.files };
+  if (!fresh && cache?.key === key)
+    return {
+      plugins: cache.plugins,
+      warnings: cache.warnings,
+      files: cache.files,
+    };
 
   const plugins: FoxPlugin[] = [];
   const warnings: string[] = [];
@@ -383,9 +482,15 @@ export async function loadPlugins(
   // part of a cold load, so they all start together. Everything downstream
   // still walks these results in config order, which is what keeps warning
   // order, `files` order, composition order and module import order stable.
-  const resolved = paths.map((raw) => ({ raw, disabled: isDisabled(raw), path: expand(raw, cwd) }));
+  const resolved = paths.map((raw) => ({
+    raw,
+    disabled: isDisabled(raw),
+    path: expand(raw, cwd),
+  }));
   const manifests = await Promise.all(
-    resolved.map((entry) => (entry.disabled ? null : readManifestForEntry(entry.raw, entry.path))),
+    resolved.map((entry) =>
+      entry.disabled ? null : readManifestForEntry(entry.raw, entry.path),
+    ),
   );
 
   for (let i = 0; i < resolved.length; i++) {
@@ -404,11 +509,20 @@ export async function loadPlugins(
     }
     warnings.push(...manifest.warnings.map((w) => `plugin '${raw}': ${w}`));
     pending.push(manifest.pending);
-    files.push({ path: raw, name: null, disabled: false, manifest: manifest.pending.manifest });
+    files.push({
+      path: raw,
+      name: null,
+      disabled: false,
+      manifest: manifest.pending.manifest,
+    });
   }
 
   const composed = composePluginManifests(
-    pending.map((p): ManifestNode => ({ manifest: p.manifest, source: p.raw, bundled: false })),
+    pending.map((p): ManifestNode => ({
+      manifest: p.manifest,
+      source: p.raw,
+      bundled: false,
+    })),
   );
   warnings.push(...composed.warnings);
 
@@ -511,7 +625,10 @@ export function activePlugins(): FoxPlugin[] {
  */
 const SESSION_END_TIMEOUT_MS = 2_000;
 
-export async function fireSessionEnd(sessionId: string, reason: "exit" | "switch" | "delete"): Promise<void> {
+export async function fireSessionEnd(
+  sessionId: string,
+  reason: "exit" | "switch" | "delete",
+): Promise<void> {
   for (const p of active) {
     if (!p.hooks?.onSessionEnd) continue;
     try {
@@ -522,7 +639,9 @@ export async function fireSessionEnd(sessionId: string, reason: "exit" | "switch
         p.hooks.onSessionEnd({ sessionId, reason }),
         new Promise<void>((resolve) => {
           timer = setTimeout(() => {
-            console.error(`fox-agent: plugin '${p.name}' onSessionEnd timed out after ${SESSION_END_TIMEOUT_MS}ms — continuing shutdown`);
+            console.error(
+              `fox-agent: plugin '${p.name}' onSessionEnd timed out after ${SESSION_END_TIMEOUT_MS}ms — continuing shutdown`,
+            );
             resolve();
           }, SESSION_END_TIMEOUT_MS);
           (timer as { unref?: () => void }).unref?.();
@@ -530,7 +649,9 @@ export async function fireSessionEnd(sessionId: string, reason: "exit" | "switch
       ]);
       if (timer) clearTimeout(timer);
     } catch (e) {
-      console.error(`fox-agent: plugin '${p.name}' onSessionEnd failed: ${(e as Error).message}`);
+      console.error(
+        `fox-agent: plugin '${p.name}' onSessionEnd failed: ${(e as Error).message}`,
+      );
     }
   }
 }

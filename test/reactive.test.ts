@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { batch, computed, counter, effect, flushNow, setScheduler, signal, untrack } from "../src/tui/reactive.ts";
+import {
+  batch,
+  computed,
+  counter,
+  effect,
+  flushNow,
+  setScheduler,
+  signal,
+  untrack,
+} from "../src/tui/reactive.ts";
 
 // Every test drives flushing explicitly: no scheduler is installed, and these
 // bail out of the microtask fallback by calling flushNow() themselves. That
@@ -120,7 +129,6 @@ describe("counter", () => {
     expect(runs).toBe(1);
   });
 });
-
 
 describe("computed", () => {
   test("derives lazily and memoizes until a dependency moves", () => {

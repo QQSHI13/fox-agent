@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { pickRelease, platformAsset, versionCmp, type ReleaseInfo } from "../src/core/upgrade.ts";
+import {
+  pickRelease,
+  platformAsset,
+  versionCmp,
+  type ReleaseInfo,
+} from "../src/core/upgrade.ts";
 
 const rel = (tag: string, prerelease = false): ReleaseInfo => ({
   tag,
@@ -70,7 +75,13 @@ describe("platformAsset", () => {
 
 describe("promoteBinary: the swap must be undoable", () => {
   test("a failed promotion puts the working binary back instead of losing it", async () => {
-    const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync: rm } = await import("node:fs");
+    const {
+      mkdtempSync,
+      writeFileSync,
+      readFileSync,
+      existsSync,
+      rmSync: rm,
+    } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
     const { promoteBinary } = await import("../src/core/upgrade.ts");

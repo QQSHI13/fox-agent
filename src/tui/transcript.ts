@@ -12,8 +12,17 @@
 // twice.
 import type { DisplayNode } from "../context/display.ts";
 import type { MessageRow } from "../store/db.ts";
-import { callMaps, nodeToItems, type CallMaps, type Item } from "../view/model.ts";
-import { arrayTranscriptSource, type Row, type TranscriptSource } from "./layout.ts";
+import {
+  callMaps,
+  nodeToItems,
+  type CallMaps,
+  type Item,
+} from "../view/model.ts";
+import {
+  arrayTranscriptSource,
+  type Row,
+  type TranscriptSource,
+} from "./layout.ts";
 
 export interface VirtualTranscriptDeps {
   key(seq: number, slot: 0 | 1 | 2): number;
@@ -21,7 +30,10 @@ export interface VirtualTranscriptDeps {
   keptChars: number;
   summarize(name: string, args: string): string;
   row(seq: number): MessageRow | null;
-  buildRows(item: Item, width: number): { rows: Row[]; span: [number, number]; visible: Row[] };
+  buildRows(
+    item: Item,
+    width: number,
+  ): { rows: Row[]; span: [number, number]; visible: Row[] };
   countRows(item: Item, width: number): number;
 }
 
@@ -53,16 +65,31 @@ interface Slot {
   headOverride: boolean | undefined;
 }
 
-const EMPTY_CALLS: CallMaps = { label: new Map(), raw: new Map(), name: new Map() };
+const EMPTY_CALLS: CallMaps = {
+  label: new Map(),
+  raw: new Map(),
+  name: new Map(),
+};
 const MISSING: Item = { k: -1, kind: "info", text: "" };
 /** Visible rows retained per width for settled slots — a few screens of
  *  scrollback, not the whole history (only rendered window items land here). */
 const RENDER_CACHE_MAX = 600;
 
 function missingItem(slot: Slot): Item {
-  if (slot.head) return { k: slot.key, kind: "toolhead", seq: slot.seq, text: "» tool" };
-  if (slot.slot === 2) return { k: slot.key, kind: "toolbody", seq: slot.seq, markerCont: true, ref: slot.seq, toolResult: true, text: "" };
-  const kind: Item["kind"] = slot.role === "user" ? "user" : slot.role === "think" ? "think" : "md";
+  if (slot.head)
+    return { k: slot.key, kind: "toolhead", seq: slot.seq, text: "» tool" };
+  if (slot.slot === 2)
+    return {
+      k: slot.key,
+      kind: "toolbody",
+      seq: slot.seq,
+      markerCont: true,
+      ref: slot.seq,
+      toolResult: true,
+      text: "",
+    };
+  const kind: Item["kind"] =
+    slot.role === "user" ? "user" : slot.role === "think" ? "think" : "md";
   return { k: slot.key, kind, seq: slot.seq, text: "" };
 }
 
@@ -85,7 +112,10 @@ export class VirtualTranscript implements TranscriptSource<Item> {
    */
   private materializedSig = new Map<number, string>();
   /** per width, per slot key: an exact row count valid while the signature holds */
-  private countCache = new Map<number, Map<number, { signature: string; rows: number }>>();
+  private countCache = new Map<
+    number,
+    Map<number, { signature: string; rows: number }>
+  >();
   /**
    * Per width, per slot key: the VISIBLE rows a settled slot rendered, valid
    * while the SAME signature `countAt` uses holds.
@@ -100,7 +130,10 @@ export class VirtualTranscript implements TranscriptSource<Item> {
    * render rows by the count signature makes render and count invalidate in
    * lockstep: a signature that counts N rows renders exactly those N rows.
    */
-  private renderCache = new Map<number, Map<number, { signature: string; rows: Row[] }>>();
+  private renderCache = new Map<
+    number,
+    Map<number, { signature: string; rows: Row[] }>
+  >();
   private bySeq = new Map<number, DisplayNode>();
   private parentCall = new Map<string, number>();
   /** the last projection array; a different identity means a new/evicted cache */
@@ -146,7 +179,8 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     for (const n of raw) {
       if (n.deleted) continue;
       this.bySeq.set(n.seq, n);
-      if (n.role === "assistant") for (const id of n.callIds) this.parentCall.set(id, n.seq);
+      if (n.role === "assistant")
+        for (const id of n.callIds) this.parentCall.set(id, n.seq);
     }
 
     const next: Slot[] = [];
@@ -155,11 +189,28 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       const base = `${n.role}|${n.contentLen}|${n.contentRev ?? ""}|${n.tool_call_id ?? ""}`;
       if (n.role === "tool") {
         const hasCall = !!n.tool_call_id && this.parentCall.has(n.tool_call_id);
-        next.push(this.slot(n, 1, "toolhead", `${base}|${hasCall ? 1 : 0}`, hasCall, true, prevByKey));
+        next.push(
+          this.slot(
+            n,
+            1,
+            "toolhead",
+            `${base}|${hasCall ? 1 : 0}`,
+            hasCall,
+            true,
+            prevByKey,
+          ),
+        );
         next.push(this.slot(n, 2, "toolbody", base, true, false, prevByKey));
       } else {
-        const kind: SlotKind = n.role === "user" ? "user" : n.role === "think" ? "think" : "assistant";
-        next.push(this.slot(n, 0, kind, base, kind === "think", false, prevByKey));
+        const kind: SlotKind =
+          n.role === "user"
+            ? "user"
+            : n.role === "think"
+              ? "think"
+              : "assistant";
+        next.push(
+          this.slot(n, 0, kind, base, kind === "think", false, prevByKey),
+        );
       }
     }
 
@@ -169,8 +220,10 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       this.materialized.delete(k);
       this.materializedSig.delete(k);
     }
-    for (const pw of this.countCache.values()) for (const k of pw.keys()) if (!live.has(k)) pw.delete(k);
-    for (const pw of this.renderCache.values()) for (const k of pw.keys()) if (!live.has(k)) pw.delete(k);
+    for (const pw of this.countCache.values())
+      for (const k of pw.keys()) if (!live.has(k)) pw.delete(k);
+    for (const pw of this.renderCache.values())
+      for (const k of pw.keys()) if (!live.has(k)) pw.delete(k);
     // Removed slots (a ctx delete hid the node) must invalidate the host's row
     // memo and count revision exactly like a sig change: the count geometry
     // still holds the deleted slot's rows, and without a bump the next frame
@@ -220,7 +273,18 @@ export class VirtualTranscript implements TranscriptSource<Item> {
   ): Slot {
     const key = this.deps.key(n.seq, slot);
     const p = prev.get(key);
-    return { key, seq: n.seq, slot, role: n.role, kind, sig, expandable, head, override: p?.override, headOverride: p?.headOverride };
+    return {
+      key,
+      seq: n.seq,
+      slot,
+      role: n.role,
+      kind,
+      sig,
+      expandable,
+      head,
+      override: p?.override,
+      headOverride: p?.headOverride,
+    };
   }
 
   private effective(slot: Slot): boolean {
@@ -256,13 +320,27 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       const parentSeq = this.parentCall.get(node.tool_call_id);
       const parent = parentSeq === undefined ? null : this.deps.row(parentSeq);
       const cm = parent ? callMaps([parent], this.deps.summarize) : EMPTY_CALLS;
-      const items = nodeToItems(row, cm, opts, undefined, node.replaceVersion !== undefined);
+      const items = nodeToItems(
+        row,
+        cm,
+        opts,
+        undefined,
+        node.replaceVersion !== undefined,
+      );
       const it = items[slot.head ? 0 : 1];
       if (!it) return missingItem(slot);
       if (slot.head) it.expanded = this.effective(slot) || undefined;
       return it;
     }
-    return nodeToItems(row, EMPTY_CALLS, opts, undefined, node.replaceVersion !== undefined)[0] ?? missingItem(slot);
+    return (
+      nodeToItems(
+        row,
+        EMPTY_CALLS,
+        opts,
+        undefined,
+        node.replaceVersion !== undefined,
+      )[0] ?? missingItem(slot)
+    );
   }
 
   itemAt(index: number): Item {
@@ -462,7 +540,10 @@ interface Located {
   index: number;
 }
 
-function locate(sources: readonly TranscriptSource<Item>[], index: number): Located | null {
+function locate(
+  sources: readonly TranscriptSource<Item>[],
+  index: number,
+): Located | null {
   let offset = 0;
   for (const source of sources) {
     const n = source.length;
@@ -473,7 +554,9 @@ function locate(sources: readonly TranscriptSource<Item>[], index: number): Loca
 }
 
 /** One source over several, read left to right. */
-export function concatSources(sources: readonly TranscriptSource<Item>[]): TranscriptSource<Item> {
+export function concatSources(
+  sources: readonly TranscriptSource<Item>[],
+): TranscriptSource<Item> {
   return {
     get length() {
       let n = 0;
@@ -531,7 +614,10 @@ export function concatSources(sources: readonly TranscriptSource<Item>[]): Trans
  * settled base has the same key, the overlay copy is stale and must vanish —
  * this is what makes an anchored settled item leave the overlay after refresh.
  */
-export function overlaySources(base: TranscriptSource<Item>, overlays: readonly TranscriptSource<Item>[]): TranscriptSource<Item> {
+export function overlaySources(
+  base: TranscriptSource<Item>,
+  overlays: readonly TranscriptSource<Item>[],
+): TranscriptSource<Item> {
   const overlay = concatSources(overlays);
   let memo: { n: number; m: number; map: number[] } | null = null;
   const visible = (): number[] => {
@@ -553,38 +639,44 @@ export function overlaySources(base: TranscriptSource<Item>, overlays: readonly 
     itemAt(index) {
       if (index < base.length) return base.itemAt(index);
       const oi = visible()[index - base.length];
-      if (oi === undefined) throw new RangeError(`transcript overlay index ${index} out of range`);
+      if (oi === undefined)
+        throw new RangeError(`transcript overlay index ${index} out of range`);
       return overlay.itemAt(oi);
     },
     kindAt(index) {
       if (index < base.length) return base.kindAt(index);
       const oi = visible()[index - base.length];
-      if (oi === undefined) throw new RangeError(`transcript overlay index ${index} out of range`);
+      if (oi === undefined)
+        throw new RangeError(`transcript overlay index ${index} out of range`);
       return overlay.kindAt(oi);
     },
     renderAt(index, width) {
       if (index < base.length) return base.renderAt(index, width);
       const oi = visible()[index - base.length];
-      if (oi === undefined) throw new RangeError(`transcript overlay index ${index} out of range`);
+      if (oi === undefined)
+        throw new RangeError(`transcript overlay index ${index} out of range`);
       return overlay.renderAt(oi, width);
     },
     rowsAt(index, width) {
       if (index < base.length) return base.rowsAt(index, width);
       const oi = visible()[index - base.length];
-      if (oi === undefined) throw new RangeError(`transcript overlay index ${index} out of range`);
+      if (oi === undefined)
+        throw new RangeError(`transcript overlay index ${index} out of range`);
       return overlay.rowsAt(oi, width);
     },
     countAt(index, width) {
       if (index < base.length) return base.countAt(index, width);
       const oi = visible()[index - base.length];
-      if (oi === undefined) throw new RangeError(`transcript overlay index ${index} out of range`);
+      if (oi === undefined)
+        throw new RangeError(`transcript overlay index ${index} out of range`);
       return overlay.countAt(oi, width);
     },
     indexOfKey(key) {
       const baseIndex = base.indexOfKey(key);
       if (baseIndex >= 0) return baseIndex;
       const map = visible();
-      for (let j = 0; j < map.length; j++) if (overlay.itemAt(map[j]).k === key) return base.length + j;
+      for (let j = 0; j < map.length; j++)
+        if (overlay.itemAt(map[j]).k === key) return base.length + j;
       return -1;
     },
     itemByKey(key) {

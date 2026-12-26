@@ -11,14 +11,28 @@ import { chattyCap } from "../context/truncate.ts";
 export const execDef: ToolDef = {
   name: "exec",
   description:
-    "Run a shell command (" + shellName() + ") starting from the session's directory. Each call is independent: the working directory NEVER carries over from a previous exec, so a `cd` has no effect on the next call — use the workdir argument (or `cd x && cmd` within one call) instead. For an interactive shell that keeps its directory, use pty. For background work, long-running jobs, and polling, use the repl tool's `jobs` API. Foreground runs return exit code + merged output (tail-capped, unless full:true). `full: true` lifts the per-result output cap for this call so you receive the whole output — use it when the capped tail is not enough; the hard memory guards and the display budget still apply (a gigantic result is excerpted head+tail with a note saying so, and `ctx restore` brings it back). Runs with full machine access.",
+    "Run a shell command (" +
+    shellName() +
+    ") starting from the session's directory. Each call is independent: the working directory NEVER carries over from a previous exec, so a `cd` has no effect on the next call — use the workdir argument (or `cd x && cmd` within one call) instead. For an interactive shell that keeps its directory, use pty. For background work, long-running jobs, and polling, use the repl tool's `jobs` API. Foreground runs return exit code + merged output (tail-capped, unless full:true). `full: true` lifts the per-result output cap for this call so you receive the whole output — use it when the capped tail is not enough; the hard memory guards and the display budget still apply (a gigantic result is excerpted head+tail with a note saying so, and `ctx restore` brings it back). Runs with full machine access.",
   parameters: {
     type: "object",
     properties: {
       cmd: { type: "string", description: "Command to run." },
-      workdir: { type: "string", description: "Directory to run in, relative to the session directory. Applies to this call only." },
-      timeout_ms: { type: "number", description: "Kill the process tree after this many milliseconds; default 120000, no upper bound, 0 = no timeout (runs until it exits or is interrupted)" },
-      full: { type: "boolean", description: "Return the full uncapped output for this call instead of the tail-capped default" },
+      workdir: {
+        type: "string",
+        description:
+          "Directory to run in, relative to the session directory. Applies to this call only.",
+      },
+      timeout_ms: {
+        type: "number",
+        description:
+          "Kill the process tree after this many milliseconds; default 120000, no upper bound, 0 = no timeout (runs until it exits or is interrupted)",
+      },
+      full: {
+        type: "boolean",
+        description:
+          "Return the full uncapped output for this call instead of the tail-capped default",
+      },
     },
     required: [],
   },
@@ -87,7 +101,10 @@ export async function execRun(
   // ceiling nobody can see), and 0 means "no timeout" — the command runs until
   // it exits or is interrupted. Same contract as repl's timeout_ms.
   const rawTimeout = args.timeout_ms ?? 120_000;
-  if (!Number.isFinite(rawTimeout) || rawTimeout < 0) return fail("error: timeout_ms must be a non-negative number (0 = no timeout)");
+  if (!Number.isFinite(rawTimeout) || rawTimeout < 0)
+    return fail(
+      "error: timeout_ms must be a non-negative number (0 = no timeout)",
+    );
   const timeout = rawTimeout === 0 ? 0 : Math.max(1, Math.floor(rawTimeout));
   const proc = spawnShell(args.cmd, cwd);
 
@@ -95,12 +112,13 @@ export async function execRun(
   const kill: { cancel: (() => void) | null } = { cancel: null };
   // setLongTimeout, not setTimeout: a budget past the 32-bit wall would fire
   // after 1ms and kill the command instantly
-  const timer = timeout > 0
-    ? setLongTimeout(() => {
-        killedBy = `timeout ${timeout}ms`;
-        kill.cancel = killTree(proc.pid);
-      }, timeout)
-    : null;
+  const timer =
+    timeout > 0
+      ? setLongTimeout(() => {
+          killedBy = `timeout ${timeout}ms`;
+          kill.cancel = killTree(proc.pid);
+        }, timeout)
+      : null;
   timer?.unref();
   const onAbort = () => {
     if (!killedBy) killedBy = "interrupted";
@@ -126,7 +144,8 @@ export async function execRun(
     ctx.emit({ type: "tool_output", id: ctx.callId, delta: d });
   };
   const flushStream = () => {
-    if (pending && ctx.emit && ctx.callId) ctx.emit({ type: "tool_output", id: ctx.callId, delta: pending });
+    if (pending && ctx.emit && ctx.callId)
+      ctx.emit({ type: "tool_output", id: ctx.callId, delta: pending });
     pending = "";
   };
 
@@ -163,8 +182,14 @@ export async function execRun(
   let code: number;
   try {
     await Promise.all([
-      read(proc.stdout as ReadableStream, (s) => (stdout = capAppend(stdout, s))),
-      read(proc.stderr as ReadableStream, (s) => (stderr = capAppend(stderr, s))),
+      read(
+        proc.stdout as ReadableStream,
+        (s) => (stdout = capAppend(stdout, s)),
+      ),
+      read(
+        proc.stderr as ReadableStream,
+        (s) => (stderr = capAppend(stderr, s)),
+      ),
     ]);
     flushStream();
     timer?.clear();

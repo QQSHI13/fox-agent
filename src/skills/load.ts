@@ -41,10 +41,13 @@ const DESCRIPTION_CAP = 400;
 
 /** Cap a description, marking the cut so a truncated one does not read as complete. */
 function capText(s: string): string {
-  return s.length > DESCRIPTION_CAP ? `${s.slice(0, DESCRIPTION_CAP).trimEnd()}…` : s;
+  return s.length > DESCRIPTION_CAP
+    ? `${s.slice(0, DESCRIPTION_CAP).trimEnd()}…`
+    : s;
 }
 
-let cache: { key: string; skills: SkillInfo[]; warnings: string[] } | null = null;
+let cache: { key: string; skills: SkillInfo[]; warnings: string[] } | null =
+  null;
 
 /**
  * Split a leading `---` YAML block off a SKILL.md.
@@ -54,7 +57,10 @@ let cache: { key: string; skills: SkillInfo[]; warnings: string[] } | null = nul
  * possible skill. Returns an empty object for that case so the caller falls
  * back to what it can see — the directory name and the first prose line.
  */
-function splitFrontmatter(text: string): { data: Record<string, unknown>; body: string } {
+function splitFrontmatter(text: string): {
+  data: Record<string, unknown>;
+  body: string;
+} {
   const head = text.slice(0, FRONTMATTER_CAP);
   if (!/^---\r?\n/.test(head)) return { data: {}, body: text };
   // the closing fence must be on its own line; `\r?\n` because a Windows-edited
@@ -66,7 +72,10 @@ function splitFrontmatter(text: string): { data: Record<string, unknown>; body: 
   try {
     const parsed = Bun.YAML.parse(yaml);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return { data: parsed as Record<string, unknown>, body: text.slice(bodyStart) };
+      return {
+        data: parsed as Record<string, unknown>,
+        body: text.slice(bodyStart),
+      };
     }
   } catch {
     // a typo'd fence is a warning the caller can't attribute to a field, so the
@@ -79,7 +88,13 @@ function splitFrontmatter(text: string): { data: Record<string, unknown>; body: 
 function firstProseLine(body: string): string {
   for (const raw of body.split("\n").slice(0, 40)) {
     const line = raw.trim();
-    if (!line || line.startsWith("#") || line.startsWith("```") || line.startsWith("---")) continue;
+    if (
+      !line ||
+      line.startsWith("#") ||
+      line.startsWith("```") ||
+      line.startsWith("---")
+    )
+      continue;
     return capText(line);
   }
   return "";
@@ -92,26 +107,35 @@ function firstProseLine(body: string): string {
  * `<dir>/<name>/SKILL.md` path with a read instead of a stat-then-read pair:
  * a directory that simply has no SKILL.md is not a skill and must stay silent.
  */
-function readSkill(file: string, dirName: string): { skill: SkillInfo } | { error: string } | { missing: true } {
+function readSkill(
+  file: string,
+  dirName: string,
+): { skill: SkillInfo } | { error: string } | { missing: true } {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { missing: true };
-    return { error: `cannot read ${file}: ${(e as Error).message.slice(0, 200)}` };
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return { missing: true };
+    return {
+      error: `cannot read ${file}: ${(e as Error).message.slice(0, 200)}`,
+    };
   }
   const { data, body } = splitFrontmatter(text);
   const rawName = typeof data.name === "string" ? data.name.trim() : "";
-  const rawDesc = typeof data.description === "string" ? data.description.trim() : "";
+  const rawDesc =
+    typeof data.description === "string" ? data.description.trim() : "";
   // A name is what the prompt line and every warning about this skill are keyed
   // on, so it must never be empty — the directory name is the honest fallback.
   const name = rawName || dirName;
-  if (!name) return { error: `${file} has no name and no usable directory name` };
+  if (!name)
+    return { error: `${file} has no name and no usable directory name` };
   // YAML folds a block scalar into one long line; the prompt lists this per
   // skill, so it is collapsed to a sentence-ish length rather than shipped whole
   const flat = rawDesc.replace(/\s+/g, " ").trim();
   const description =
-    capText(flat || firstProseLine(body)) || `Skill at ${file} (no description given)`;
+    capText(flat || firstProseLine(body)) ||
+    `Skill at ${file} (no description given)`;
   return { skill: { name, description, path: file } };
 }
 
@@ -124,9 +148,13 @@ function readSkill(file: string, dirName: string): { skill: SkillInfo } | { erro
  * which changes the key, but a skill file edited in place under the same key
  * still needs the tests' explicit reset.
  */
-export function loadSkills(dirs: string[]): { skills: SkillInfo[]; warnings: string[] } {
+export function loadSkills(dirs: string[]): {
+  skills: SkillInfo[];
+  warnings: string[];
+} {
   const key = JSON.stringify(dirs);
-  if (cache?.key === key) return { skills: cache.skills, warnings: cache.warnings };
+  if (cache?.key === key)
+    return { skills: cache.skills, warnings: cache.warnings };
 
   const skills: SkillInfo[] = [];
   const warnings: string[] = [];
@@ -143,7 +171,9 @@ export function loadSkills(dirs: string[]): { skills: SkillInfo[]; warnings: str
     // two directories offering the same name would give the model two paths for
     // one name and no way to know which is meant
     if (seen.has(name)) {
-      warnings.push(`skill '${name}' at ${file} skipped: another skill already uses that name`);
+      warnings.push(
+        `skill '${name}' at ${file} skipped: another skill already uses that name`,
+      );
       return;
     }
     seen.add(name);
@@ -162,9 +192,14 @@ export function loadSkills(dirs: string[]): { skills: SkillInfo[]; warnings: str
       entries = readdirSync(dir, { withFileTypes: true });
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") warnings.push(`skills directory '${dir}' does not exist`);
-      else if (code === "ENOTDIR") warnings.push(`skills entry '${dir}' is not a directory`);
-      else warnings.push(`skills directory '${dir}' unreadable: ${(e as Error).message.slice(0, 200)}`);
+      if (code === "ENOENT")
+        warnings.push(`skills directory '${dir}' does not exist`);
+      else if (code === "ENOTDIR")
+        warnings.push(`skills entry '${dir}' is not a directory`);
+      else
+        warnings.push(
+          `skills directory '${dir}' unreadable: ${(e as Error).message.slice(0, 200)}`,
+        );
       continue;
     }
     // A directory that IS one skill takes precedence over its children, and a
@@ -180,7 +215,11 @@ export function loadSkills(dirs: string[]): { skills: SkillInfo[]; warnings: str
       if (entry.name.startsWith(".")) continue;
       // dirent types do not follow symlinks; a symlinked skill directory is
       // still a directory, so only those pay for a stat
-      if (!entry.isDirectory() && !(entry.isSymbolicLink() && isDir(join(dir, entry.name)))) continue;
+      if (
+        !entry.isDirectory() &&
+        !(entry.isSymbolicLink() && isDir(join(dir, entry.name)))
+      )
+        continue;
       add(join(dir, entry.name, "SKILL.md"), entry.name);
     }
   }

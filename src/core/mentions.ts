@@ -21,7 +21,11 @@ const MAX_TOTAL_BYTES = 200_000;
 export function droppedPath(tok: string, cwd: string): string | null {
   let t = tok.trim();
   if (!t || /\n/.test(t)) return null;
-  if ((t.startsWith("'") && t.endsWith("'")) || (t.startsWith('"') && t.endsWith('"'))) t = t.slice(1, -1);
+  if (
+    (t.startsWith("'") && t.endsWith("'")) ||
+    (t.startsWith('"') && t.endsWith('"'))
+  )
+    t = t.slice(1, -1);
   if (t.startsWith("file://")) {
     try {
       t = decodeURIComponent(new URL(t).pathname);
@@ -43,7 +47,10 @@ export function droppedPath(tok: string, cwd: string): string | null {
  * contents. Unknown or oversized tokens stay literal — a tweet handle is not a
  * file mention.
  */
-export function expandMentions(text: string, cwd: string): { text: string; files: string[] } {
+export function expandMentions(
+  text: string,
+  cwd: string,
+): { text: string; files: string[] } {
   const files: string[] = [];
   let total = 0;
   const out = text.replace(/@(\S+)/g, (m, tok: string) => {

@@ -11,7 +11,9 @@ import { argsSummary, argsJson } from "../src/tui/app.ts";
 
 describe("argsSummary", () => {
   test("the meaningful field, flattened", () => {
-    expect(argsSummary(JSON.stringify({ cmd: "bun test\n   foo.ts" }))).toBe(" bun test foo.ts");
+    expect(argsSummary(JSON.stringify({ cmd: "bun test\n   foo.ts" }))).toBe(
+      " bun test foo.ts",
+    );
     expect(argsSummary(JSON.stringify({ path: "/w/x.ts" }))).toBe(" /w/x.ts");
   });
 
@@ -21,13 +23,19 @@ describe("argsSummary", () => {
   });
 
   test("unrecognized fields fall back to compacted JSON", () => {
-    expect(argsSummary(JSON.stringify({ todos: [1, 2] }))).toBe(' {"todos":[1,2]}');
+    expect(argsSummary(JSON.stringify({ todos: [1, 2] }))).toBe(
+      ' {"todos":[1,2]}',
+    );
   });
 });
 
 describe("argsJson", () => {
   test("pretty-printed verbatim: keys, nesting, order preserved", () => {
-    const call = { path: "/w/x.ts", content: "hello\nworld", opts: { recursive: true } };
+    const call = {
+      path: "/w/x.ts",
+      content: "hello\nworld",
+      opts: { recursive: true },
+    };
     expect(argsJson(JSON.stringify(call))).toBe(JSON.stringify(call, null, 2));
   });
 
@@ -37,7 +45,9 @@ describe("argsJson", () => {
   });
 
   test("multi-line payloads survive intact", () => {
-    const out = argsJson(JSON.stringify({ path: "/w/x.ts", content: "line1\nline2" }));
+    const out = argsJson(
+      JSON.stringify({ path: "/w/x.ts", content: "line1\nline2" }),
+    );
     expect(out).toContain('"content": "line1\\nline2"');
   });
 

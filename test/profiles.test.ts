@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, resolveProfile, resolveValue } from "../src/core/config.ts";
+import {
+  loadConfig,
+  resolveProfile,
+  resolveValue,
+} from "../src/core/config.ts";
 import { lookupModel, setConfiguredModels } from "../src/providers/models.ts";
 import { loadPlugins, resetPlugins } from "../src/plugins/load.ts";
 
@@ -81,7 +85,9 @@ x-tenant = "t-1"
   });
 
   test("a provider naming no profile keeps the flat legacy meaning", () => {
-    const { dir, path } = withConfig(`provider = "openai-compatible"\nmodel = "m"\nbaseUrl = "http://127.0.0.1:1/v1"\napiKey = "k"\n`);
+    const { dir, path } = withConfig(
+      `provider = "openai-compatible"\nmodel = "m"\nbaseUrl = "http://127.0.0.1:1/v1"\napiKey = "k"\n`,
+    );
     try {
       const r = resolveProfile(loadConfig({ configPath: path, cwd: dir }, {}));
       expect(r.format).toBe("openai-compatible");
@@ -145,14 +151,20 @@ describe("disabledPlugins", () => {
     resetPlugins();
     // plugin-throws fails at import; if the disabled filter let it through, the
     // warnings array would name it
-    const { plugins, warnings } = await loadPlugins([FIX_THROWS, FIX_OK], process.cwd(), ["plugin-throws"]);
+    const { plugins, warnings } = await loadPlugins(
+      [FIX_THROWS, FIX_OK],
+      process.cwd(),
+      ["plugin-throws"],
+    );
     expect(plugins.map((p) => p.name)).toEqual(["fixture"]);
     expect(warnings).toEqual([]);
     resetPlugins();
   });
 
   test("disabledPlugins comes from the config file", () => {
-    const { dir, path } = withConfig(`disabledPlugins = ["a", "b.ts"]\nplugins = ["./a.ts"]\n`);
+    const { dir, path } = withConfig(
+      `disabledPlugins = ["a", "b.ts"]\nplugins = ["./a.ts"]\n`,
+    );
     try {
       const cfg = loadConfig({ configPath: path, cwd: dir }, {});
       expect(cfg.disabledPlugins).toEqual(["a", "b.ts"]);
@@ -167,9 +179,15 @@ describe("preset-id provider names", () => {
     // /model persists `provider = "opencode"` (a catalog id, no [providers.*]
     // table). Before this, resolveProfile leaked it to resolveChat as an API
     // format and every turn failed with "unknown provider".
-    const { dir } = withConfig('provider = "deepseek"\nmodel = "deepseek-chat"\n');
-    const { loadConfig, resolveProfile } = await import("../src/core/config.ts");
-    const cfg = loadConfig({ configPath: join(dir, "config.toml"), cwd: dir }, {});
+    const { dir } = withConfig(
+      'provider = "deepseek"\nmodel = "deepseek-chat"\n',
+    );
+    const { loadConfig, resolveProfile } =
+      await import("../src/core/config.ts");
+    const cfg = loadConfig(
+      { configPath: join(dir, "config.toml"), cwd: dir },
+      {},
+    );
     const r = resolveProfile(cfg, {});
     expect(r.format).toBe("openai-compatible");
     expect(r.baseUrl).toContain("deepseek");

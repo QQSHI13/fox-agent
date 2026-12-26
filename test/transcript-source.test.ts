@@ -46,12 +46,16 @@ async function seed(): Promise<Seeded> {
     role: "assistant",
     content: "",
     tokens: 5,
-    tool_calls: JSON.stringify([{ id: "call_1", name: "exec", arguments: '{"cmd":"ls"}' }]),
+    tool_calls: JSON.stringify([
+      { id: "call_1", name: "exec", arguments: '{"cmd":"ls"}' },
+    ]),
   });
   db.appendMessage(s.id, {
     role: "tool",
     tool_call_id: "call_1",
-    content: Array.from({ length: 12 }, (_, i) => `result line ${i}`).join("\n"),
+    content: Array.from({ length: 12 }, (_, i) => `result line ${i}`).join(
+      "\n",
+    ),
     tokens: 5,
   });
   return { id: s.id };
@@ -68,13 +72,22 @@ async function makeDeps(id: string) {
     row: (seq: number) => db.getMessage(id, seq),
     // tiny stand-in for the TUI's renderer: one row per source line, plus a
     // detail row for an expanded tool head (the real head reveals its input).
-    buildRows: (item: { kind: string; text: string; expanded?: boolean }, width: number) => {
-      const rows = item.text.split("\n").map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
-      if (item.kind === "toolhead" && item.expanded) rows.push({ segs: [{ t: "(input)" }] });
+    buildRows: (
+      item: { kind: string; text: string; expanded?: boolean },
+      width: number,
+    ) => {
+      const rows = item.text
+        .split("\n")
+        .map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
+      if (item.kind === "toolhead" && item.expanded)
+        rows.push({ segs: [{ t: "(input)" }] });
       const span = itemEdgeSpan(rows);
       return { rows, span, visible: rows.slice(span[0], span[1]) };
     },
-    countRows: (item: { kind: string; text: string; expanded?: boolean }, width: number) => {
+    countRows: (
+      item: { kind: string; text: string; expanded?: boolean },
+      width: number,
+    ) => {
       const [a, b] = deps.buildRows(item, width).span;
       return b - a;
     },
@@ -103,16 +116,26 @@ describe("virtual transcript source", () => {
     expect(src.kindAt(2)).toBe("toolhead");
     expect(src.kindAt(3)).toBe("toolbody");
     // kindAt must name the same item kind itemAt materializes, not the slot label.
-    for (let i = 0; i < src.length; i++) expect(src.kindAt(i)).toBe(src.itemAt(i).kind);
+    for (let i = 0; i < src.length; i++)
+      expect(src.kindAt(i)).toBe(src.itemAt(i).kind);
   });
 
   test("a replace op re-renders the node with its projected content, not the stored row", async () => {
     const db = await import("../src/store/db.ts");
-    const { projectDisplay, replacedContent } = await import("../src/context/display.ts");
+    const { projectDisplay, replacedContent } =
+      await import("../src/context/display.ts");
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
     const s = db.createSession(dir, "m1");
-    const u = db.appendMessage(s.id, { role: "user", content: "original question", tokens: 5 });
-    db.appendMessage(s.id, { role: "assistant", content: "an answer", tokens: 5 });
+    const u = db.appendMessage(s.id, {
+      role: "user",
+      content: "original question",
+      tokens: 5,
+    });
+    db.appendMessage(s.id, {
+      role: "assistant",
+      content: "an answer",
+      tokens: 5,
+    });
     const base = await makeDeps(s.id);
     // Mirror the TUI's displayRow: non-tool nodes render their PROJECTED content
     // (the newest replace), tool nodes render the full stored body.
@@ -122,7 +145,9 @@ describe("virtual transcript source", () => {
         const raw = db.getMessage(s.id, seq);
         if (!raw || raw.role === "tool") return raw;
         const repl = replacedContent(s.id).get(seq);
-        return repl !== undefined && repl !== raw.content ? { ...raw, content: repl } : raw;
+        return repl !== undefined && repl !== raw.content
+          ? { ...raw, content: repl }
+          : raw;
       },
     };
     const src = new VirtualTranscript(deps, () => projectDisplay(s.id));
@@ -130,7 +155,13 @@ describe("virtual transcript source", () => {
 
     // A ctx-style replace (no version) — the case replaceVersion alone could not
     // flag, so this exercises the contentRev-driven cache bust.
-    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "## Earlier context (compacted)\n\nTHE SUMMARY" }]);
+    db.appendOps(s.id, [
+      {
+        kind: "replace",
+        id: u.seq,
+        content: "## Earlier context (compacted)\n\nTHE SUMMARY",
+      },
+    ]);
     src.refresh();
     expect(src.itemAt(0).text).toContain("THE SUMMARY");
     expect(src.itemAt(0).text).not.toContain("original question");
@@ -145,12 +176,17 @@ describe("virtual transcript source", () => {
     const calls: string[] = [];
     const countingDeps = {
       ...deps,
-      countRows: (it: { k: number; kind: string; text: string; expanded?: boolean }, width: number) => {
+      countRows: (
+        it: { k: number; kind: string; text: string; expanded?: boolean },
+        width: number,
+      ) => {
         calls.push(`${it.k}:${width}`);
         return deps.countRows(it, width);
       },
     };
-    const counted = new VirtualTranscript(countingDeps, () => projectDisplay(id));
+    const counted = new VirtualTranscript(countingDeps, () =>
+      projectDisplay(id),
+    );
     for (let i = 0; i < counted.length; i++) counted.countAt(i, w);
     calls.length = 0;
     for (let i = 0; i < counted.length; i++) counted.countAt(i, w);
@@ -173,11 +209,17 @@ describe("virtual transcript source", () => {
     const counts: number[] = [];
     const spiedDeps = {
       ...deps,
-      buildRows: (item: { k: number; kind: string; text: string; expanded?: boolean }, width: number) => {
+      buildRows: (
+        item: { k: number; kind: string; text: string; expanded?: boolean },
+        width: number,
+      ) => {
         builds.push(item.k);
         return deps.buildRows(item, width);
       },
-      countRows: (item: { k: number; kind: string; text: string; expanded?: boolean }, width: number) => {
+      countRows: (
+        item: { k: number; kind: string; text: string; expanded?: boolean },
+        width: number,
+      ) => {
         counts.push(item.k);
         return deps.countRows(item, width);
       },
@@ -200,12 +242,56 @@ describe("virtual transcript source", () => {
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
     const content = ["line1", "line2", "line3", "line4", "line5"].join("\n");
     const nodes: DisplayNode[] = [
-      { seq: 1, role: "assistant", tool_call_id: null, callIds: ["c1"], contentLen: 0, failed: false, deleted: false },
-      { seq: 2, role: "tool", tool_call_id: "c1", callIds: [], contentLen: content.length, failed: false, deleted: false },
+      {
+        seq: 1,
+        role: "assistant",
+        tool_call_id: null,
+        callIds: ["c1"],
+        contentLen: 0,
+        failed: false,
+        deleted: false,
+      },
+      {
+        seq: 2,
+        role: "tool",
+        tool_call_id: "c1",
+        callIds: [],
+        contentLen: content.length,
+        failed: false,
+        deleted: false,
+      },
     ];
     const rows: MessageRow[] = [
-      { id: "m1", seq: 1, session_id: "s", parent_id: null, role: "assistant", content: "", tool_calls: JSON.stringify([{ id: "c1", name: "exec", arguments: "{}" }]), tool_call_id: null, media: null, tokens: 1, error: null, created_at: 0 },
-      { id: "m2", seq: 2, session_id: "s", parent_id: null, role: "tool", content, tool_calls: null, tool_call_id: "c1", media: null, tokens: 1, error: null, created_at: 0 },
+      {
+        id: "m1",
+        seq: 1,
+        session_id: "s",
+        parent_id: null,
+        role: "assistant",
+        content: "",
+        tool_calls: JSON.stringify([
+          { id: "c1", name: "exec", arguments: "{}" },
+        ]),
+        tool_call_id: null,
+        media: null,
+        tokens: 1,
+        error: null,
+        created_at: 0,
+      },
+      {
+        id: "m2",
+        seq: 2,
+        session_id: "s",
+        parent_id: null,
+        role: "tool",
+        content,
+        tool_calls: null,
+        tool_call_id: "c1",
+        media: null,
+        tokens: 1,
+        error: null,
+        created_at: 0,
+      },
     ];
     let expanded = true;
     const w = 40;
@@ -220,7 +306,9 @@ describe("virtual transcript source", () => {
         const built =
           it.kind === "toolbody" && !it.expanded
             ? [{ segs: [{ t: "↳ output" }] }]
-            : it.text.split("\n").map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
+            : it.text
+                .split("\n")
+                .map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
         const span = itemEdgeSpan(built);
         return { rows: built, span, visible: built.slice(span[0], span[1]) };
       },
@@ -258,15 +346,62 @@ describe("virtual transcript source", () => {
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
     const content = ["line1", "line2", "line3", "line4", "line5"].join("\n");
     const nodes: DisplayNode[] = [
-      { seq: 1, role: "assistant", tool_call_id: null, callIds: ["c1"], contentLen: 0, failed: false, deleted: false },
-      { seq: 2, role: "tool", tool_call_id: "c1", callIds: [], contentLen: content.length, failed: false, deleted: false },
+      {
+        seq: 1,
+        role: "assistant",
+        tool_call_id: null,
+        callIds: ["c1"],
+        contentLen: 0,
+        failed: false,
+        deleted: false,
+      },
+      {
+        seq: 2,
+        role: "tool",
+        tool_call_id: "c1",
+        callIds: [],
+        contentLen: content.length,
+        failed: false,
+        deleted: false,
+      },
     ];
     const rows: MessageRow[] = [
-      { id: "m1", seq: 1, session_id: "s", parent_id: null, role: "assistant", content: "", tool_calls: JSON.stringify([{ id: "c1", name: "exec", arguments: "{}" }]), tool_call_id: null, media: null, tokens: 1, error: null, created_at: 0 },
-      { id: "m2", seq: 2, session_id: "s", parent_id: null, role: "tool", content, tool_calls: null, tool_call_id: "c1", media: null, tokens: 1, error: null, created_at: 0 },
+      {
+        id: "m1",
+        seq: 1,
+        session_id: "s",
+        parent_id: null,
+        role: "assistant",
+        content: "",
+        tool_calls: JSON.stringify([
+          { id: "c1", name: "exec", arguments: "{}" },
+        ]),
+        tool_call_id: null,
+        media: null,
+        tokens: 1,
+        error: null,
+        created_at: 0,
+      },
+      {
+        id: "m2",
+        seq: 2,
+        session_id: "s",
+        parent_id: null,
+        role: "tool",
+        content,
+        tool_calls: null,
+        tool_call_id: "c1",
+        media: null,
+        tokens: 1,
+        error: null,
+        created_at: 0,
+      },
     ];
     const w = 40;
-    const counted: Array<{ it: { k: number; text: string; expanded?: boolean }; width: number }> = [];
+    const counted: Array<{
+      it: { k: number; text: string; expanded?: boolean };
+      width: number;
+    }> = [];
     const deps: VirtualTranscriptDeps = {
       key: (seq, slot) => seq * 4 + slot,
       expanded: () => false,
@@ -277,7 +412,9 @@ describe("virtual transcript source", () => {
         const built =
           it.kind === "toolbody" && !it.expanded
             ? [{ segs: [{ t: "↳ output" }] }]
-            : it.text.split("\n").map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
+            : it.text
+                .split("\n")
+                .map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
         const span = itemEdgeSpan(built);
         return { rows: built, span, visible: built.slice(span[0], span[1]) };
       },
@@ -361,12 +498,56 @@ describe("virtual transcript source", () => {
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
     const content = ["line1", "line2", "line3", "line4", "line5"].join("\n");
     const nodes: DisplayNode[] = [
-      { seq: 1, role: "assistant", tool_call_id: null, callIds: ["c1"], contentLen: 0, failed: false, deleted: false },
-      { seq: 2, role: "tool", tool_call_id: "c1", callIds: [], contentLen: content.length, failed: false, deleted: false },
+      {
+        seq: 1,
+        role: "assistant",
+        tool_call_id: null,
+        callIds: ["c1"],
+        contentLen: 0,
+        failed: false,
+        deleted: false,
+      },
+      {
+        seq: 2,
+        role: "tool",
+        tool_call_id: "c1",
+        callIds: [],
+        contentLen: content.length,
+        failed: false,
+        deleted: false,
+      },
     ];
     const rows: MessageRow[] = [
-      { id: "m1", seq: 1, session_id: "s", parent_id: null, role: "assistant", content: "", tool_calls: JSON.stringify([{ id: "c1", name: "exec", arguments: "{}" }]), tool_call_id: null, media: null, tokens: 1, error: null, created_at: 0 },
-      { id: "m2", seq: 2, session_id: "s", parent_id: null, role: "tool", content, tool_calls: null, tool_call_id: "c1", media: null, tokens: 1, error: null, created_at: 0 },
+      {
+        id: "m1",
+        seq: 1,
+        session_id: "s",
+        parent_id: null,
+        role: "assistant",
+        content: "",
+        tool_calls: JSON.stringify([
+          { id: "c1", name: "exec", arguments: "{}" },
+        ]),
+        tool_call_id: null,
+        media: null,
+        tokens: 1,
+        error: null,
+        created_at: 0,
+      },
+      {
+        id: "m2",
+        seq: 2,
+        session_id: "s",
+        parent_id: null,
+        role: "tool",
+        content,
+        tool_calls: null,
+        tool_call_id: "c1",
+        media: null,
+        tokens: 1,
+        error: null,
+        created_at: 0,
+      },
     ];
     const deps: VirtualTranscriptDeps = {
       key: (seq, slot) => seq * 4 + slot,
@@ -378,7 +559,9 @@ describe("virtual transcript source", () => {
         const built =
           it.kind === "toolbody" && !it.expanded
             ? [{ segs: [{ t: "↳ output" }] }]
-            : it.text.split("\n").map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
+            : it.text
+                .split("\n")
+                .map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
         const span = itemEdgeSpan(built);
         return { rows: built, span, visible: built.slice(span[0], span[1]) };
       },
@@ -404,7 +587,15 @@ describe("virtual transcript source", () => {
 
   test("refresh reports changed settled keys so the host can invalidate rows", async () => {
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
-    const node: DisplayNode = { seq: 1, role: "user", tool_call_id: null, callIds: [], contentLen: 3, failed: false, deleted: false };
+    const node: DisplayNode = {
+      seq: 1,
+      role: "user",
+      tool_call_id: null,
+      callIds: [],
+      contentLen: 3,
+      failed: false,
+      deleted: false,
+    };
     const nodes = [node];
     const row: MessageRow = {
       id: "m1",
@@ -443,14 +634,23 @@ describe("virtual transcript source", () => {
 
 describe("transcript source composition", () => {
   const mk = (k: number, text: string): Item => ({ k, kind: "info", text });
-  const rowsFor = (it: Item, width: number): Row[] => [{ segs: [{ t: `${it.text}/${width}` }] }];
+  const rowsFor = (it: Item, width: number): Row[] => [
+    { segs: [{ t: `${it.text}/${width}` }] },
+  ];
   const countFor = (_it: Item, _width: number): number => 1;
 
   test("overlaySources composes base + surviving overlays, base keys win", async () => {
-    const { arrayItemSource, concatSources, overlaySources } = await import("../src/tui/transcript.ts");
-    const base = concatSources([arrayItemSource([mk(1, "a"), mk(2, "b"), mk(3, "c")], rowsFor, countFor)]);
+    const { arrayItemSource, concatSources, overlaySources } =
+      await import("../src/tui/transcript.ts");
+    const base = concatSources([
+      arrayItemSource([mk(1, "a"), mk(2, "b"), mk(3, "c")], rowsFor, countFor),
+    ]);
     // key 3 shadows a base key: the overlay copy must be omitted, not shifted in
-    const overlay = arrayItemSource([mk(3, "shadow"), mk(9, "live")], rowsFor, countFor);
+    const overlay = arrayItemSource(
+      [mk(3, "shadow"), mk(9, "live")],
+      rowsFor,
+      countFor,
+    );
     const src = overlaySources(base, [overlay]);
 
     expect(src.length).toBe(4); // 3 base + the one surviving overlay item
@@ -472,7 +672,8 @@ describe("transcript source composition", () => {
   });
 
   test("concatSources routes every read across source boundaries", async () => {
-    const { arrayItemSource, concatSources } = await import("../src/tui/transcript.ts");
+    const { arrayItemSource, concatSources } =
+      await import("../src/tui/transcript.ts");
     const a = arrayItemSource([mk(1, "a"), mk(2, "b")], rowsFor, countFor);
     const b = arrayItemSource([mk(3, "c"), mk(4, "d")], rowsFor, countFor);
     const src = concatSources([a, b]);
@@ -492,7 +693,8 @@ describe("transcript source composition", () => {
   });
 
   test("overlaySources with no overlays is the base, and missing keys are safe", async () => {
-    const { arrayItemSource, overlaySources } = await import("../src/tui/transcript.ts");
+    const { arrayItemSource, overlaySources } =
+      await import("../src/tui/transcript.ts");
     const base = arrayItemSource([mk(1, "a")], rowsFor, countFor);
     const src = overlaySources(base, []);
     expect(src.length).toBe(1);

@@ -87,7 +87,11 @@ describe("fetch SSRF gate", () => {
   test("refuses loopback and cloud metadata without network", async () => {
     const { fetchRun } = await import("../src/plugins/bundled/fetch.ts");
     const ctx = { sessionId: "s", cwd: dir } as any;
-    for (const u of ["http://127.0.0.1/x", "http://localhost/x", "http://169.254.169.254/latest/meta-data/"]) {
+    for (const u of [
+      "http://127.0.0.1/x",
+      "http://localhost/x",
+      "http://169.254.169.254/latest/meta-data/",
+    ]) {
       const r = await fetchRun({ url: u }, ctx);
       expect(r.ok).toBe(false);
       expect(r.output).toMatch(/private\/local|only http/);
@@ -124,7 +128,7 @@ describe("fetch SSRF gate", () => {
   });
 
   /** The other half: a public IPv6 literal must NOT be refused by the gate. Offline — asserts the gate's decision directly, never reaching the network. */
-  test("allows a public IPv6 literal (the gate is not just \"reject all v6\")", async () => {
+  test('allows a public IPv6 literal (the gate is not just "reject all v6")', async () => {
     const { checkUrl } = await import("../src/plugins/bundled/fetch.ts");
     expect(checkUrl(new URL("http://[2606:4700::1111]/"))).toBeNull();
     expect(checkUrl(new URL("http://[2001:db8::1]/"))).toBeNull();
@@ -160,19 +164,43 @@ describe("fetch SSRF gate", () => {
   test("a public name that RESOLVES to a private address is refused", async () => {
     const { checkResolved } = await import("../src/plugins/bundled/fetch.ts");
     type Answer = [string, number];
-    const answers = (list: Answer[]) => async () => list.map(([address, family]) => ({ address, family }));
+    const answers = (list: Answer[]) => async () =>
+      list.map(([address, family]) => ({ address, family }));
 
     // one private answer among public ones is enough to refuse
-    const mixed = answers([["93.184.216.34", 4], ["127.0.0.1", 4]]);
-    expect(await checkResolved(new URL("https://updates.example.com/"), mixed)).toMatch(
-      /resolves to the private\/local address 127\.0\.0\.1/,
-    );
+    const mixed = answers([
+      ["93.184.216.34", 4],
+      ["127.0.0.1", 4],
+    ]);
+    expect(
+      await checkResolved(new URL("https://updates.example.com/"), mixed),
+    ).toMatch(/resolves to the private\/local address 127\.0\.0\.1/);
     // metadata, RFC1918 and IPv6 ULA go through the same rules as literals
-    expect(await checkResolved(new URL("https://updates.example.com/"), answers([["169.254.169.254", 4]]))).toMatch(/169\.254\.169\.254/);
-    expect(await checkResolved(new URL("https://updates.example.com/"), answers([["10.2.3.4", 4]]))).toMatch(/10\.2\.3\.4/);
-    expect(await checkResolved(new URL("https://updates.example.com/"), answers([["fd00::1", 6]]))).toMatch(/private\/local/);
+    expect(
+      await checkResolved(
+        new URL("https://updates.example.com/"),
+        answers([["169.254.169.254", 4]]),
+      ),
+    ).toMatch(/169\.254\.169\.254/);
+    expect(
+      await checkResolved(
+        new URL("https://updates.example.com/"),
+        answers([["10.2.3.4", 4]]),
+      ),
+    ).toMatch(/10\.2\.3\.4/);
+    expect(
+      await checkResolved(
+        new URL("https://updates.example.com/"),
+        answers([["fd00::1", 6]]),
+      ),
+    ).toMatch(/private\/local/);
     // a genuinely public answer is allowed
-    expect(await checkResolved(new URL("https://updates.example.com/"), answers([["93.184.216.34", 4]]))).toBeNull();
+    expect(
+      await checkResolved(
+        new URL("https://updates.example.com/"),
+        answers([["93.184.216.34", 4]]),
+      ),
+    ).toBeNull();
   });
 
   test("resolution checks skip IP literals, tolerate lookup failure, honor the allow switch", async () => {
@@ -182,29 +210,42 @@ describe("fetch SSRF gate", () => {
       called = true;
       return [{ address: "127.0.0.1", family: 4 }];
     };
-    expect(await checkResolved(new URL("http://93.184.216.34/"), spy)).toBeNull();
-    expect(await checkResolved(new URL("http://[2606:4700::1111]/"), spy)).toBeNull();
+    expect(
+      await checkResolved(new URL("http://93.184.216.34/"), spy),
+    ).toBeNull();
+    expect(
+      await checkResolved(new URL("http://[2606:4700::1111]/"), spy),
+    ).toBeNull();
     expect(called).toBe(false); // literals were already judged by checkUrl
 
     // a DNS failure is the fetch's error to report, not a security message
     const boom = async () => {
       throw new Error("ENOTFOUND");
     };
-    expect(await checkResolved(new URL("https://does-not-exist.example/"), boom)).toBeNull();
+    expect(
+      await checkResolved(new URL("https://does-not-exist.example/"), boom),
+    ).toBeNull();
 
     // the escape hatch applies before any lookup happens
     process.env.FOX_AGENT_ALLOW_PRIVATE_FETCH = "1";
-    expect(await checkResolved(new URL("https://updates.example.com/"), spy)).toBeNull();
+    expect(
+      await checkResolved(new URL("https://updates.example.com/"), spy),
+    ).toBeNull();
     expect(called).toBe(false);
   });
 
-
   test("FOX_AGENT_ALLOW_PRIVATE_FETCH=1 re-allows local (tests rely on this)", async () => {
     process.env.FOX_AGENT_ALLOW_PRIVATE_FETCH = "1";
-    const server = Bun.serve({ port: 0, fetch: () => new Response("hello-local") });
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => new Response("hello-local"),
+    });
     try {
       const { fetchRun } = await import("../src/plugins/bundled/fetch.ts");
-      const r = await fetchRun({ url: `http://127.0.0.1:${server.port}/` }, { sessionId: "s", cwd: dir } as any);
+      const r = await fetchRun({ url: `http://127.0.0.1:${server.port}/` }, {
+        sessionId: "s",
+        cwd: dir,
+      } as any);
       expect(r.ok).toBe(true);
       expect(r.output).toContain("hello-local");
     } finally {

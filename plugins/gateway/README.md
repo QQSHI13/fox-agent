@@ -9,14 +9,14 @@ the same engine the terminal drives. Two audiences:
 
 Files:
 
-| file | role |
-|---|---|
-| `index.ts` | the plugin entry and `fox gateway` subcommand |
+| file        | role                                                       |
+| ----------- | ---------------------------------------------------------- |
+| `index.ts`  | the plugin entry and `fox gateway` subcommand              |
 | `server.ts` | the HTTP + WebSocket server, RPC dispatch, plugin mounting |
 | `paging.ts` | degenerate-case-proof transcript pagination (pure, tested) |
-| `ui.html` | markup + all CSS (theme tokens at the top) |
-| `ui.js` | the app |
-| `md.js` | the vendored markdown renderer (no CDN, no dependency) |
+| `ui.html`   | markup + all CSS (theme tokens at the top)                 |
+| `ui.js`     | the app                                                    |
+| `md.js`     | the vendored markdown renderer (no CDN, no dependency)     |
 
 The UI is an **on-disk asset**, read at runtime and never bundled into
 `bin/fox` — that is the point of the gateway being a plugin. Editing `ui.html`
@@ -75,14 +75,14 @@ host API, so an older `bin/fox` still pages correctly under a newer gateway.
 
 ### HTTP
 
-| path | what |
-|---|---|
-| `/` | the UI (`%MODEL%` / `%VERSION%` substituted) |
-| `/ui.js`, `/md.js` | static assets, allowlisted by name |
-| `/health` | `{ ok, version, model, sessions, running, uptimeMs }` |
-| `/plugin/<name>/<path>` | a plugin's HTTP route |
-| `/plugin/<name>/<panel>.html` | a plugin's UI panel document |
-| `/api/sessions`, `/api/session/<id>`, `POST /api/new` | convenience JSON |
+| path                                                  | what                                                  |
+| ----------------------------------------------------- | ----------------------------------------------------- |
+| `/`                                                   | the UI (`%MODEL%` / `%VERSION%` substituted)          |
+| `/ui.js`, `/md.js`                                    | static assets, allowlisted by name                    |
+| `/health`                                             | `{ ok, version, model, sessions, running, uptimeMs }` |
+| `/plugin/<name>/<path>`                               | a plugin's HTTP route                                 |
+| `/plugin/<name>/<panel>.html`                         | a plugin's UI panel document                          |
+| `/api/sessions`, `/api/session/<id>`, `POST /api/new` | convenience JSON                                      |
 
 ### Slash commands
 

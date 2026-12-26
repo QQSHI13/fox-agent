@@ -29,7 +29,11 @@ function candidates(): string[] {
   if (process.env.SHELL) list.push(process.env.SHELL);
   // macOS's login shell first there, /bin/bash first on Linux — zsh is the
   // platform default only on darwin
-  list.push(...(process.platform === "darwin" ? ["/bin/zsh", "/bin/bash"] : ["/bin/bash", "/bin/zsh"]));
+  list.push(
+    ...(process.platform === "darwin"
+      ? ["/bin/zsh", "/bin/bash"]
+      : ["/bin/bash", "/bin/zsh"]),
+  );
   // /bin/sh is the one path POSIX guarantees
   list.push("/bin/sh");
   return list;

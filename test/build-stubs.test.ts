@@ -24,15 +24,27 @@ describe("build stubs", () => {
     // `false` is the semantically right answer, not a dummy value: a gateway
     // error cannot exist when the gateway is not in the bundle, so no value
     // could ever carry this module's marker.
-    expect((m.GatewayError as unknown as { isInstance(e: unknown): boolean }).isInstance(err)).toBe(false);
     expect(
-      (m.GatewayAuthenticationError as unknown as { isInstance(e: unknown): boolean }).isInstance(err),
+      (
+        m.GatewayError as unknown as { isInstance(e: unknown): boolean }
+      ).isInstance(err),
+    ).toBe(false);
+    expect(
+      (
+        m.GatewayAuthenticationError as unknown as {
+          isInstance(e: unknown): boolean;
+        }
+      ).isInstance(err),
     ).toBe(false);
 
     // and it must not throw on the odd inputs `ai` passes (null, undefined, the
     // error-shaped object it sometimes gets from a stream instead of an Error)
     for (const v of [null, undefined, {}, "err", 0]) {
-      expect((m.GatewayError as unknown as { isInstance(e: unknown): boolean }).isInstance(v)).toBe(false);
+      expect(
+        (
+          m.GatewayError as unknown as { isInstance(e: unknown): boolean }
+        ).isInstance(v),
+      ).toBe(false);
     }
   });
 
@@ -41,10 +53,14 @@ describe("build stubs", () => {
     // The stub's whole contract: if fox ever takes the global-default-provider
     // path, the error says why and what to do, rather than the SDK's
     // "no API key configured" path that would send a reader hunting for a key.
-    expect(() => (m.createGateway as unknown as () => unknown)()).toThrow(/not bundled in fox-agent/);
+    expect(() => (m.createGateway as unknown as () => unknown)()).toThrow(
+      /not bundled in fox-agent/,
+    );
     // the proxy form must refuse too, not return undefined for a method call
     const gw = m.gateway as Record<string, unknown>;
-    expect(() => (gw.languageModel as unknown as (id: string) => unknown)("x")).toThrow(/not bundled/);
+    expect(() =>
+      (gw.languageModel as unknown as (id: string) => unknown)("x"),
+    ).toThrow(/not bundled/);
   });
 
   test("mcp-ajv-validator: accepts every input, which is the honest no-op", async () => {

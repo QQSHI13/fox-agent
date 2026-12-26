@@ -48,7 +48,10 @@ async function build(
   } = {},
 ): Promise<string> {
   const { buildSystemPrompt } = await import("../src/loop/prompt.ts");
-  return buildSystemPrompt({ tools: await toolDefs(opts.tools), projectInstructions: opts.projectInstructions });
+  return buildSystemPrompt({
+    tools: await toolDefs(opts.tools),
+    projectInstructions: opts.projectInstructions,
+  });
 }
 
 /** the message tail: the only slot allowed to vary per step */
@@ -58,7 +61,13 @@ async function header(
     sessionId?: string;
     cwd?: string;
     provider?: { name?: string; format?: string };
-    budget?: { reported: number; limit: number; ratio: number; stage: "none" | "warn" | "ctxOnly"; thresholds: { warnAt: number; ctxOnlyAt: number } };
+    budget?: {
+      reported: number;
+      limit: number;
+      ratio: number;
+      stage: "none" | "warn" | "ctxOnly";
+      thresholds: { warnAt: number; ctxOnlyAt: number };
+    };
   } = {},
 ): Promise<string> {
   const { buildRuntimeHeader } = await import("../src/loop/prompt.ts");
@@ -80,7 +89,13 @@ async function both(
     sessionId?: string;
     cwd?: string;
     provider?: { name?: string; format?: string };
-    budget?: { reported: number; limit: number; ratio: number; stage: "none" | "warn" | "ctxOnly"; thresholds: { warnAt: number; ctxOnlyAt: number } };
+    budget?: {
+      reported: number;
+      limit: number;
+      ratio: number;
+      stage: "none" | "warn" | "ctxOnly";
+      thresholds: { warnAt: number; ctxOnlyAt: number };
+    };
   } = {},
 ): Promise<string> {
   return `${await build(opts)}\n\n${await header(opts)}`;
@@ -100,7 +115,10 @@ describe("no git anywhere in the prompt", () => {
   });
 
   test("gitInfo and RuntimeCache are gone from the module, not just unused", async () => {
-    const mod = (await import("../src/loop/prompt.ts")) as Record<string, unknown>;
+    const mod = (await import("../src/loop/prompt.ts")) as Record<
+      string,
+      unknown
+    >;
     expect(mod.gitInfo).toBeUndefined();
     // toolLine was the truncating formatter; it is deleted rather than fixed
     expect(mod.toolLine).toBeUndefined();
@@ -119,21 +137,34 @@ describe("no git anywhere in the prompt", () => {
     const repo = join(home, "repo");
     mkdirSync(repo, { recursive: true });
     const git = (...a: string[]) =>
-      Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", repo, ...a], { stdout: "ignore", stderr: "ignore" });
-    Bun.spawnSync(["git", "init", "-q", repo], { stdout: "ignore", stderr: "ignore" });
+      Bun.spawnSync(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", repo, ...a],
+        { stdout: "ignore", stderr: "ignore" },
+      );
+    Bun.spawnSync(["git", "init", "-q", repo], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
     git("commit", "--allow-empty", "-q", "-m", "init");
 
     // the prefix is the claim: a file write must not move a byte of it. It no
     // longer takes a cwd at all — there is nothing a probe could feed it.
     const before = await build();
     const tailBefore = await header({ cwd: repo });
-    writeFileSync(join(repo, "scratch.txt"), "a change a git probe would have seen");
+    writeFileSync(
+      join(repo, "scratch.txt"),
+      "a change a git probe would have seen",
+    );
     const after = await build();
     const tailAfter = await header({ cwd: repo });
     expect(after).toBe(before);
     // the tail is allowed to move — it now carries a clock, by design — but not
     // because of the write, which is what a probe would have reported
-    const stripDate = (s: string) => s.split("\n").filter((l) => !l.startsWith("date: ")).join("\n");
+    const stripDate = (s: string) =>
+      s
+        .split("\n")
+        .filter((l) => !l.startsWith("date: "))
+        .join("\n");
     expect(stripDate(tailAfter)).toBe(stripDate(tailBefore));
   });
 
@@ -159,8 +190,24 @@ describe("the system prompt is a stable cache prefix", () => {
   test("a moving budget figure never reaches it", async () => {
     // the figure changed on EVERY step, so when it sat inside the prefix the
     // whole block re-billed 5,157 times running
-    const under = await build({ budget: { reported: 10, limit: 100, ratio: 0.1, stage: "none", thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 } } } as any);
-    const over = await build({ budget: { reported: 99, limit: 100, ratio: 0.99, stage: "ctxOnly", thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 } } } as any);
+    const under = await build({
+      budget: {
+        reported: 10,
+        limit: 100,
+        ratio: 0.1,
+        stage: "none",
+        thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 },
+      },
+    } as any);
+    const over = await build({
+      budget: {
+        reported: 99,
+        limit: 100,
+        ratio: 0.99,
+        stage: "ctxOnly",
+        thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 },
+      },
+    } as any);
     expect(under).toBe(over);
     expect(under).not.toContain("Context used at your last step");
     expect(under).not.toContain("over the compaction threshold");
@@ -190,7 +237,11 @@ describe("the system prompt is a stable cache prefix", () => {
     const { buildSystemPrompt } = await import("../src/loop/prompt.ts");
     const { defaultRegistry } = await import("../src/tools/index.ts");
     const full = [...defaultRegistry().values()].map((t) => t.def);
-    const def = (name: string): ToolDef => ({ name, description: `does ${name}.`, parameters: { type: "object", properties: {} } });
+    const def = (name: string): ToolDef => ({
+      name,
+      description: `does ${name}.`,
+      parameters: { type: "object", properties: {} },
+    });
 
     const a = buildSystemPrompt({ tools: full });
     const b = buildSystemPrompt({ tools: full });
@@ -199,7 +250,10 @@ describe("the system prompt is a stable cache prefix", () => {
     const fewer = buildSystemPrompt({ tools: [def("read")] });
     expect(fewer).not.toBe(a);
 
-    const instructed = buildSystemPrompt({ tools: full, projectInstructions: "be terse" });
+    const instructed = buildSystemPrompt({
+      tools: full,
+      projectInstructions: "be terse",
+    });
     expect(instructed).not.toBe(a);
   });
 });
@@ -241,7 +295,11 @@ describe("tools are presented honestly", () => {
 });
 
 describe("nothing describes a tool the registry lacks", () => {
-  const def = (name: string): ToolDef => ({ name, description: `does ${name}. Second sentence.`, parameters: { type: "object", properties: {} } });
+  const def = (name: string): ToolDef => ({
+    name,
+    description: `does ${name}. Second sentence.`,
+    parameters: { type: "object", properties: {} },
+  });
 
   test("a registry without ctx gets no context-surgery doctrine", async () => {
     // this is exactly what subagents used to receive: the whole "your core
@@ -274,7 +332,9 @@ describe("nothing describes a tool the registry lacks", () => {
 
 describe("the rest of the prompt still assembles", () => {
   test("project instructions appear when present and are absent otherwise", async () => {
-    expect(await build({ projectInstructions: "be terse" })).toContain("be terse");
+    expect(await build({ projectInstructions: "be terse" })).toContain(
+      "be terse",
+    );
     expect(await build()).not.toContain("## Project instructions");
   });
 
@@ -298,7 +358,9 @@ describe("the rest of the prompt still assembles", () => {
   });
 
   test("the tail carries provider, machine and clock facts", async () => {
-    const h = await header({ provider: { name: "zhipuai-coding-plan", format: "openai-compatible" } });
+    const h = await header({
+      provider: { name: "zhipuai-coding-plan", format: "openai-compatible" },
+    });
     expect(h).toContain("provider: zhipuai-coding-plan (openai-compatible)");
     expect(h).toMatch(/^host: \S+/m);
     expect(h).toMatch(/^os: \S+ \S+ \S+ · \d+ cpu · shell=\S+/m);
@@ -306,8 +368,12 @@ describe("the rest of the prompt still assembles", () => {
     expect(h).toMatch(/^ver: v/m);
 
     // profile name alone (a bare format with no name is the honest fallback)
-    expect(await header({ provider: { format: "anthropic" } })).toContain("provider: anthropic");
-    expect(await header({ provider: { name: "openrouter" } })).toContain("provider: openrouter");
+    expect(await header({ provider: { format: "anthropic" } })).toContain(
+      "provider: anthropic",
+    );
+    expect(await header({ provider: { name: "openrouter" } })).toContain(
+      "provider: openrouter",
+    );
     expect(await header()).toContain("provider: unknown");
   });
 
@@ -341,7 +407,15 @@ describe("live context figure in the prompt", () => {
     const none = await header();
     expect(none).not.toContain("ctx:");
 
-    const under = await header({ budget: { reported: 10_000, limit: 128_000, ratio: 10_000 / 128_000, stage: "none", thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 } } });
+    const under = await header({
+      budget: {
+        reported: 10_000,
+        limit: 128_000,
+        ratio: 10_000 / 128_000,
+        stage: "none",
+        thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 },
+      },
+    });
     expect(under).toContain("ctx: 10000");
     expect(under).not.toContain("over the compaction threshold");
   });
@@ -349,7 +423,15 @@ describe("live context figure in the prompt", () => {
   test("past the threshold the agent is told to prune before continuing", async () => {
     // the nudge lives in the tail; the two contracts it points back at live in
     // the doctrine section of the prefix — the agent reads both
-    const over = await both({ budget: { reported: 120_000, limit: 128_000, ratio: 120_000 / 128_000, stage: "ctxOnly", thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 } } });
+    const over = await both({
+      budget: {
+        reported: 120_000,
+        limit: 128_000,
+        ratio: 120_000 / 128_000,
+        stage: "ctxOnly",
+        thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 },
+      },
+    });
     expect(over).toContain("context_alert");
     expect(over).toContain("only ctx stays available");
     expect(over).toContain('"op":"search"');
@@ -358,8 +440,20 @@ describe("live context figure in the prompt", () => {
 
   test("without ctx the figure is omitted — nothing to act on it with", async () => {
     const h = await header({
-      tools: [{ name: "read", description: "reads", parameters: { type: "object", properties: {} } }],
-      budget: { reported: 120_000, limit: 128_000, ratio: 0.94, stage: "ctxOnly", thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 } },
+      tools: [
+        {
+          name: "read",
+          description: "reads",
+          parameters: { type: "object", properties: {} },
+        },
+      ],
+      budget: {
+        reported: 120_000,
+        limit: 128_000,
+        ratio: 0.94,
+        stage: "ctxOnly",
+        thresholds: { warnAt: 0.8, ctxOnlyAt: 0.9 },
+      },
     });
     expect(h).not.toContain("ctx:");
   });
@@ -383,7 +477,14 @@ describe("path, type-check and junk-output doctrine", () => {
   test("the Paths section names every tool that accepts a relative path", async () => {
     // the claim is "everywhere", so it has to survive a registry that has only
     // some of them — and the named fields must match what the tools really take
-    const p = await build({ tools: [fileTool("read"), fileTool("glob"), fileTool("exec"), fileTool("lsp")] });
+    const p = await build({
+      tools: [
+        fileTool("read"),
+        fileTool("glob"),
+        fileTool("exec"),
+        fileTool("lsp"),
+      ],
+    });
     expect(p).toContain("read/write/edit `path`");
     expect(p).toContain("glob/grep `path`");
     expect(p).toContain("exec `workdir`");

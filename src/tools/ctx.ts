@@ -18,15 +18,47 @@ export const ctxDef: ToolDef = {
         items: {
           type: "object",
           properties: {
-            op: { type: "string", enum: ["delete", "replace", "restore", "search", "delete_by_query"] },
-            ids: { type: "array", items: { type: "number" }, description: "delete/restore: message seqs ([N] -> N)" },
-            summary: { type: "string", description: "delete: optional one-line summary kept in place of content" },
+            op: {
+              type: "string",
+              enum: [
+                "delete",
+                "replace",
+                "restore",
+                "search",
+                "delete_by_query",
+              ],
+            },
+            ids: {
+              type: "array",
+              items: { type: "number" },
+              description: "delete/restore: message seqs ([N] -> N)",
+            },
+            summary: {
+              type: "string",
+              description:
+                "delete: optional one-line summary kept in place of content",
+            },
             id: { type: "number", description: "replace: message seq" },
             content: { type: "string", description: "replace: new content" },
-            pattern: { type: "string", description: "search/delete_by_query: regex matched against one-line node text" },
-            role: { type: "string", description: "search/delete_by_query: only this role (user, assistant, tool, think)" },
-            limit: { type: "number", description: "search: max hits (default 30, no max)" },
-            all: { type: "boolean", description: "delete_by_query: required when the pattern matches everything visible" },
+            pattern: {
+              type: "string",
+              description:
+                "search/delete_by_query: regex matched against one-line node text",
+            },
+            role: {
+              type: "string",
+              description:
+                "search/delete_by_query: only this role (user, assistant, tool, think)",
+            },
+            limit: {
+              type: "number",
+              description: "search: max hits (default 30, no max)",
+            },
+            all: {
+              type: "boolean",
+              description:
+                "delete_by_query: required when the pattern matches everything visible",
+            },
           },
           required: ["op"],
         },
@@ -36,15 +68,16 @@ export const ctxDef: ToolDef = {
   },
 };
 
-
 function validateSeq(ctx: ToolContext, seq: number): string | null {
-  if (typeof seq !== "number" || !Number.isInteger(seq)) return `error: invalid id ${seq}`;
+  if (typeof seq !== "number" || !Number.isInteger(seq))
+    return `error: invalid id ${seq}`;
   if (!getMessage(ctx.sessionId, seq)) return `error: no message [${seq}]`;
   return null;
 }
 
 function compilePattern(pattern: unknown): { re: RegExp } | { error: string } {
-  if (typeof pattern !== "string" || !pattern.trim()) return { error: "error: search needs a non-empty pattern" };
+  if (typeof pattern !== "string" || !pattern.trim())
+    return { error: "error: search needs a non-empty pattern" };
   try {
     return { re: new RegExp(pattern) };
   } catch (e) {
@@ -71,7 +104,10 @@ function searchNodes(
   // decide whether all:true is needed); a caller limit otherwise applies as-is
   // (default 30) — search only ever returns snippets, so a huge limit can't
   // produce an unbounded result
-  const cap = limit === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : Math.max(1, limit || SEARCH_DEFAULT_LIMIT);
+  const cap =
+    limit === Number.POSITIVE_INFINITY
+      ? Number.POSITIVE_INFINITY
+      : Math.max(1, limit || SEARCH_DEFAULT_LIMIT);
   const hits: Hit[] = [];
   let total = 0; // every match, not just the ones returned — callers must know
   for (const n of projectView(ctx.sessionId).filter((x) => !x.deleted)) {
@@ -83,12 +119,19 @@ function searchNodes(
     if (hits.length >= cap) continue; // count it, keep scanning
     const from = Math.max(0, at - 60);
     const slice = line.slice(from, from + 120);
-    hits.push({ seq: n.msg.seq, role: n.msg.role, snippet: `${from > 0 ? "…" : ""}${slice}${from + 120 < line.length ? "…" : ""}` });
+    hits.push({
+      seq: n.msg.seq,
+      role: n.msg.role,
+      snippet: `${from > 0 ? "…" : ""}${slice}${from + 120 < line.length ? "…" : ""}`,
+    });
   }
   return { hits, total };
 }
 
-export async function ctxRun(args: { ops?: any[] }, ctx: ToolContext): Promise<ToolResult> {
+export async function ctxRun(
+  args: { ops?: any[] },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const ops = args.ops ?? [];
   if (!Array.isArray(ops) || !ops.length) return fail("error: empty ops");
   const viewOps: ViewOp[] = [];
@@ -106,7 +149,8 @@ export async function ctxRun(args: { ops?: any[] }, ctx: ToolContext): Promise<T
     } else if (o.op === "replace") {
       const bad = validateSeq(ctx, o.id);
       if (bad) return fail(bad);
-      if (typeof o.content !== "string") return fail("error: replace needs content");
+      if (typeof o.content !== "string")
+        return fail("error: replace needs content");
       viewOps.push({ kind: "replace", id: o.id, content: o.content });
       out.push(`replaced: [${o.id}]`);
     } else if (o.op === "restore") {
@@ -119,7 +163,8 @@ export async function ctxRun(args: { ops?: any[] }, ctx: ToolContext): Promise<T
       viewOps.push({ kind: "restore", ids });
       out.push(`restored: ${ids.map((s) => `[${s}]`).join(", ")}`);
     } else if (o.op === "search") {
-      if (o.role !== undefined && typeof o.role !== "string") return fail("error: role must be a string");
+      if (o.role !== undefined && typeof o.role !== "string")
+        return fail("error: role must be a string");
       const found = searchNodes(ctx, o.pattern, o.role, o.limit);
       if ("error" in found) return fail(found.error);
       // the count used to be the number RETURNED, so a truncated listing read as
@@ -131,26 +176,46 @@ export async function ctxRun(args: { ops?: any[] }, ctx: ToolContext): Promise<T
           : `search ${JSON.stringify(o.pattern)}: no matches`,
       );
     } else if (o.op === "delete_by_query") {
-      if (o.role !== undefined && typeof o.role !== "string") return fail("error: role must be a string");
-      const found = searchNodes(ctx, o.pattern, o.role, Number.POSITIVE_INFINITY);
+      if (o.role !== undefined && typeof o.role !== "string")
+        return fail("error: role must be a string");
+      const found = searchNodes(
+        ctx,
+        o.pattern,
+        o.role,
+        Number.POSITIVE_INFINITY,
+      );
       if ("error" in found) return fail(found.error);
-      if (!found.hits.length) return fail(`error: delete_by_query matched nothing for ${JSON.stringify(o.pattern)}`);
-      const visible = projectView(ctx.sessionId).filter((x) => !x.deleted).length;
+      if (!found.hits.length)
+        return fail(
+          `error: delete_by_query matched nothing for ${JSON.stringify(o.pattern)}`,
+        );
+      const visible = projectView(ctx.sessionId).filter(
+        (x) => !x.deleted,
+      ).length;
       // the all:true guard is about matches vs visible nodes, so it must see
       // EVERY match: the old fixed cap of 100 meant a pattern hitting 150 of
       // 200 nodes deleted 100 and skipped the confirmation it should have asked for
       if (found.hits.length >= visible && !o.all) {
-        return fail(`error: delete_by_query matches everything visible (${visible} nodes) — pass all:true to confirm`);
+        return fail(
+          `error: delete_by_query matches everything visible (${visible} nodes) — pass all:true to confirm`,
+        );
       }
       const ids = found.hits.map((h) => h.seq);
       viewOps.push({ kind: "delete", ids, summary: o.summary });
-      out.push(`hidden by query ${JSON.stringify(o.pattern)}: ${ids.map((s) => `[${s}]`).join(", ")}`);
+      out.push(
+        `hidden by query ${JSON.stringify(o.pattern)}: ${ids.map((s) => `[${s}]`).join(", ")}`,
+      );
     } else {
       return fail(`error: unknown op ${o.op}`);
     }
   }
   // Route through applyViewOps so the agent's context surgery lands on the same
   // /undo /redo stack as the user's marker menu — one ctx call = one undo step.
-  if (viewOps.length) applyViewOps(ctx.sessionId, viewOps, `ctx ${[...new Set(viewOps.map((v) => v.kind))].join("/")}`);
+  if (viewOps.length)
+    applyViewOps(
+      ctx.sessionId,
+      viewOps,
+      `ctx ${[...new Set(viewOps.map((v) => v.kind))].join("/")}`,
+    );
   return ok(out.join("\n"));
 }

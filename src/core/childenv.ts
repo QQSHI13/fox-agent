@@ -22,7 +22,10 @@
  *               longer chooses the shell, so it is deleted here instead of left
  *               to be fixed up.
  */
-export function childEnv(extra?: Record<string, string>, cwd?: string): Record<string, string> {
+export function childEnv(
+  extra?: Record<string, string>,
+  cwd?: string,
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;

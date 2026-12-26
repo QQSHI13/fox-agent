@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CUSTOM_OPTION, isCustomOption, visibleOptions } from "../src/core/ui.ts";
+import {
+  CUSTOM_OPTION,
+  isCustomOption,
+  visibleOptions,
+} from "../src/core/ui.ts";
 
 const OPTIONS = [
   { value: "low", label: "low" },

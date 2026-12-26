@@ -7,7 +7,10 @@ import type { Seg } from "../src/tui/wrap.ts";
 const FIX = join(import.meta.dir, "fixtures", "markdown");
 
 /** Concatenated styled text of a single-rendered first row. */
-const text = (md: string) => renderMarkdown(md)[0].map((s) => s.t).join("");
+const text = (md: string) =>
+  renderMarkdown(md)[0]
+    .map((s) => s.t)
+    .join("");
 
 /** The seg whose text is exactly `t` in the first row. */
 const seg = (md: string, t: string): Seg | undefined =>
@@ -152,7 +155,9 @@ describe("block constructs from the fixture", () => {
   const lines = rows.map((r) => r.map((s) => s.t).join(""));
 
   test("a level-2 heading renders bold with the heading tint", () => {
-    const row = rows.find((r) => r.some((s) => s.t.includes("A heading two levels deep")));
+    const row = rows.find((r) =>
+      r.some((s) => s.t.includes("A heading two levels deep")),
+    );
     expect(row).toBeDefined();
     expect(row!.every((s) => s.bold)).toBe(true);
     expect(row!.every((s) => s.fg !== undefined)).toBe(true);
@@ -172,7 +177,9 @@ describe("block constructs from the fixture", () => {
   });
 
   test("a blockquote renders italic dim", () => {
-    const row = rows.find((r) => r.some((s) => s.t.includes("a blockquote line")));
+    const row = rows.find((r) =>
+      r.some((s) => s.t.includes("a blockquote line")),
+    );
     expect(row).toBeDefined();
     expect(row!.every((s) => s.italic)).toBe(true);
     expect(row!.every((s) => s.fg !== undefined)).toBe(true);
@@ -229,10 +236,17 @@ describe("fixture-driven emphasis corpus", () => {
   test("standard forms style their content", () => {
     const rows = renderMarkdown(src);
     const styled = (t: string, flags: { bold?: boolean; italic?: boolean }) =>
-      rows.some((r) => r.some((s) => s.t === t && s.bold === flags.bold && s.italic === flags.italic));
+      rows.some((r) =>
+        r.some(
+          (s) =>
+            s.t === t && s.bold === flags.bold && s.italic === flags.italic,
+        ),
+      );
     expect(styled("italic", { italic: true })).toBe(true);
     expect(styled("bold", { bold: true })).toBe(true);
-    expect(styled("both bold and italic", { bold: true, italic: true })).toBe(true);
+    expect(styled("both bold and italic", { bold: true, italic: true })).toBe(
+      true,
+    );
     expect(styled("foo_bar_baz", { italic: true })).toBe(true);
   });
 });

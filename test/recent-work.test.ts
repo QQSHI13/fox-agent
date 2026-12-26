@@ -25,12 +25,23 @@ describe("keepTail", () => {
 });
 
 describe("nodeRendersToNothing", () => {
-  const node = (role: string, content: string, toolCalls?: string, deleted = false) =>
-    ({ msg: { role, content, tool_calls: toolCalls }, content, deleted }) as any;
+  const node = (
+    role: string,
+    content: string,
+    toolCalls?: string,
+    deleted = false,
+  ) =>
+    ({
+      msg: { role, content, tool_calls: toolCalls },
+      content,
+      deleted,
+    }) as any;
 
   test("a deleted node renders to nothing", async () => {
     const { nodeRendersToNothing } = await import("../src/context/budget.ts");
-    expect(nodeRendersToNothing(node("user", "hi", undefined, true), new Set())).toBe(true);
+    expect(
+      nodeRendersToNothing(node("user", "hi", undefined, true), new Set()),
+    ).toBe(true);
   });
 
   test("an assistant with empty content and no visible calls renders to nothing", async () => {
@@ -40,16 +51,22 @@ describe("nodeRendersToNothing", () => {
 
   test("an assistant with text renders even with no calls", async () => {
     const { nodeRendersToNothing } = await import("../src/context/budget.ts");
-    expect(nodeRendersToNothing(node("assistant", "hello"), new Set())).toBe(false);
+    expect(nodeRendersToNothing(node("assistant", "hello"), new Set())).toBe(
+      false,
+    );
   });
 
   test("an assistant whose calls are all hidden renders to nothing; visible calls render", async () => {
     const { nodeRendersToNothing } = await import("../src/context/budget.ts");
     const tc = JSON.stringify([{ id: "c1", name: "exec", arguments: "{}" }]);
     // c1 not in visibleToolIds -> hidden -> renders to nothing
-    expect(nodeRendersToNothing(node("assistant", "", tc), new Set())).toBe(true);
+    expect(nodeRendersToNothing(node("assistant", "", tc), new Set())).toBe(
+      true,
+    );
     // c1 visible -> renders
-    expect(nodeRendersToNothing(node("assistant", "", tc), new Set(["c1"]))).toBe(false);
+    expect(
+      nodeRendersToNothing(node("assistant", "", tc), new Set(["c1"])),
+    ).toBe(false);
   });
 
   test("non-assistant roles render regardless", async () => {
@@ -68,7 +85,10 @@ describe("registerPluginProviders", () => {
     };
     registerPluginProviders([
       { name: "testprov-a", providers: { "test-prov-alpha": fake as any } },
-      { name: "testprov-b", providers: { "test-prov-beta": fake as any, notAFunction: 42 as any } },
+      {
+        name: "testprov-b",
+        providers: { "test-prov-beta": fake as any, notAFunction: 42 as any },
+      },
     ]);
     const avail = availableProviders();
     expect(avail).toContain("test-prov-alpha");
@@ -82,7 +102,9 @@ describe("registerPluginProviders", () => {
     const fake = async function* (): AsyncGenerator<any> {
       yield { type: "done", reason: "stop" };
     };
-    registerPluginProviders([{ name: "p1", providers: { "test-prov-gone": fake as any } }]);
+    registerPluginProviders([
+      { name: "p1", providers: { "test-prov-gone": fake as any } },
+    ]);
     expect(availableProviders()).toContain("test-prov-gone");
     registerPluginProviders([]);
     expect(availableProviders()).not.toContain("test-prov-gone");

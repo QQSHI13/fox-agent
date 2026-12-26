@@ -13,8 +13,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const src = readFileSync(join(import.meta.dir, "..", "plugins", "gateway", "md.js"), "utf8");
-const sandbox: { FoxMD?: { render(s: string): string; escape(s: unknown): string } } = {};
+const src = readFileSync(
+  join(import.meta.dir, "..", "plugins", "gateway", "md.js"),
+  "utf8",
+);
+const sandbox: {
+  FoxMD?: { render(s: string): string; escape(s: unknown): string };
+} = {};
 // `new Function` scopes the file to this sandbox instead of the test process.
 new Function("globalThis", src)(sandbox);
 const md = (s: string) => sandbox.FoxMD!.render(s);
@@ -126,7 +131,12 @@ describe("inline", () => {
   });
 
   test("underscore emphasis does not fire inside a word (CommonMark flanking)", () => {
-    for (const s of ["MAX_BG_TASKS_PER_SESSION", "foo_bar_baz", "a__b__c", "snake_case_name_here"]) {
+    for (const s of [
+      "MAX_BG_TASKS_PER_SESSION",
+      "foo_bar_baz",
+      "a__b__c",
+      "snake_case_name_here",
+    ]) {
       const out = md(s);
       expect(out).not.toContain("<em>");
       expect(out).not.toContain("<strong>");
@@ -154,7 +164,7 @@ describe("inline", () => {
   });
 
   test("mailto is allowed, a bare anchor is allowed", () => {
-    expect(md("[m](mailto:a@b.c)")).toContain("href=\"mailto:a@b.c\"");
+    expect(md("[m](mailto:a@b.c)")).toContain('href="mailto:a@b.c"');
     expect(md("[s](#sec)")).toContain('href="#sec"');
   });
 });
@@ -173,7 +183,12 @@ describe("hostile input", () => {
   });
 
   test("javascript: and data: links are unwrapped to plain text", () => {
-    for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>", "vbscript:x"]) {
+    for (const url of [
+      "javascript:alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "data:text/html,<script>",
+      "vbscript:x",
+    ]) {
       const out = md(`[click](${url})`);
       expect(out).not.toContain("href=");
       expect(out).toContain("click");
@@ -189,7 +204,7 @@ describe("hostile input", () => {
   });
 
   test("attribute values in a table/link are escaped", () => {
-    expect(md('| <b> |\n| - |\n| x |')).not.toContain("<b>");
+    expect(md("| <b> |\n| - |\n| x |")).not.toContain("<b>");
   });
 
   test("every prefix of a document renders (streaming safety)", () => {

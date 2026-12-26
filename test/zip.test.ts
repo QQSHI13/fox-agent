@@ -34,7 +34,11 @@ describe("zip roundtrip", () => {
   });
 
   test("garbage input throws, not corrupts", () => {
-    expect(() => unzipSync(new TextEncoder().encode("this is not a zip file at all........"))).toThrow();
+    expect(() =>
+      unzipSync(
+        new TextEncoder().encode("this is not a zip file at all........"),
+      ),
+    ).toThrow();
   });
 
   // The bug: the zip-bomb guard threw from inside an inflate stream's `data`
@@ -53,12 +57,60 @@ describe("zip roundtrip", () => {
     const name = new TextEncoder().encode("manifest.json");
     const comp = deflateRawSync(Buffer.alloc(100_000, 0x41));
     const u16 = (v: number) => [v & 0xff, (v >>> 8) & 0xff];
-    const u32 = (v: number) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+    const u32 = (v: number) => [
+      v & 0xff,
+      (v >>> 8) & 0xff,
+      (v >>> 16) & 0xff,
+      (v >>> 24) & 0xff,
+    ];
     const declared = 10; // the lie: it really inflates to 100 KB
-    const local = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(8), ...u16(0), ...u16(0), ...u32(0), ...u32(comp.length), ...u32(declared), ...u16(name.length), ...u16(0), ...name]);
-    const cd = new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(8), ...u16(0), ...u16(0), ...u32(0), ...u32(comp.length), ...u32(declared), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(0), ...name]);
-    const eocd = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(1), ...u16(1), ...u32(cd.length), ...u32(local.length + comp.length), ...u16(0)]);
-    const arc = new Uint8Array(local.length + comp.length + cd.length + eocd.length);
+    const local = new Uint8Array([
+      ...u32(0x04034b50),
+      ...u16(20),
+      ...u16(0),
+      ...u16(8),
+      ...u16(0),
+      ...u16(0),
+      ...u32(0),
+      ...u32(comp.length),
+      ...u32(declared),
+      ...u16(name.length),
+      ...u16(0),
+      ...name,
+    ]);
+    const cd = new Uint8Array([
+      ...u32(0x02014b50),
+      ...u16(20),
+      ...u16(20),
+      ...u16(0),
+      ...u16(8),
+      ...u16(0),
+      ...u16(0),
+      ...u32(0),
+      ...u32(comp.length),
+      ...u32(declared),
+      ...u16(name.length),
+      ...u16(0),
+      ...u16(0),
+      ...u16(0),
+      ...u16(0),
+      ...u32(0),
+      ...u32(0),
+      ...name,
+    ]);
+    const eocd = new Uint8Array([
+      ...u32(0x06054b50),
+      ...u16(0),
+      ...u16(0),
+      ...u16(1),
+      ...u16(1),
+      ...u32(cd.length),
+      ...u32(local.length + comp.length),
+      ...u16(0),
+    ]);
+    const arc = new Uint8Array(
+      local.length + comp.length + cd.length + eocd.length,
+    );
     arc.set(local, 0);
     arc.set(comp, local.length);
     arc.set(cd, local.length + comp.length);
@@ -67,7 +119,9 @@ describe("zip roundtrip", () => {
       // the assertion is that this REJECTS. If the guard threw out of the data
       // handler instead, bun test would report an unhandled error and this
       // promise would never settle.
-      await expect(unzipEntryToFile(arc, "manifest.json", join(d, "out.db"))).rejects.toThrow(/more than its declared/);
+      await expect(
+        unzipEntryToFile(arc, "manifest.json", join(d, "out.db")),
+      ).rejects.toThrow(/more than its declared/);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

@@ -1,12 +1,36 @@
 import { test, expect, afterEach } from "bun:test";
-import { THEME_PRESETS, liveTheme, registerThemes, setTheme, theme, themeName, themeNames, type Theme } from "../src/tui/themes.ts";
+import {
+  THEME_PRESETS,
+  liveTheme,
+  registerThemes,
+  setTheme,
+  theme,
+  themeName,
+  themeNames,
+  type Theme,
+} from "../src/tui/themes.ts";
 
 afterEach(() => setTheme("default"));
 
 test("every preset defines the full palette", () => {
-  const keys: (keyof Theme)[] = ["fg", "user", "tool", "info", "hint", "error", "chrome", "hintSel", "accent", "ok", "barBg", "inputBg", "selBg"];
+  const keys: (keyof Theme)[] = [
+    "fg",
+    "user",
+    "tool",
+    "info",
+    "hint",
+    "error",
+    "chrome",
+    "hintSel",
+    "accent",
+    "ok",
+    "barBg",
+    "inputBg",
+    "selBg",
+  ];
   for (const [name, t] of Object.entries(THEME_PRESETS)) {
-    for (const k of keys) expect(t[k], `${name}.${k}`).toMatch(/^#[0-9a-f]{6}$/i);
+    for (const k of keys)
+      expect(t[k], `${name}.${k}`).toMatch(/^#[0-9a-f]{6}$/i);
   }
 });
 
@@ -35,7 +59,10 @@ test("liveTheme's key map renames picker keys onto theme keys", () => {
 
 test("registerThemes adds names but cannot repaint a preset", () => {
   const mine: Theme = { ...THEME_PRESETS.default, fg: "#123456" };
-  registerThemes({ "my-theme": mine, default: { ...THEME_PRESETS.default, fg: "#000000" } });
+  registerThemes({
+    "my-theme": mine,
+    default: { ...THEME_PRESETS.default, fg: "#000000" },
+  });
   expect(themeNames()).toContain("my-theme");
   expect(setTheme("my-theme")).toBe(true);
   expect(theme().fg).toBe("#123456");
@@ -46,8 +73,10 @@ test("registerThemes adds names but cannot repaint a preset", () => {
 // The wizard shares the input box with the normal prompt, so it shares the
 // GLYPH; only the color distinguishes it. These pin both halves of that rule.
 
-const srgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const srgb = (hex: string) =>
+  [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const lin = (c: number) =>
+  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 const luminance = (hex: string) => {
   const [r, g, b] = srgb(hex).map(lin);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -81,9 +110,15 @@ test("every preset colors the wizard arrow distinctly from the other dock marker
   for (const [name, t] of Object.entries(THEME_PRESETS)) {
     const w = t.wizard;
     expect(w, `${name}.wizard`).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(contrast(w!, t.inputBg), `${name}: wizard on inputBg`).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(w!, t.inputBg),
+      `${name}: wizard on inputBg`,
+    ).toBeGreaterThanOrEqual(4.5);
     for (const other of ["hint", "fg", "cmd", "shell", "prompt"] as const) {
-      expect(distance(w!, t[other]!), `${name}: wizard vs ${other}`).toBeGreaterThan(0.09);
+      expect(
+        distance(w!, t[other]!),
+        `${name}: wizard vs ${other}`,
+      ).toBeGreaterThan(0.09);
     }
   }
 });

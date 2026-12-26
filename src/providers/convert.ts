@@ -44,7 +44,10 @@ function mediaFilePart(p: MediaPart) {
 }
 
 /** The tool message keeps its text; media moves out when routing demands. */
-function toolOutput(m: ChatMessage, routing: MediaRouting): ToolResultPart["output"] {
+function toolOutput(
+  m: ChatMessage,
+  routing: MediaRouting,
+): ToolResultPart["output"] {
   const media = routing === "user-fallback" ? [] : withData(m.media);
   return media.length
     ? {
@@ -77,16 +80,23 @@ function mediaUserMessage(names: string[], media: MediaPart[]): ModelMessage {
 
 // toolName is recovered from the preceding assistant's tool_calls, which the
 // context renderer always keeps paired (orphan repair lives in context/view).
-export function toModelMessages(messages: ChatMessage[], routing: MediaRouting = "native"): ModelMessage[] {
+export function toModelMessages(
+  messages: ChatMessage[],
+  routing: MediaRouting = "native",
+): ModelMessage[] {
   const names = new Map<string, string>();
-  for (const m of messages) for (const c of m.tool_calls ?? []) names.set(c.id, c.name);
+  for (const m of messages)
+    for (const c of m.tool_calls ?? []) names.set(c.id, c.name);
 
   const out: ModelMessage[] = [];
   // user-fallback media from tool results queues here and flushes as ONE
   // user message before the next non-tool message (or at the end) — a turn
   // with three media-producing tools sends one attachment message, not three.
   // (Same shape opencode-v2's lowerToolMessages/flushAttachments uses.)
-  const pendingMedia: { names: string[]; parts: MediaPart[] } = { names: [], parts: [] };
+  const pendingMedia: { names: string[]; parts: MediaPart[] } = {
+    names: [],
+    parts: [],
+  };
   const flushMedia = () => {
     if (!pendingMedia.parts.length) return;
     out.push(mediaUserMessage(pendingMedia.names, pendingMedia.parts));
@@ -136,7 +146,9 @@ export function toModelMessages(messages: ChatMessage[], routing: MediaRouting =
     if (routing === "user-fallback" && m.media?.length) {
       const media = withData(m.media);
       if (!media.length) continue;
-      pendingMedia.names.push(...media.map((p) => `${p.filename ?? "attachment"} (${p.mimeType})`));
+      pendingMedia.names.push(
+        ...media.map((p) => `${p.filename ?? "attachment"} (${p.mimeType})`),
+      );
       pendingMedia.parts.push(...media);
     }
   }

@@ -44,7 +44,9 @@ export const CLI_COMMANDS: CliCommand[] = [];
 
 /** Register a command (used by the plugin loader and by tests). */
 export function registerCommand(cmd: CliCommand): void {
-  const i = CLI_COMMANDS.findIndex((c) => c.name === cmd.name || (c.aliases ?? []).includes(cmd.name));
+  const i = CLI_COMMANDS.findIndex(
+    (c) => c.name === cmd.name || (c.aliases ?? []).includes(cmd.name),
+  );
   if (i >= 0) CLI_COMMANDS[i] = cmd;
   else CLI_COMMANDS.push(cmd);
 }
@@ -52,17 +54,25 @@ export function registerCommand(cmd: CliCommand): void {
 /** Find a command by name or alias. */
 export function findCommand(name: string | undefined): CliCommand | undefined {
   if (!name) return undefined;
-  return CLI_COMMANDS.find((c) => c.name === name || (c.aliases ?? []).includes(name));
+  return CLI_COMMANDS.find(
+    (c) => c.name === name || (c.aliases ?? []).includes(name),
+  );
 }
 
 /** Nearest command name for a typo (prefix match or edit distance <= 2), or null. */
-export function suggestCommand(input: string, candidates: string[]): string | null {
+export function suggestCommand(
+  input: string,
+  candidates: string[],
+): string | null {
   if (!input) return null;
   let best: { name: string; score: number } | undefined;
   for (const name of new Set(candidates)) {
     if (name === input) continue;
     let score: number;
-    if (input.length >= 2 && (name.startsWith(input) || input.startsWith(name))) {
+    if (
+      input.length >= 2 &&
+      (name.startsWith(input) || input.startsWith(name))
+    ) {
       score = 0;
     } else {
       // Levenshtein with early exit once the row exceeds 2
@@ -72,7 +82,11 @@ export function suggestCommand(input: string, candidates: string[]): string | nu
       for (let i = 1; i <= name.length; i++) {
         cur[0] = i;
         for (let j = 1; j <= input.length; j++) {
-          cur[j] = Math.min(cur[j - 1]! + 1, prev[j]! + 1, prev[j - 1]! + (input[j - 1] === name[i - 1] ? 0 : 1));
+          cur[j] = Math.min(
+            cur[j - 1]! + 1,
+            prev[j]! + 1,
+            prev[j - 1]! + (input[j - 1] === name[i - 1] ? 0 : 1),
+          );
         }
         prev.splice(0, prev.length, ...cur);
         d = Math.min(...cur);
@@ -81,7 +95,12 @@ export function suggestCommand(input: string, candidates: string[]): string | nu
       if (d > 2 || cur[input.length]! > 2) continue;
       score = cur[input.length]! + 1;
     }
-    if (!best || score < best.score || (score === best.score && name.length < best.name.length)) best = { name, score };
+    if (
+      !best ||
+      score < best.score ||
+      (score === best.score && name.length < best.name.length)
+    )
+      best = { name, score };
   }
   return best?.name ?? null;
 }
@@ -95,33 +114,34 @@ const DOCS_URL = "https://qqshi13.github.io/fox-agent/";
  * overview points at them ("see: fox json"). Documented here so those pointers
  * resolve instead of falling back to the overview.
  */
-export const MODE_COMMANDS: { name: string; summary: string; help: string }[] = [
-  {
-    name: "mini",
-    summary: "plain streaming REPL (same as --no-tui)",
-    help: `usage: fox mini
+export const MODE_COMMANDS: { name: string; summary: string; help: string }[] =
+  [
+    {
+      name: "mini",
+      summary: "plain streaming REPL (same as --no-tui)",
+      help: `usage: fox mini
 
 plain streaming REPL in the terminal — no alternate screen, no markdown.
 same as fox --no-tui. with piped input it runs one prompt and exits, like -p.`,
-  },
-  {
-    name: "json",
-    summary: "NDJSON agent events (same as --json)",
-    help: `usage: fox json -p "<prompt>"
+    },
+    {
+      name: "json",
+      summary: "NDJSON agent events (same as --json)",
+      help: `usage: fox json -p "<prompt>"
 
 run one headless prompt and print agent events as NDJSON (one JSON object
 per line) instead of text. same as fox --json. the prompt may also come from
 stdin: echo "summarize this file" | fox json`,
-  },
-  {
-    name: "acp",
-    summary: "serve the Agent Client Protocol on stdio (same as --acp)",
-    help: `usage: fox acp
+    },
+    {
+      name: "acp",
+      summary: "serve the Agent Client Protocol on stdio (same as --acp)",
+      help: `usage: fox acp
 
 serve the Agent Client Protocol on stdio for an editor or ACP client.
 same as fox --acp. stdout is the protocol stream; diagnostics go to stderr.`,
-  },
-];
+    },
+  ];
 
 /** The styled help block shared by `commandHelp` and `pluginCommandHelp`. */
 function helpBlock(help: string, color: boolean): string {
@@ -162,8 +182,15 @@ export function commandHelp(cmd: string, color = false): string {
 }
 
 /** `fox <plugin-cmd> --help` / `fox help <plugin-cmd>` for a plugin subcommand. */
-export function pluginCommandHelp(name: string, description: string | undefined, color = false): string {
-  return helpBlock(`usage: fox ${name} [args]\n\n${description ?? `provided by a plugin`}`, color);
+export function pluginCommandHelp(
+  name: string,
+  description: string | undefined,
+  color = false,
+): string {
+  return helpBlock(
+    `usage: fox ${name} [args]\n\n${description ?? `provided by a plugin`}`,
+    color,
+  );
 }
 
 /** One aligned row set: `  spec  description` and an indented optional note. */
@@ -187,7 +214,14 @@ function renderTable(
  * The overview. The subcommand list is GENERATED from the table, so a new
  * command shows up here without anyone editing this string.
  */
-export function usage(color = false, pluginCommands: { name: string; description?: string; plugin?: boolean }[] = []): string {
+export function usage(
+  color = false,
+  pluginCommands: {
+    name: string;
+    description?: string;
+    plugin?: boolean;
+  }[] = [],
+): string {
   const st = cliStyle(color);
   // commands read as actions (bold cyan), flags as options (bold), placeholders
   // as fields (yellow), descriptions as supporting text (dim). The shape of a
@@ -196,7 +230,8 @@ export function usage(color = false, pluginCommands: { name: string; description
   const flagSpec = (spec: string) => {
     if (!color) return spec;
     const m = /^(.*?)(\s+[<[(].*)$/.exec(spec);
-    const stylePlaceholders = (tail: string) => tail.replace(/[<[(][^\])]*[\])]/g, (p) => st.placeholder(p));
+    const stylePlaceholders = (tail: string) =>
+      tail.replace(/[<[(][^\])]*[\])]/g, (p) => st.placeholder(p));
     if (!m) return spec.startsWith("-") ? st.flag(spec) : st.dim(spec);
     const [, head, arg] = m;
     return `${head!.startsWith("-") ? st.flag(head!) : st.action(head!)}${stylePlaceholders(arg!)}`;
@@ -224,12 +259,19 @@ export function usage(color = false, pluginCommands: { name: string; description
 
   const headless = renderTable(
     [
-      { spec: "-p, --print [prompt]",
+      {
+        spec: "-p, --print [prompt]",
         desc: "run one prompt headless, print the answer, exit",
         note: "(prompt optional: reads stdin when omitted or piped)",
       },
-      { spec: "--json", desc: "with -p: emit NDJSON agent events instead of text (see: fox json)" },
-      { spec: "--acp", desc: "serve the Agent Client Protocol on stdio (see: fox acp)" },
+      {
+        spec: "--json",
+        desc: "with -p: emit NDJSON agent events instead of text (see: fox json)",
+      },
+      {
+        spec: "--acp",
+        desc: "serve the Agent Client Protocol on stdio (see: fox acp)",
+      },
     ],
     flagSpec,
     desc,
@@ -238,15 +280,39 @@ export function usage(color = false, pluginCommands: { name: string; description
   const options = renderTable(
     [
       { spec: "--model <id>", desc: "override model" },
-      { spec: "--provider <p>", desc: "openai-compatible | openai-responses | anthropic | google | plugin name" },
+      {
+        spec: "--provider <p>",
+        desc: "openai-compatible | openai-responses | anthropic | google | plugin name",
+      },
       { spec: "--base-url <u>", desc: "override API base url (http/https)" },
-      { spec: "--max-steps <n>", desc: "turn step cap (default 0 = unlimited)" },
-      { spec: "--retry-limit <n>", desc: "provider retry attempts (default 3)" },
-      { spec: "--compact-warn-at <f>", desc: "tell the agent to compact at this fraction of the window (default 0.8)" },
-      { spec: "--compact-ctx-only-at <f>", desc: "disable every tool except ctx at this fraction (default 0.9)" },
-      { spec: "--request-timeout-ms <n>", desc: "abort a provider request silent this long (default 120000, 0 = never)" },
-      { spec: "--config <path>", desc: "global config file (default ~/.config/fox-agent/config.toml)" },
-      { spec: "-h, --help", desc: "show this overview; fox <command> --help documents one command" },
+      {
+        spec: "--max-steps <n>",
+        desc: "turn step cap (default 0 = unlimited)",
+      },
+      {
+        spec: "--retry-limit <n>",
+        desc: "provider retry attempts (default 3)",
+      },
+      {
+        spec: "--compact-warn-at <f>",
+        desc: "tell the agent to compact at this fraction of the window (default 0.8)",
+      },
+      {
+        spec: "--compact-ctx-only-at <f>",
+        desc: "disable every tool except ctx at this fraction (default 0.9)",
+      },
+      {
+        spec: "--request-timeout-ms <n>",
+        desc: "abort a provider request silent this long (default 120000, 0 = never)",
+      },
+      {
+        spec: "--config <path>",
+        desc: "global config file (default ~/.config/fox-agent/config.toml)",
+      },
+      {
+        spec: "-h, --help",
+        desc: "show this overview; fox <command> --help documents one command",
+      },
       { spec: "-v, --version", desc: "print the version and exit" },
     ],
     flagSpec,
@@ -254,14 +320,20 @@ export function usage(color = false, pluginCommands: { name: string; description
   );
 
   const subcommands = renderTable(
-    [...CLI_COMMANDS.map((c) => ({ spec: c.name, desc: c.summary })), ...MODE_COMMANDS.map((m) => ({ spec: m.name, desc: m.summary }))],
+    [
+      ...CLI_COMMANDS.map((c) => ({ spec: c.name, desc: c.summary })),
+      ...MODE_COMMANDS.map((m) => ({ spec: m.name, desc: m.summary })),
+    ],
     cmdSpec,
     desc,
   );
 
   const pluginSection = pluginCommands.length
     ? `\n\n${st.heading("plugin commands")}\n${renderTable(
-        pluginCommands.map((c) => ({ spec: c.name, desc: c.description ?? `plugin: ${c.name}` })),
+        pluginCommands.map((c) => ({
+          spec: c.name,
+          desc: c.description ?? `plugin: ${c.name}`,
+        })),
         cmdSpec,
         desc,
       )}`
@@ -269,13 +341,25 @@ export function usage(color = false, pluginCommands: { name: string; description
 
   const env = renderTable(
     [
-      { spec: "FOX_AGENT_API_KEY", desc: "provider key (or store one with /login)" },
+      {
+        spec: "FOX_AGENT_API_KEY",
+        desc: "provider key (or store one with /login)",
+      },
       { spec: "FOX_AGENT_BASE_URL", desc: "provider endpoint override" },
       { spec: "FOX_AGENT_MODEL", desc: "model id override" },
-      { spec: "FOX_AGENT_PROVIDER", desc: "wire format: openai-compatible | openai-responses | anthropic | google | plugin name" },
+      {
+        spec: "FOX_AGENT_PROVIDER",
+        desc: "wire format: openai-compatible | openai-responses | anthropic | google | plugin name",
+      },
       { spec: "FOX_AGENT_CONFIG", desc: "global config file path override" },
-      { spec: "FOX_AGENT_HOME", desc: "state directory for sessions, pty logs and docs" },
-      { spec: "NO_COLOR", desc: "disable color when stdout/stderr is a terminal" },
+      {
+        spec: "FOX_AGENT_HOME",
+        desc: "state directory for sessions, pty logs and docs",
+      },
+      {
+        spec: "NO_COLOR",
+        desc: "disable color when stdout/stderr is a terminal",
+      },
     ],
     (s) => (color ? st.yellow(s) : s),
     desc,
@@ -294,7 +378,7 @@ export function usage(color = false, pluginCommands: { name: string; description
   return `${st.b(`fox-agent v${VERSION}`)} — light coding harness with agent-controlled context
 
 ${st.heading("usage")}
-  ${st.action("fox")} ${st.dim("[options]")} ${st.placeholder("[-p \"prompt\"]")}
+  ${st.action("fox")} ${st.dim("[options]")} ${st.placeholder('[-p "prompt"]')}
   ${st.action("fox")} ${st.dim("<command>")} ${st.placeholder("[args]")}
 
 ${st.heading("common commands")}

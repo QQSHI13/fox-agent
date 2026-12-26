@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { childEnv } from "../core/childenv.ts";
 import { encode, FrameReader } from "./codec.ts";
 import { formatDiagnostics, type Diagnostic } from "./types.ts";
-import { languageId, projectRoot, serverFor, type LspServerConfig } from "./servers.ts";
+import {
+  languageId,
+  projectRoot,
+  serverFor,
+  type LspServerConfig,
+} from "./servers.ts";
 
 /**
  * A persistent language server per (server, project root), used for one thing:
@@ -45,7 +50,10 @@ interface Session {
   /** server advertises `diagnosticProvider`: diagnostics are PULLED, not pushed */
   pull: boolean;
   /** pending request/response correlation, by request id (navigation requests) */
-  pending: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>;
+  pending: Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+  >;
 }
 
 /** Keyed by `<server name>\0<project root>`: one server process per project. */
@@ -119,7 +127,9 @@ function start(name: string, cfg: LspServerConfig, root: string): Session {
     params: {
       processId: process.pid,
       rootUri: uriOf(root),
-      workspaceFolders: [{ uri: uriOf(root), name: root.split("/").pop() ?? root }],
+      workspaceFolders: [
+        { uri: uriOf(root), name: root.split("/").pop() ?? root },
+      ],
       capabilities: {
         textDocument: {
           synchronization: { didSave: true, dynamicRegistration: false },
@@ -135,7 +145,13 @@ function start(name: string, cfg: LspServerConfig, root: string): Session {
 }
 
 function handle(s: Session, msg: unknown, resolveReady: (ok: boolean) => void) {
-  const m = msg as { id?: number; method?: string; params?: any; result?: unknown; error?: unknown };
+  const m = msg as {
+    id?: number;
+    method?: string;
+    params?: any;
+    result?: unknown;
+    error?: unknown;
+  };
   if (m.id === 0) {
     // An `initialize` *error* is the common misconfiguration, not an exception:
     // typescript-language-server refuses to start when it cannot resolve a
@@ -149,7 +165,10 @@ function handle(s: Session, msg: unknown, resolveReady: (ok: boolean) => void) {
     // TS 7's native server (`tsc --lsp --stdio`) advertises a `diagnosticProvider`
     // and answers `textDocument/diagnostic` instead of publishing unsolicited —
     // without this the client waits for a publish that never comes.
-    const caps = (m.result as { capabilities?: { diagnosticProvider?: unknown } } | undefined)?.capabilities;
+    const caps = (
+      m.result as
+        { capabilities?: { diagnosticProvider?: unknown } } | undefined
+    )?.capabilities;
     s.pull = !!caps?.diagnosticProvider;
     send(s, { jsonrpc: "2.0", method: "initialized", params: {} });
     resolveReady(true);
@@ -158,7 +177,10 @@ function handle(s: Session, msg: unknown, resolveReady: (ok: boolean) => void) {
   if (m.method === "textDocument/publishDiagnostics" && m.params?.uri) {
     // LSP replaces the whole set for a URI on every publish; an empty array is
     // meaningful (the file is now clean) and must overwrite, not be ignored.
-    s.diagnostics.set(m.params.uri, (m.params.diagnostics ?? []) as Diagnostic[]);
+    s.diagnostics.set(
+      m.params.uri,
+      (m.params.diagnostics ?? []) as Diagnostic[],
+    );
     wake(s);
     return;
   }
@@ -172,7 +194,14 @@ function handle(s: Session, msg: unknown, resolveReady: (ok: boolean) => void) {
   if (m.id !== undefined && s.pending.has(m.id as number)) {
     const p = s.pending.get(m.id as number)!;
     s.pending.delete(m.id as number);
-    if (m.error) p.reject(new Error(String((m.error as { message?: string })?.message ?? "lsp request failed")));
+    if (m.error)
+      p.reject(
+        new Error(
+          String(
+            (m.error as { message?: string })?.message ?? "lsp request failed",
+          ),
+        ),
+      );
     else p.resolve(m.result);
   }
 }
@@ -182,7 +211,10 @@ function wake(s: Session) {
 }
 
 /** True when the child exits within `ms`. */
-function exitedWithin(proc: ReturnType<typeof Bun.spawn>, ms: number): Promise<boolean> {
+function exitedWithin(
+  proc: ReturnType<typeof Bun.spawn>,
+  ms: number,
+): Promise<boolean> {
   // NOT `Promise.race([proc.exited, Bun.sleep(ms)])`: a Bun.sleep timer is
   // referenced and keeps running (and the event loop alive) for the full
   // duration after the race is already decided. During shutdown that pins the
@@ -231,7 +263,10 @@ function send(s: Session, msg: unknown): boolean {
   if (s.dead) return false;
   try {
     const { header, body } = encode(msg);
-    const sink = s.proc.stdin as { write(c: string | Uint8Array): void; flush(): void };
+    const sink = s.proc.stdin as {
+      write(c: string | Uint8Array): void;
+      flush(): void;
+    };
     sink.write(header);
     sink.write(body);
     sink.flush();
@@ -258,7 +293,12 @@ function send(s: Session, msg: unknown): boolean {
 async function sessionFor(
   file: string,
   opts: { servers?: Record<string, LspServerConfig>; timeoutMs?: number } = {},
-): Promise<{ s: Session; k: string; found: { name: string; cfg: LspServerConfig }; root: string } | null> {
+): Promise<{
+  s: Session;
+  k: string;
+  found: { name: string; cfg: LspServerConfig };
+  root: string;
+} | null> {
   const found = serverFor(file, opts.servers ?? {});
   if (!found) return null;
   const root = projectRoot(file, found.cfg);
@@ -275,7 +315,8 @@ async function sessionFor(
     s = start(found.name, found.cfg, root);
     sessions.set(k, s);
   }
-  const budget = opts.timeoutMs ?? (s.cold ? FIRST_REQUEST_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+  const budget =
+    opts.timeoutMs ?? (s.cold ? FIRST_REQUEST_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
   const started = await withDeadline(s.ready, budget);
   if (!started) {
     // It may still answer later, but this call is over. Drop it so the next
@@ -303,19 +344,32 @@ function openDoc(s: Session, file: string, content?: string): string {
     send(s, {
       jsonrpc: "2.0",
       method: "textDocument/didOpen",
-      params: { textDocument: { uri, languageId: languageId(file), version, text: content ?? readOrEmpty(file) } },
+      params: {
+        textDocument: {
+          uri,
+          languageId: languageId(file),
+          version,
+          text: content ?? readOrEmpty(file),
+        },
+      },
     });
   } else if (content !== undefined) {
     send(s, {
       jsonrpc: "2.0",
       method: "textDocument/didChange",
-      params: { textDocument: { uri, version }, contentChanges: [{ text: content }] },
+      params: {
+        textDocument: { uri, version },
+        contentChanges: [{ text: content }],
+      },
     });
   } else {
     send(s, {
       jsonrpc: "2.0",
       method: "textDocument/didChange",
-      params: { textDocument: { uri, version }, contentChanges: [{ text: readOrEmpty(file) }] },
+      params: {
+        textDocument: { uri, version },
+        contentChanges: [{ text: readOrEmpty(file) }],
+      },
     });
   }
   s.open.set(uri, version);
@@ -333,20 +387,31 @@ function readOrEmpty(file: string): string {
 export async function diagnose(
   file: string,
   content: string,
-  opts: { servers?: Record<string, LspServerConfig>; cwd?: string; timeoutMs?: number } = {},
+  opts: {
+    servers?: Record<string, LspServerConfig>;
+    cwd?: string;
+    timeoutMs?: number;
+  } = {},
 ): Promise<string | null> {
   try {
     const got = await sessionFor(file, opts);
     if (!got) return null;
     const { s, found, root } = got;
-    const budget = opts.timeoutMs ?? (s.cold ? FIRST_REQUEST_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+    const budget =
+      opts.timeoutMs ??
+      (s.cold ? FIRST_REQUEST_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
     const deadline = Date.now() + budget;
 
     const uri = openDoc(s, file, content);
 
     const published = s.pull
       ? await pullDiagnostics(s, uri, Math.max(0, deadline - Date.now()))
-      : await waitForPublish(s, uri, s.open.get(uri) ?? 1, Math.max(0, deadline - Date.now()));
+      : await waitForPublish(
+          s,
+          uri,
+          s.open.get(uri) ?? 1,
+          Math.max(0, deadline - Date.now()),
+        );
     s.cold = false;
     if (!published) return null;
 
@@ -368,7 +433,12 @@ export async function diagnose(
  * publish is not accepted as final until a short grace period passes with
  * nothing further. Returning early there would report "clean" on every new file.
  */
-async function waitForPublish(s: Session, uri: string, version: number, budget: number): Promise<boolean> {
+async function waitForPublish(
+  s: Session,
+  uri: string,
+  version: number,
+  budget: number,
+): Promise<boolean> {
   const deadline = Date.now() + budget;
   const seenBefore = s.diagnostics.has(uri);
   const initial = s.diagnostics.get(uri);
@@ -376,14 +446,21 @@ async function waitForPublish(s: Session, uri: string, version: number, budget: 
 
   for (;;) {
     const current = s.diagnostics.get(uri);
-    const changed = current !== initial || (!seenBefore && current !== undefined);
+    const changed =
+      current !== initial || (!seenBefore && current !== undefined);
     if (changed) {
       if (current && current.length) return true;
       // Empty result: plausibly "clean", plausibly "not analyzed yet". Give the
       // server a moment to follow up before believing it.
       if (sawEmpty) return true;
       sawEmpty = true;
-      if (!(await sleepOrWake(s, Math.min(600, Math.max(0, deadline - Date.now()))))) return true;
+      if (
+        !(await sleepOrWake(
+          s,
+          Math.min(600, Math.max(0, deadline - Date.now())),
+        ))
+      )
+        return true;
       continue;
     }
     if (s.dead) return false;
@@ -401,11 +478,24 @@ async function waitForPublish(s: Session, uri: string, version: number, budget: 
  * success the set replaces `s.diagnostics` for the URI, mirroring what a publish
  * would have done. False on timeout or error, letting the caller report nothing.
  */
-async function pullDiagnostics(s: Session, uri: string, budget: number): Promise<boolean> {
+async function pullDiagnostics(
+  s: Session,
+  uri: string,
+  budget: number,
+): Promise<boolean> {
   if (s.dead || budget <= 0) return false;
   const id = s.nextId++;
-  const reply = new Promise<unknown>((resolve, reject) => s.pending.set(id, { resolve, reject }));
-  if (!send(s, { jsonrpc: "2.0", id, method: "textDocument/diagnostic", params: { textDocument: { uri } } })) {
+  const reply = new Promise<unknown>((resolve, reject) =>
+    s.pending.set(id, { resolve, reject }),
+  );
+  if (
+    !send(s, {
+      jsonrpc: "2.0",
+      id,
+      method: "textDocument/diagnostic",
+      params: { textDocument: { uri } },
+    })
+  ) {
     s.pending.delete(id);
     return false;
   }
@@ -495,7 +585,12 @@ export async function shutdownLsp(): Promise<void> {
       }
       // Ask politely first: a server killed mid-write can leave a stale lock or
       // cache. Then stop waiting.
-      send(s, { jsonrpc: "2.0", id: s.nextId++, method: "shutdown", params: null });
+      send(s, {
+        jsonrpc: "2.0",
+        id: s.nextId++,
+        method: "shutdown",
+        params: null,
+      });
       send(s, { jsonrpc: "2.0", method: "exit", params: null });
       if (await exitedWithin(s.proc, 1_000)) return;
       try {
@@ -531,7 +626,11 @@ function fromRaw(l: RawLocation | null): LspLocation | null {
   let path = decodeURIComponent(l.uri.slice("file://".length));
   // file://localhost/... hosts are rare; strip a leading empty host
   path = path.replace(/^localhost/, "");
-  return { file: path, line: l.range.start.line + 1, character: l.range.start.character + 1 };
+  return {
+    file: path,
+    line: l.range.start.line + 1,
+    character: l.range.start.character + 1,
+  };
 }
 
 /**
@@ -553,7 +652,9 @@ async function request<T>(
   s.cold = false;
   const uri = openDoc(s, file);
   const id = s.nextId++;
-  const p = new Promise<T>((resolve, reject) => s.pending.set(id, { resolve: resolve as (v: unknown) => void, reject }));
+  const p = new Promise<T>((resolve, reject) =>
+    s.pending.set(id, { resolve: resolve as (v: unknown) => void, reject }),
+  );
   if (!send(s, { jsonrpc: "2.0", id, method, params: params(uri) })) {
     s.pending.delete(id);
     return null;
@@ -572,34 +673,70 @@ async function request<T>(
 }
 
 function posArgs(line: number, character: number) {
-  return { position: { line: Math.max(0, line - 1), character: Math.max(0, character - 1) } };
+  return {
+    position: {
+      line: Math.max(0, line - 1),
+      character: Math.max(0, character - 1),
+    },
+  };
 }
 
-async function locate(method: string, args: { file: string; line: number; character: number }, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number }): Promise<LspLocation[] | null> {
-  const r = await request<RawLocation | RawLocation[] | null>(args.file, method, (uri) => ({ textDocument: { uri }, ...posArgs(args.line, args.character) }), opts);
+async function locate(
+  method: string,
+  args: { file: string; line: number; character: number },
+  opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number },
+): Promise<LspLocation[] | null> {
+  const r = await request<RawLocation | RawLocation[] | null>(
+    args.file,
+    method,
+    (uri) => ({ textDocument: { uri }, ...posArgs(args.line, args.character) }),
+    opts,
+  );
   if (r === null) return null;
   const list = Array.isArray(r) ? r : [r];
   return list.map(fromRaw).filter((x): x is LspLocation => x !== null);
 }
 
 /** Where the symbol under (line, character) is defined. */
-export function definition(file: string, at: { line: number; character: number }, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number }) {
+export function definition(
+  file: string,
+  at: { line: number; character: number },
+  opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number },
+) {
   return locate("textDocument/definition", { file, ...at }, opts);
 }
 
-export function implementation(file: string, at: { line: number; character: number }, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number }) {
+export function implementation(
+  file: string,
+  at: { line: number; character: number },
+  opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number },
+) {
   return locate("textDocument/implementation", { file, ...at }, opts);
 }
 
 /** Every reference to the symbol under (line, character). */
-export async function references(file: string, at: { line: number; character: number }, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number; includeDeclaration?: boolean }) {
+export async function references(
+  file: string,
+  at: { line: number; character: number },
+  opts?: {
+    servers?: Record<string, LspServerConfig>;
+    timeoutMs?: number;
+    includeDeclaration?: boolean;
+  },
+) {
   const got = await request<RawLocation[] | null>(
     file,
     "textDocument/references",
-    (uri) => ({ textDocument: { uri }, ...posArgs(at.line, at.character), context: { includeDeclaration: opts?.includeDeclaration ?? false } }),
+    (uri) => ({
+      textDocument: { uri },
+      ...posArgs(at.line, at.character),
+      context: { includeDeclaration: opts?.includeDeclaration ?? false },
+    }),
     opts,
   );
-  return got === null ? null : got.map(fromRaw).filter((x): x is LspLocation => x !== null);
+  return got === null
+    ? null
+    : got.map(fromRaw).filter((x): x is LspLocation => x !== null);
 }
 
 export interface HoverInfo {
@@ -608,15 +745,30 @@ export interface HoverInfo {
 }
 
 interface RawHover {
-  contents: { kind?: string; value?: string } | { kind?: string; value?: string }[] | string;
+  contents:
+    | { kind?: string; value?: string }
+    | { kind?: string; value?: string }[]
+    | string;
 }
 
 /** Type/signature documentation for the symbol under (line, character). */
-export async function hover(file: string, at: { line: number; character: number }, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number }): Promise<HoverInfo | null> {
-  const r = await request<RawHover | null>(file, "textDocument/hover", (uri) => ({ textDocument: { uri }, ...posArgs(at.line, at.character) }), opts);
+export async function hover(
+  file: string,
+  at: { line: number; character: number },
+  opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number },
+): Promise<HoverInfo | null> {
+  const r = await request<RawHover | null>(
+    file,
+    "textDocument/hover",
+    (uri) => ({ textDocument: { uri }, ...posArgs(at.line, at.character) }),
+    opts,
+  );
   if (!r?.contents) return null;
   const parts = Array.isArray(r.contents) ? r.contents : [r.contents];
-  const text = parts.map((c) => (typeof c === "string" ? c : c.value ?? "")).join("\n").trim();
+  const text = parts
+    .map((c) => (typeof c === "string" ? c : (c.value ?? "")))
+    .join("\n")
+    .trim();
   return text ? { text } : null;
 }
 
@@ -630,10 +782,32 @@ export interface SymbolInfo {
 }
 
 const SYM_KIND: Record<number, string> = {
-  1: "file", 2: "module", 3: "namespace", 4: "package", 5: "class", 6: "method", 7: "property", 8: "field",
-  9: "constructor", 10: "enum", 11: "interface", 12: "function", 13: "variable", 14: "constant", 15: "string",
-  16: "number", 17: "boolean", 18: "array", 19: "object", 20: "key", 21: "null", 22: "enum-member", 23: "struct",
-  24: "event", 25: "operator", 26: "type-parameter",
+  1: "file",
+  2: "module",
+  3: "namespace",
+  4: "package",
+  5: "class",
+  6: "method",
+  7: "property",
+  8: "field",
+  9: "constructor",
+  10: "enum",
+  11: "interface",
+  12: "function",
+  13: "variable",
+  14: "constant",
+  15: "string",
+  16: "number",
+  17: "boolean",
+  18: "array",
+  19: "object",
+  20: "key",
+  21: "null",
+  22: "enum-member",
+  23: "struct",
+  24: "event",
+  25: "operator",
+  26: "type-parameter",
 };
 
 interface RawSymbol {
@@ -646,14 +820,17 @@ interface RawSymbol {
 
 function flattenSymbols(r: RawSymbol[], out: SymbolInfo[] = []): SymbolInfo[] {
   for (const s of r) {
-    const loc = s.location ?? (s.range ? { uri: "", range: s.range } : undefined);
+    const loc =
+      s.location ?? (s.range ? { uri: "", range: s.range } : undefined);
     if (loc)
       out.push({
         name: s.name,
         kind: SYM_KIND[s.kind] ?? "symbol",
         line: loc.range.start.line + 1,
         character: loc.range.start.character + 1,
-        ...(loc.uri.startsWith("file://") ? { file: decodeURIComponent(loc.uri.slice("file://".length)) } : {}),
+        ...(loc.uri.startsWith("file://")
+          ? { file: decodeURIComponent(loc.uri.slice("file://".length)) }
+          : {}),
       });
     if (s.children?.length) flattenSymbols(s.children, out);
   }
@@ -661,13 +838,30 @@ function flattenSymbols(r: RawSymbol[], out: SymbolInfo[] = []): SymbolInfo[] {
 }
 
 /** All symbols in a document (functions, classes, methods — the file's outline). */
-export async function documentSymbols(file: string, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number }): Promise<SymbolInfo[] | null> {
-  const r = await request<RawSymbol[] | null>(file, "textDocument/documentSymbol", (uri) => ({ textDocument: { uri } }), opts);
+export async function documentSymbols(
+  file: string,
+  opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number },
+): Promise<SymbolInfo[] | null> {
+  const r = await request<RawSymbol[] | null>(
+    file,
+    "textDocument/documentSymbol",
+    (uri) => ({ textDocument: { uri } }),
+    opts,
+  );
   return r === null ? null : flattenSymbols(r);
 }
 
 /** Workspace-wide symbol search (fuzzy in most servers). */
-export async function workspaceSymbols(query: string, file: string, opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number }): Promise<SymbolInfo[] | null> {
-  const r = await request<RawSymbol[] | null>(file, "workspace/symbol", () => ({ query }), opts);
+export async function workspaceSymbols(
+  query: string,
+  file: string,
+  opts?: { servers?: Record<string, LspServerConfig>; timeoutMs?: number },
+): Promise<SymbolInfo[] | null> {
+  const r = await request<RawSymbol[] | null>(
+    file,
+    "workspace/symbol",
+    () => ({ query }),
+    opts,
+  );
   return r === null ? null : flattenSymbols(r);
 }

@@ -10,7 +10,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
-const SDK_SERVER = join(import.meta.dir, "..", "node_modules", "@modelcontextprotocol", "sdk", "dist", "esm", "server", "index.js");
+const SDK_SERVER = join(
+  import.meta.dir,
+  "..",
+  "node_modules",
+  "@modelcontextprotocol",
+  "sdk",
+  "dist",
+  "esm",
+  "server",
+  "index.js",
+);
 const CAN_RUN = existsSync(SDK_SERVER);
 
 let home: string;
@@ -37,7 +47,11 @@ const SCOPE = `sc${process.pid}${Math.random().toString(36).slice(2, 6)}`;
 
 function fixtureCfg(names: string[]) {
   const out: Record<string, { command: string; args: string[] }> = {};
-  for (const n of names) out[n] = { command: process.execPath, args: ["run", FIXTURE, "--scope", SCOPE] };
+  for (const n of names)
+    out[n] = {
+      command: process.execPath,
+      args: ["run", FIXTURE, "--scope", SCOPE],
+    };
   return out;
 }
 
@@ -67,13 +81,16 @@ describe.skipIf(!CAN_RUN)("mcpRemoveServers", () => {
     expect(Object.keys(mcpStatus())).toEqual(["a"]);
 
     // the tool face dropped b's tools and still carries a's
-    const face = (await import("../src/mcp/client.ts")).mcpToolDef(mcpCatalog()).description ?? "";
+    const face =
+      (await import("../src/mcp/client.ts")).mcpToolDef(mcpCatalog())
+        .description ?? "";
     expect(face).toContain("a/echo");
     expect(face).not.toContain("b/echo");
   }, 30_000);
 
   test("(a) a removed server is unreachable and still-present one still runs", async () => {
-    const { mcpAddServers, mcpRemoveServers, mcpTools } = await import("../src/mcp/client.ts");
+    const { mcpAddServers, mcpRemoveServers, mcpTools } =
+      await import("../src/mcp/client.ts");
     const cfgs = fixtureCfg(["a", "b"]);
     await mcpAddServers(cfgs);
     await mcpRemoveServers(["b"]);
@@ -84,14 +101,20 @@ describe.skipIf(!CAN_RUN)("mcpRemoveServers", () => {
     const mcp = cached.tools.get("mcp")!;
     expect(mcp).toBeDefined();
 
-    const gone = (await mcp.run({ server: "b", tool: "echo", arguments: { message: "x" } }, {} as never)) as {
+    const gone = (await mcp.run(
+      { server: "b", tool: "echo", arguments: { message: "x" } },
+      {} as never,
+    )) as {
       ok: boolean;
       output: string;
     };
     expect(gone.ok).toBe(false);
     expect(gone.output).toContain("no MCP server 'b'");
 
-    const worked = await mcp.run({ server: "a", tool: "echo", arguments: { message: "hi" } }, {} as never);
+    const worked = await mcp.run(
+      { server: "a", tool: "echo", arguments: { message: "hi" } },
+      {} as never,
+    );
     expect(worked).toEqual({ ok: true, output: "echo: hi" });
 
     // the removed server's child was closed: one fixture process remains
@@ -115,7 +138,12 @@ describe.skipIf(!CAN_RUN)("mcpRemoveServers", () => {
 
     expect(mcpCatalog()).toEqual(before);
     expect((await mcpTools({ a: cfgs.a })).tools).toBe(toolsBefore);
-    const res = await toolsBefore.get("mcp")!.run({ server: "a", tool: "echo", arguments: { message: "ok" } }, {} as never);
+    const res = await toolsBefore
+      .get("mcp")!
+      .run(
+        { server: "a", tool: "echo", arguments: { message: "ok" } },
+        {} as never,
+      );
     expect(res).toEqual({ ok: true, output: "echo: ok" });
 
     // and with an explicitly cleared cache
@@ -137,7 +165,10 @@ describe.skipIf(!CAN_RUN)("mcpRemoveServers", () => {
     const face = (await mcpTools(cfgs)).tools.get("mcp")!;
     expect(face.def.description).toContain("a/echo");
     expect(face.def.description).toContain("b/echo");
-    const res = await face.run({ server: "b", tool: "echo", arguments: { message: "back" } }, {} as never);
+    const res = await face.run(
+      { server: "b", tool: "echo", arguments: { message: "back" } },
+      {} as never,
+    );
     expect(res).toEqual({ ok: true, output: "echo: back" });
   }, 30_000);
 });

@@ -16,7 +16,10 @@
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 
 /** Bigger than OUT_CAP_MCP (30_000) so `textify`'s cap has something to cut. */
 export const BIG_LEN = 40_000;
@@ -24,7 +27,8 @@ export const BIG_LEN = 40_000;
 const TOOLS = [
   {
     name: "echo",
-    description: "Echo the message back. Has a second sentence, so a formatter that splits on '. ' would cut it here.",
+    description:
+      "Echo the message back. Has a second sentence, so a formatter that splits on '. ' would cut it here.",
     inputSchema: {
       type: "object",
       properties: { message: { type: "string" } },
@@ -58,25 +62,45 @@ const TOOLS = [
   },
   {
     name: "register",
-    description: "Dynamically add a tool and fire notifications/tools/list_changed.",
-    inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+    description:
+      "Dynamically add a tool and fire notifications/tools/list_changed.",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string" } },
+      required: ["name"],
+    },
   },
 ];
 
-const server = new Server({ name: "fox-test-fixture", version: "1.0.0" }, { capabilities: { tools: {} } });
+const server = new Server(
+  { name: "fox-test-fixture", version: "1.0.0" },
+  { capabilities: { tools: {} } },
+);
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: TOOLS,
+}));
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args } = req.params;
   switch (name) {
     case "echo":
-      return { content: [{ type: "text", text: `echo: ${(args as { message?: string } | undefined)?.message ?? ""}` }] };
+      return {
+        content: [
+          {
+            type: "text",
+            text: `echo: ${(args as { message?: string } | undefined)?.message ?? ""}`,
+          },
+        ],
+      };
     case "boom":
       // The distinction this exists to pin: a protocol-level *result* that is
       // flagged as an error, not a transport failure. src/tools/mcp.ts routes it
       // to fail() rather than to the catch block.
-      return { content: [{ type: "text", text: "boom: deliberate tool failure" }], isError: true };
+      return {
+        content: [{ type: "text", text: "boom: deliberate tool failure" }],
+        isError: true,
+      };
     case "big":
       return { content: [{ type: "text", text: "x".repeat(BIG_LEN) }] };
     case "shot":
@@ -84,7 +108,11 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       return {
         content: [
           { type: "text", text: "screenshot attached" },
-          { type: "image", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", mimeType: "image/png" },
+          {
+            type: "image",
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+            mimeType: "image/png",
+          },
         ],
       };
     case "textonly":
@@ -92,7 +120,9 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     case "progress": {
       // the client only attaches a progressToken when it asked for progress —
       // mirror that: no token, no notifications, just the result
-      const token = (req.params as { _meta?: { progressToken?: number | string } })._meta?.progressToken;
+      const token = (
+        req.params as { _meta?: { progressToken?: number | string } }
+      )._meta?.progressToken;
       if (token !== undefined) {
         // NO sleep between the notifications and the result on purpose: a real
         // server writes its last progress line and then the result back-to-back.
@@ -102,7 +132,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         for (const [i, message] of ["step one", "step two"].entries()) {
           await server.notification({
             method: "notifications/progress",
-            params: { progressToken: token, progress: i + 1, total: 2, message },
+            params: {
+              progressToken: token,
+              progress: i + 1,
+              total: 2,
+              message,
+            },
           });
         }
       }
@@ -111,13 +146,23 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     case "register": {
       const toolName = (args as { name?: string } | undefined)?.name ?? "dyn";
       if (!TOOLS.some((t) => t.name === toolName)) {
-        TOOLS.push({ name: toolName, description: `Dynamic tool ${toolName}.`, inputSchema: { type: "object", properties: {} } });
-        await server.notification({ method: "notifications/tools/list_changed", params: {} });
+        TOOLS.push({
+          name: toolName,
+          description: `Dynamic tool ${toolName}.`,
+          inputSchema: { type: "object", properties: {} },
+        });
+        await server.notification({
+          method: "notifications/tools/list_changed",
+          params: {},
+        });
       }
       return { content: [{ type: "text", text: `registered ${toolName}` }] };
     }
     default:
-      return { content: [{ type: "text", text: `unknown tool ${name}` }], isError: true };
+      return {
+        content: [{ type: "text", text: `unknown tool ${name}` }],
+        isError: true,
+      };
   }
 });
 

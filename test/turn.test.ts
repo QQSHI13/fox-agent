@@ -27,8 +27,15 @@ type Script = import("../src/providers/types.ts").StreamEvent[];
 function mockChat(scripts: Script[] | ((n: number) => Script)) {
   const calls: { messages: unknown; tools: unknown }[] = [];
   let n = 0;
-  const fn = async function* (_cfg: any, messages: any, tools: any): AsyncGenerator<import("../src/providers/types.ts").StreamEvent> {
-    calls.push({ messages: structuredClone(messages), tools: structuredClone(tools) });
+  const fn = async function* (
+    _cfg: any,
+    messages: any,
+    tools: any,
+  ): AsyncGenerator<import("../src/providers/types.ts").StreamEvent> {
+    calls.push({
+      messages: structuredClone(messages),
+      tools: structuredClone(tools),
+    });
     const script = typeof scripts === "function" ? scripts(n) : scripts[n];
     if (!script) throw new Error("mock exhausted");
     n++;
@@ -45,7 +52,9 @@ const textDone = (t: string): Script => [
   { type: "done", reason: "stop" },
 ];
 
-async function collect(gen: AsyncGenerator<import("../src/core/events.ts").AgentEvent>) {
+async function collect(
+  gen: AsyncGenerator<import("../src/core/events.ts").AgentEvent>,
+) {
   const events: import("../src/core/events.ts").AgentEvent[] = [];
   for await (const ev of gen) events.push(ev);
   return events;
@@ -63,7 +72,10 @@ describe("turn manager", () => {
     const s = t.createSession("/w", "m1");
     const mock = mockChat([textDone("hello there")]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "hi fox", undefined, { chat: mock.fn as any, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "hi fox", undefined, {
+        chat: mock.fn as any,
+        quiet: true,
+      }),
     );
     expect(events.at(-1)?.type).toBe("done");
     expect((events.at(-1) as any).reason).toBe("stop");
@@ -75,21 +87,33 @@ describe("turn manager", () => {
   test("tool call round-trip executes and feeds result to next step", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const registry = new Map([
-      echoTool(),
-    ]);
+    const registry = new Map([echoTool()]);
     const script: Script[] = [
-      [{ type: "tool_call", call: { id: "t1", name: "echo", arguments: '{"say":"yo"}' } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "echo", arguments: '{"say":"yo"}' },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("the tool said yo"),
     ];
     const mock = mockChat(script);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "use the tool", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "use the tool", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
     expect(events.filter((e) => e.type === "tool_end")).toHaveLength(1);
     // second request must include the tool result message
     const secondCall: any = mock.calls[1].messages;
-    expect(secondCall.some((m: any) => m.role === "tool" && m.content.includes("yo"))).toBe(true);
+    expect(
+      secondCall.some(
+        (m: any) => m.role === "tool" && m.content.includes("yo"),
+      ),
+    ).toBe(true);
   });
 
   test("a huge tool result is stored whole but presented truncated, as a reversible op", async () => {
@@ -98,7 +122,17 @@ describe("turn manager", () => {
     const registry = new Map([bigEchoTool()]);
     const huge = "Q".repeat(30_000);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "bigecho", arguments: JSON.stringify({ say: huge }) } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: {
+            id: "t1",
+            name: "bigecho",
+            arguments: JSON.stringify({ say: huge }),
+          },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("done"),
     ]);
 
@@ -111,7 +145,12 @@ describe("turn manager", () => {
       toolPresentationCap: 4_000, // resolvePresentationCap raises this to max(4k, 2k) = 4k
     });
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true, config }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+        config,
+      }),
     );
 
     // 1. STORAGE keeps every byte — the redesign's whole premise
@@ -121,14 +160,17 @@ describe("turn manager", () => {
 
     // 2. an op was appended, versioned so a replay can identify it
     const ops = t.allOps(s.id).map((o: any) => JSON.parse(o.payload));
-    const rep = ops.find((o: any) => o.kind === "replace" && o.id === stored.seq);
+    const rep = ops.find(
+      (o: any) => o.kind === "replace" && o.id === stored.seq,
+    );
     expect(rep).toBeDefined();
     expect(typeof rep.version).toBe("number");
     expect(rep.content.length).toBeLessThan(6_000);
     expect(rep.content).toContain("chars truncated");
 
     // 3. the VIEW the model reads is the excerpt, not the row
-    const { projectView, dropViewCache } = await import("../src/context/view.ts");
+    const { projectView, dropViewCache } =
+      await import("../src/context/view.ts");
     dropViewCache(s.id);
     const node = projectView(s.id).find((n) => n.msg.seq === stored.seq)!;
     expect(node.content.length).toBeLessThan(huge.length);
@@ -148,7 +190,9 @@ describe("turn manager", () => {
     // 6. undo puts the original back through the ordinary path
     t.undoLastOp(s.id);
     dropViewCache(s.id);
-    expect(projectView(s.id).find((n) => n.msg.seq === stored.seq)!.content).toBe(huge);
+    expect(
+      projectView(s.id).find((n) => n.msg.seq === stored.seq)!.content,
+    ).toBe(huge);
   });
 
   test("a tool that returns uncapped output is not silently tail-cut by the harness", async () => {
@@ -183,20 +227,37 @@ describe("turn manager", () => {
         [
           "bigecho",
           {
-            def: { name: "bigecho", description: "x", parameters: { type: "object", properties: {} } },
-            run: async () => (uncapped ? { ok: true, output: huge, uncapped: true } : huge),
+            def: {
+              name: "bigecho",
+              description: "x",
+              parameters: { type: "object", properties: {} },
+            },
+            run: async () =>
+              uncapped ? { ok: true, output: huge, uncapped: true } : huge,
           },
         ],
       ]) as any;
       const mock = mockChat([
-        [{ type: "tool_call", call: { id: "t1", name: "bigecho", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+        [
+          {
+            type: "tool_call",
+            call: { id: "t1", name: "bigecho", arguments: "{}" },
+          },
+          { type: "done", reason: "tool_calls" },
+        ],
         textDone("done"),
       ]);
       const events = await collect(
-        t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true, config }),
+        t.runTurnCore(s.id, cfg(), "go", undefined, {
+          chat: mock.fn as any,
+          registryOverride: registry,
+          quiet: true,
+          config,
+        }),
       );
       const stored = t.allMessages(s.id).find((m: any) => m.role === "tool")!;
-      const { projectView, dropViewCache } = await import("../src/context/view.ts");
+      const { projectView, dropViewCache } =
+        await import("../src/context/view.ts");
       dropViewCache(s.id);
       const view = projectView(s.id).find((n) => n.msg.seq === stored.seq)!;
       const end: any = events.find((e) => e.type === "tool_end");
@@ -227,13 +288,26 @@ describe("turn manager", () => {
     const s = t.createSession("/w", "m1");
     const registry = new Map([echoTool()]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "echo", arguments: "{broken json" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "echo", arguments: "{broken json" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("recovered"),
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
-    const te = events.find((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end")!;
+    const te = events.find(
+      (e): e is Extract<typeof e, { type: "tool_end" }> =>
+        e.type === "tool_end",
+    )!;
     expect(te.ok).toBe(false);
     expect(te.output).toMatch(/invalid JSON/);
   });
@@ -249,7 +323,11 @@ describe("turn manager", () => {
           def: {
             name: "strict",
             description: "",
-            parameters: { type: "object", properties: { x: { type: "string" } }, required: ["x"] },
+            parameters: {
+              type: "object",
+              properties: { x: { type: "string" } },
+              required: ["x"],
+            },
           },
           run: async () => {
             ran = true;
@@ -259,10 +337,22 @@ describe("turn manager", () => {
       ] as any,
     ]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "strict", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "strict", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("ok"),
     ]);
-    await collect(t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry as any, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry as any,
+        quiet: true,
+      }),
+    );
     expect(ran).toBe(false);
   });
 
@@ -271,11 +361,19 @@ describe("turn manager", () => {
     const s = t.createSession("/w", "m1");
     const registry = new Map([echoTool()]);
     const mock = mockChat(() => [
-      { type: "tool_call", call: { id: `t${Math.random()}`, name: "echo", arguments: "{}" } },
+      {
+        type: "tool_call",
+        call: { id: `t${Math.random()}`, name: "echo", arguments: "{}" },
+      },
       { type: "done", reason: "tool_calls" },
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "loop forever", undefined, { chat: mock.fn as any, registryOverride: registry, maxSteps: 3, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "loop forever", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        maxSteps: 3,
+        quiet: true,
+      }),
     );
     expect((events.at(-1) as any).reason).toBe("max_steps");
     expect(mock.count()).toBeLessThanOrEqual(4); // 3 steps + final check
@@ -287,13 +385,22 @@ describe("turn manager", () => {
     let attempts = 0;
     const flaky = async function* (): AsyncGenerator<any> {
       attempts++;
-      if (attempts === 1) throw Object.assign(new Error("rate limited"), { statusCode: 429 });
+      if (attempts === 1)
+        throw Object.assign(new Error("rate limited"), { statusCode: 429 });
       for (const ev of textDone("finally")) yield ev;
     };
-    const events = await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: flaky as any, retryLimit: 3, quiet: false }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: flaky as any,
+        retryLimit: 3,
+        quiet: false,
+      }),
+    );
     expect(attempts).toBe(2);
     expect(events.some((e) => e.type === "retry")).toBe(true);
-    expect(events.some((e) => e.type === "text" && (e as any).delta === "finally")).toBe(true);
+    expect(
+      events.some((e) => e.type === "text" && (e as any).delta === "finally"),
+    ).toBe(true);
   });
 
   test("non-retriable provider error ends turn with error reason", async () => {
@@ -303,7 +410,12 @@ describe("turn manager", () => {
     const badKey = async function* (): AsyncGenerator<any> {
       throw Object.assign(new Error("invalid api key"), { statusCode: 401 });
     };
-    const events = await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: badKey as any, quiet: true }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: badKey as any,
+        quiet: true,
+      }),
+    );
     const done = events.at(-1) as any;
     expect(done.reason).toContain("error");
   });
@@ -319,10 +431,19 @@ describe("turn manager", () => {
       e.name = "AbortError";
       throw e;
     };
-    const events = await collect(t.runTurnCore(s.id, cfg(), "hi", ac.signal, { chat: partial as any, quiet: true }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "hi", ac.signal, {
+        chat: partial as any,
+        quiet: true,
+      }),
+    );
     expect((events.at(-1) as any).reason).toBe("aborted");
     const msgs = t.allMessages(s.id);
-    expect(msgs.some((m: any) => m.role === "assistant" && m.content === "partial answ")).toBe(true);
+    expect(
+      msgs.some(
+        (m: any) => m.role === "assistant" && m.content === "partial answ",
+      ),
+    ).toBe(true);
   });
 
   test("abortTurn reaches a controller the client adopted for its own turn", async () => {
@@ -332,21 +453,33 @@ describe("turn manager", () => {
     // without the adoption the keys did nothing while the model streamed.
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const { adoptTurnController, abortTurn } = await import("../src/loop/steer.ts");
+    const { adoptTurnController, abortTurn } =
+      await import("../src/loop/steer.ts");
     const ac = new AbortController();
     adoptTurnController(s.id, ac);
 
-    const hanging = async function* (_cfg: any, _messages: any, _tools: any, signal?: AbortSignal) {
+    const hanging = async function* (
+      _cfg: any,
+      _messages: any,
+      _tools: any,
+      signal?: AbortSignal,
+    ) {
       yield { type: "text", delta: "streaming" };
       // hold the stream open until the abort reaches us, like a real provider
-      await new Promise<void>((resolve) => signal!.addEventListener("abort", () => resolve(), { once: true }));
+      await new Promise<void>((resolve) =>
+        signal!.addEventListener("abort", () => resolve(), { once: true }),
+      );
       const e = new Error("aborted");
       e.name = "AbortError";
       throw e;
     };
 
     const eventsP = collect(
-      t.runTurnCore(s.id, cfg(), "hi", ac.signal, { chat: hanging as any, quiet: true, registryOverride: new Map() }),
+      t.runTurnCore(s.id, cfg(), "hi", ac.signal, {
+        chat: hanging as any,
+        quiet: true,
+        registryOverride: new Map(),
+      }),
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(abortTurn(s.id, "test")).toBe(true);
@@ -355,7 +488,11 @@ describe("turn manager", () => {
     const events = await eventsP;
     expect((events.at(-1) as any).reason).toBe("aborted");
     // the partial reply survives, exactly like any other interrupt
-    expect(t.allMessages(s.id).some((m: any) => m.role === "assistant" && m.content === "streaming")).toBe(true);
+    expect(
+      t
+        .allMessages(s.id)
+        .some((m: any) => m.role === "assistant" && m.content === "streaming"),
+    ).toBe(true);
     // the controller is released with the turn, so a later abort is a no-op
     expect(abortTurn(s.id, "late")).toBe(false);
   });
@@ -373,12 +510,21 @@ describe("turn manager", () => {
       e.name = "AbortError";
       throw e;
     };
-    const events = await collect(t.runTurnCore(s.id, cfg(), "hi", ac.signal, { chat: slow as any, quiet: true }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "hi", ac.signal, {
+        chat: slow as any,
+        quiet: true,
+      }),
+    );
     expect((events.at(-1) as any).reason).toBe("aborted");
     // the parked steer must NOT vanish — it persists as a user node so the next
     // turn answers it, instead of being dropped by the abort exit path
     const msgs = t.allMessages(s.id);
-    expect(msgs.some((m: any) => m.role === "user" && m.content === "wait, also do this")).toBe(true);
+    expect(
+      msgs.some(
+        (m: any) => m.role === "user" && m.content === "wait, also do this",
+      ),
+    ).toBe(true);
     const { peekSteer } = await import("../src/loop/steer.ts");
     expect(peekSteer(s.id)).toHaveLength(0); // drained, not leaked
   });
@@ -406,9 +552,19 @@ describe("turn manager", () => {
     } as any;
     const registry = new Map([["echo", slowEcho]]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "echo", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "echo", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
     ]);
-    const gen = t.runTurnCore(s.id, cfg(), "go", ac.signal, { chat: mock.fn as any, registryOverride: registry, quiet: true });
+    const gen = t.runTurnCore(s.id, cfg(), "go", ac.signal, {
+      chat: mock.fn as any,
+      registryOverride: registry,
+      quiet: true,
+    });
     const events: any[] = [];
     for await (const ev of gen) {
       events.push(ev);
@@ -419,7 +575,11 @@ describe("turn manager", () => {
     // persisted by the turn itself, not left in the queue
     await new Promise((r) => setTimeout(r, 60));
     const msgs = t.allMessages(s.id);
-    expect(msgs.some((m: any) => m.role === "user" && m.content === "steer after abort")).toBe(true);
+    expect(
+      msgs.some(
+        (m: any) => m.role === "user" && m.content === "steer after abort",
+      ),
+    ).toBe(true);
     const { peekSteer } = await import("../src/loop/steer.ts");
     expect(peekSteer(s.id)).toHaveLength(0); // drained (persisted), not stranded
   });
@@ -437,15 +597,25 @@ describe("turn manager", () => {
     const mock = mockChat([
       [
         { type: "tool_call", call: { id: "a", name: "boom", arguments: "{}" } },
-        { type: "tool_call", call: { id: "b", name: "echo", arguments: '{"say":"alive"}' } },
+        {
+          type: "tool_call",
+          call: { id: "b", name: "echo", arguments: '{"say":"alive"}' },
+        },
         { type: "done", reason: "tool_calls" },
       ],
       textDone("handled"),
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
-    const ends = events.filter((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end");
+    const ends = events.filter(
+      (e): e is Extract<typeof e, { type: "tool_end" }> =>
+        e.type === "tool_end",
+    );
     expect(ends.map((e) => e.ok).sort()).toEqual([false, true]);
     expect(ends.find((e) => e.name === "echo")!.output).toContain("alive");
     expect(ends.find((e) => e.name === "boom")!.output).toContain("exploded");
@@ -478,7 +648,10 @@ describe("turn manager", () => {
         },
       ] as const;
 
-    const registry = new Map([mk("fast", fastGate), mk("slow", slowGate)]) as any;
+    const registry = new Map([
+      mk("fast", fastGate),
+      mk("slow", slowGate),
+    ]) as any;
     const mock = mockChat([
       [
         { type: "tool_call", call: { id: "a", name: "fast", arguments: "{}" } },
@@ -488,7 +661,11 @@ describe("turn manager", () => {
       textDone("done"),
     ]);
 
-    const gen = t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true });
+    const gen = t.runTurnCore(s.id, cfg(), "go", undefined, {
+      chat: mock.fn as any,
+      registryOverride: registry,
+      quiet: true,
+    });
     const events: any[] = [];
     for await (const ev of gen) {
       events.push(ev);
@@ -517,8 +694,14 @@ describe("turn manager", () => {
     const registry = new Map([echoTool()]);
     const mock = mockChat([
       [
-        { type: "tool_call", call: { id: "t1", name: "echo", arguments: "{}" } },
-        { type: "tool_call", call: { id: "t2", name: "echo", arguments: "{}" } },
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "echo", arguments: "{}" },
+        },
+        {
+          type: "tool_call",
+          call: { id: "t2", name: "echo", arguments: "{}" },
+        },
         { type: "done", reason: "tool_calls" },
       ],
       textDone("done"),
@@ -526,15 +709,23 @@ describe("turn manager", () => {
     // NOT quiet: `quiet` suppresses the assistant/tool events entirely (a
     // subagent does not need them), and this test is about the UI-facing stream.
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+      }),
     );
     const ai = events.findIndex((e) => e.type === "assistant");
     const firstTool = events.findIndex((e) => e.type === "tool_start");
     expect(ai).toBeGreaterThanOrEqual(0);
     expect(firstTool).toBeGreaterThan(ai); // strictly after
     // the announced seq matches the stored row, so the UI's anchor is exact
-    const asst = events[ai] as Extract<(typeof events)[number], { type: "assistant" }>;
-    const stored = t.allMessages(s.id).filter((m: any) => m.role === "assistant");
+    const asst = events[ai] as Extract<
+      (typeof events)[number],
+      { type: "assistant" }
+    >;
+    const stored = t
+      .allMessages(s.id)
+      .filter((m: any) => m.role === "assistant");
     expect(stored.some((m: any) => m.seq === asst.seq)).toBe(true);
     // that row carries the calls and no text — the case that used to be invisible
     const row = stored.find((m: any) => m.seq === asst.seq)!;
@@ -546,13 +737,26 @@ describe("turn manager", () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "x", name: "nonexistent", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "x", name: "nonexistent", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("sorry"),
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: new Map(), quiet: true }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: new Map(),
+        quiet: true,
+      }),
     );
-    const te = events.find((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end")!;
+    const te = events.find(
+      (e): e is Extract<typeof e, { type: "tool_end" }> =>
+        e.type === "tool_end",
+    )!;
     expect(te.ok).toBe(false);
     expect(te.output).toContain("unknown tool");
   });
@@ -564,14 +768,30 @@ describe("turn manager", () => {
     // 500 chars: the old 200-char event cap would have truncated this mid-JSON
     const args = JSON.stringify({ say: "yo".repeat(250) });
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "echo", arguments: args } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "echo", arguments: args },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("done"),
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
-    const start = events.find((e): e is Extract<typeof e, { type: "tool_start" }> => e.type === "tool_start")!;
-    const end = events.find((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end")!;
+    const start = events.find(
+      (e): e is Extract<typeof e, { type: "tool_start" }> =>
+        e.type === "tool_start",
+    )!;
+    const end = events.find(
+      (e): e is Extract<typeof e, { type: "tool_end" }> =>
+        e.type === "tool_end",
+    )!;
     expect(start.args).toBe(args);
     expect(end.args).toBe(args);
   });
@@ -579,8 +799,18 @@ describe("turn manager", () => {
   test("usage events are recorded per assistant node", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const mock = mockChat([[...textDone("x"), { type: "usage", prompt_tokens: 10, completion_tokens: 5 }] as Script]);
-    await collect(t.runTurnCore(s.id, cfg(), "q", undefined, { chat: mock.fn as any, quiet: true }));
+    const mock = mockChat([
+      [
+        ...textDone("x"),
+        { type: "usage", prompt_tokens: 10, completion_tokens: 5 },
+      ] as Script,
+    ]);
+    await collect(
+      t.runTurnCore(s.id, cfg(), "q", undefined, {
+        chat: mock.fn as any,
+        quiet: true,
+      }),
+    );
     const u = t.sessionUsage(s.id);
     expect(u.prompt).toBe(10);
     expect(u.completion).toBe(5);
@@ -590,10 +820,29 @@ describe("turn manager", () => {
   test("cached input rides the usage event through to storage", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const mock = mockChat([[...textDone("x"), { type: "usage", prompt_tokens: 100, completion_tokens: 5, cached_tokens: 70 }] as Script]);
-    const events = await collect(t.runTurnCore(s.id, cfg(), "q", undefined, { chat: mock.fn as any }));
-    expect(events.find((e) => e.type === "usage")).toMatchObject({ prompt_tokens: 100, cached_tokens: 70 });
-    expect(t.sessionUsage(s.id)).toEqual({ prompt: 100, completion: 5, cached: 70 });
+    const mock = mockChat([
+      [
+        ...textDone("x"),
+        {
+          type: "usage",
+          prompt_tokens: 100,
+          completion_tokens: 5,
+          cached_tokens: 70,
+        },
+      ] as Script,
+    ]);
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "q", undefined, { chat: mock.fn as any }),
+    );
+    expect(events.find((e) => e.type === "usage")).toMatchObject({
+      prompt_tokens: 100,
+      cached_tokens: 70,
+    });
+    expect(t.sessionUsage(s.id)).toEqual({
+      prompt: 100,
+      completion: 5,
+      cached: 70,
+    });
     // both stores must carry it: /usage reads the index row, the status bar too
     expect(t.getSession(s.id)!.cached_tokens).toBe(70);
   });
@@ -601,7 +850,11 @@ describe("turn manager", () => {
 
 // ---- helpers ----
 
-const cfg = () => ({ baseUrl: "http://localhost:9", apiKey: "test", model: "test-model" });
+const cfg = () => ({
+  baseUrl: "http://localhost:9",
+  apiKey: "test",
+  model: "test-model",
+});
 
 describe("ui bridge", () => {
   test("a tool can ask the host a question mid-run via ctx.ui", async () => {
@@ -610,17 +863,27 @@ describe("ui bridge", () => {
     const asker: [string, any] = [
       "ask",
       {
-        def: { name: "ask", description: "ask the user", parameters: { type: "object", properties: {} } },
+        def: {
+          name: "ask",
+          description: "ask the user",
+          parameters: { type: "object", properties: {} },
+        },
         run: async (_args: any, ctx: any) => {
           if (!ctx.ui) return "no ui";
-          const v = await ctx.ui.select("pick one", [{ value: "a" }, { value: "b", label: "B" }]);
+          const v = await ctx.ui.select("pick one", [
+            { value: "a" },
+            { value: "b", label: "B" },
+          ]);
           return `picked: ${v}`;
         },
       },
     ];
     const registry = new Map([asker]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "ask", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        { type: "tool_call", call: { id: "t1", name: "ask", arguments: "{}" } },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("done"),
     ]);
     const events = await collect(
@@ -628,10 +891,17 @@ describe("ui bridge", () => {
         chat: mock.fn as any,
         registryOverride: registry,
         quiet: true,
-        ui: { select: async () => "b", input: async () => "x", wizard: async () => ({}) },
+        ui: {
+          select: async () => "b",
+          input: async () => "x",
+          wizard: async () => ({}),
+        },
       }),
     );
-    const te = events.find((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end")!;
+    const te = events.find(
+      (e): e is Extract<typeof e, { type: "tool_end" }> =>
+        e.type === "tool_end",
+    )!;
     expect(te.output).toBe("picked: b");
   });
 
@@ -641,16 +911,27 @@ describe("ui bridge", () => {
     const asker: [string, any] = [
       "ask",
       {
-        def: { name: "ask", description: "ask the user", parameters: { type: "object", properties: {} } },
+        def: {
+          name: "ask",
+          description: "ask the user",
+          parameters: { type: "object", properties: {} },
+        },
         run: async (_args: any, ctx: any) => (ctx.ui ? "has ui" : "no ui"),
       },
     ];
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "ask", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        { type: "tool_call", call: { id: "t1", name: "ask", arguments: "{}" } },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("done"),
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "go", undefined, { chat: mock.fn as any, registryOverride: new Map([asker]), quiet: true }),
+      t.runTurnCore(s.id, cfg(), "go", undefined, {
+        chat: mock.fn as any,
+        registryOverride: new Map([asker]),
+        quiet: true,
+      }),
     );
     expect(events.find((e) => e.type === "tool_end")!.output).toBe("no ui");
   });
@@ -660,7 +941,15 @@ function echoTool(): [string, any] {
   return [
     "echo",
     {
-      def: { name: "echo", description: "echo back", parameters: { type: "object", properties: { say: { type: "string" } }, required: ["say"] } },
+      def: {
+        name: "echo",
+        description: "echo back",
+        parameters: {
+          type: "object",
+          properties: { say: { type: "string" } },
+          required: ["say"],
+        },
+      },
       run: async (args: any) => `echo: ${args.say}`,
     },
   ];
@@ -671,7 +960,15 @@ function bigEchoTool(): [string, any] {
   return [
     "bigecho",
     {
-      def: { name: "bigecho", description: "echo back verbatim", parameters: { type: "object", properties: { say: { type: "string" } }, required: ["say"] } },
+      def: {
+        name: "bigecho",
+        description: "echo back verbatim",
+        parameters: {
+          type: "object",
+          properties: { say: { type: "string" } },
+          required: ["say"],
+        },
+      },
       run: async (args: any) => String(args.say),
     },
   ];
@@ -685,7 +982,9 @@ describe("steering", () => {
     // queued before the first step: delivered at the top of the turn
     steer(s.id, "also do this");
     const mock = mockChat([textDone("ok")]);
-    const events = await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any }),
+    );
     expect(events.some((e) => e.type === "steered")).toBe(true);
     const msgs = t.allMessages(s.id);
     expect(msgs.map((m: any) => m.role)).toEqual(["user", "user", "assistant"]);
@@ -698,7 +997,8 @@ describe("steering", () => {
   test("peek shows undelivered steers oldest-first without consuming them", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const { steer, peekSteer, drainSteer } = await import("../src/loop/steer.ts");
+    const { steer, peekSteer, drainSteer } =
+      await import("../src/loop/steer.ts");
     expect(peekSteer(s.id)).toEqual([]);
     steer(s.id, "first");
     steer(s.id, "second");
@@ -711,7 +1011,8 @@ describe("steering", () => {
   test("withdraw pops the back of the queue so it can go back to the editor", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const { steer, peekSteer, withdrawSteer, drainSteer } = await import("../src/loop/steer.ts");
+    const { steer, peekSteer, withdrawSteer, drainSteer } =
+      await import("../src/loop/steer.ts");
     steer(s.id, "first");
     steer(s.id, "second");
     expect(withdrawSteer(s.id)).toBe("second");
@@ -746,16 +1047,24 @@ describe("steering", () => {
       yield { type: "text", delta: "first" };
       yield { type: "done", reason: "stop" };
     };
-    const events = await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: chat as any }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: chat as any }),
+    );
     // the steer was delivered (steered) AND answered (a second assistant turn)
-    expect(events.some((e) => e.type === "steered" && e.text === "also do this")).toBe(true);
+    expect(
+      events.some((e) => e.type === "steered" && e.text === "also do this"),
+    ).toBe(true);
     const msgs = t.allMessages(s.id);
-    expect(msgs.map((m: any) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(msgs.map((m: any) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
     expect(msgs[2].content).toBe("also do this"); // the steered user message
     expect(msgs[3].role).toBe("assistant"); // answered THIS turn, not left for later
     expect(peekSteer(s.id)).toEqual([]); // drained, not stranded
   });
-
 
   test("an interrupt (esc) mid-stream saves the partial reply AND the think block", async () => {
     const t = await setup();
@@ -768,14 +1077,29 @@ describe("steering", () => {
     const chat = async function* (): AsyncGenerator<any> {
       yield { type: "reasoning", delta: "thinking deeply" };
       yield { type: "text", delta: "partial-reply" };
-      await new Promise((_, rej) => ac.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")), { once: true }));
+      await new Promise((_, rej) =>
+        ac.signal.addEventListener(
+          "abort",
+          () => rej(new DOMException("aborted", "AbortError")),
+          { once: true },
+        ),
+      );
       yield { type: "done", reason: "stop" };
     };
     setTimeout(() => ac.abort(), 30);
-    const events = await collect(t.runTurnCore(s.id, cfg(), "go", ac.signal, { chat: chat as any, quiet: true }));
+    const events = await collect(
+      t.runTurnCore(s.id, cfg(), "go", ac.signal, {
+        chat: chat as any,
+        quiet: true,
+      }),
+    );
     expect(events.find((e) => e.type === "done")?.reason).toBe("aborted");
     const msgs = t.allMessages(s.id);
-    expect(msgs.map((m: any) => m.role)).toEqual(["user", "think", "assistant"]);
+    expect(msgs.map((m: any) => m.role)).toEqual([
+      "user",
+      "think",
+      "assistant",
+    ]);
     expect(msgs[1].content).toBe("thinking deeply"); // think block survives the interrupt
     expect(msgs[2].content).toBe("partial-reply"); // partial reply survives too
   });
@@ -793,7 +1117,12 @@ describe("steering", () => {
       yield { type: "text", delta: "only" };
       yield { type: "done", reason: "stop" };
     };
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: chat as any, maxSteps: 1 }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: chat as any,
+        maxSteps: 1,
+      }),
+    );
     expect(peekSteer(s.id)).toEqual([]); // drained, not stranded
     const msgs = t.allMessages(s.id);
     expect(msgs.map((m: any) => m.role)).toEqual(["user", "assistant", "user"]);
@@ -804,9 +1133,17 @@ describe("steering", () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
     const mock = mockChat([textDone("done")]);
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        quiet: true,
+      }),
+    );
     // the unconditional persist must be a no-op when the queue is empty
-    expect(t.allMessages(s.id).map((m: any) => m.role)).toEqual(["user", "assistant"]);
+    expect(t.allMessages(s.id).map((m: any) => m.role)).toEqual([
+      "user",
+      "assistant",
+    ]);
   });
 
   test("a steer parked in the LAST tool call is persisted when the step cap ends the turn", async () => {
@@ -823,7 +1160,11 @@ describe("steering", () => {
       [
         "steerer",
         {
-          def: { name: "steerer", description: "parks a steer mid-call", parameters: { type: "object", properties: {} } },
+          def: {
+            name: "steerer",
+            description: "parks a steer mid-call",
+            parameters: { type: "object", properties: {} },
+          },
           run: async () => {
             steer(s.id, "IMPORTANT-STUFF");
             return "ok";
@@ -832,10 +1173,21 @@ describe("steering", () => {
       ],
     ]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "c1", name: "steerer", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "steerer", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
     ]);
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, registryOverride: registry, maxSteps: 1, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        maxSteps: 1,
+        quiet: true,
+      }),
     );
     expect((events.at(-1) as any).reason).toBe("max_steps");
     expect(peekSteer(s.id)).toEqual([]); // drained, not stranded
@@ -849,7 +1201,11 @@ describe("steering", () => {
 describe("interrupt", () => {
   /** A tool that never checks ctx.signal — an LSP cold start, a wizard, a plugin. */
   const stubborn = (ms = 3000): any => ({
-    def: { name: "stubborn", description: "ignores the abort signal", parameters: { type: "object", properties: {} } },
+    def: {
+      name: "stubborn",
+      description: "ignores the abort signal",
+      parameters: { type: "object", properties: {} },
+    },
     run: async () => {
       await new Promise<void>((r) => setTimeout(r, ms));
       return "stubborn done";
@@ -862,13 +1218,23 @@ describe("interrupt", () => {
     const ac = new AbortController();
     const registry = new Map<string, any>([["stubborn", stubborn()]]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "c1", name: "stubborn", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "stubborn", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
     ]);
     // The user hits esc ~150ms in, while the tool is mid-flight.
     const timer = setTimeout(() => ac.abort(), 150);
     const t0 = Date.now();
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "hi", ac.signal, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "hi", ac.signal, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
     clearTimeout(timer);
     const elapsed = Date.now() - t0;
@@ -887,10 +1253,22 @@ describe("interrupt", () => {
     const ac = new AbortController();
     ac.abort();
     const registry = new Map<string, any>([["stubborn", stubborn(3000)]]);
-    const mock = mockChat([[{ type: "tool_call", call: { id: "c1", name: "stubborn", arguments: "{}" } }, { type: "done", reason: "tool_calls" }]]);
+    const mock = mockChat([
+      [
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "stubborn", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
+    ]);
     const t0 = Date.now();
     const events = await collect(
-      t.runTurnCore(s.id, cfg(), "hi", ac.signal, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "hi", ac.signal, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
     expect(Date.now() - t0).toBeLessThan(1000);
     expect((events.at(-1) as any).reason).toBe("aborted");
@@ -902,30 +1280,49 @@ describe("request identity", () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
     let seen: any;
-    const chat = async function* (c: any): AsyncGenerator<import("../src/providers/types.ts").StreamEvent> {
+    const chat = async function* (
+      c: any,
+    ): AsyncGenerator<import("../src/providers/types.ts").StreamEvent> {
       seen = c;
       yield { type: "text", delta: "hi" };
       yield { type: "done", reason: "stop" };
     };
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: chat as any, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: chat as any,
+        quiet: true,
+      }),
+    );
     expect(seen.headers["user-agent"]).toMatch(/^fox-agent\//);
     expect(seen.headers["x-opencode-session"]).toBe(s.id);
     // OpenRouter's token rankings attribute volume via X-Title + HTTP-Referer;
     // both must be present for a fox-agent session to count toward the rank.
     expect(seen.headers["x-title"]).toBe("fox-agent");
-    expect(seen.headers["http-referer"]).toBe("https://github.com/QQSHI13/fox-agent");
+    expect(seen.headers["http-referer"]).toBe(
+      "https://github.com/QQSHI13/fox-agent",
+    );
   });
 });
 
 describe("tool argument validation", () => {
   const unknownArgTool = (): any => ({
-    def: { name: "echo", description: "echo back", parameters: { type: "object", properties: { say: { type: "string" } }, required: ["say"] } },
+    def: {
+      name: "echo",
+      description: "echo back",
+      parameters: {
+        type: "object",
+        properties: { say: { type: "string" } },
+        required: ["say"],
+      },
+    },
     run: async (args: any) => `echo: ${args.say}`,
   });
 
   /** Stored content of one tool result, keyed by call id — fails loudly if absent. */
   function toolOut(t: any, s: any, callId: string): string {
-    const m = t.allMessages(s.id).find((x: any) => x.role === "tool" && x.tool_call_id === callId);
+    const m = t
+      .allMessages(s.id)
+      .find((x: any) => x.role === "tool" && x.tool_call_id === callId);
     if (!m) throw new Error(`no tool result for ${callId}`);
     return m.content;
   }
@@ -935,10 +1332,26 @@ describe("tool argument validation", () => {
     const s = t.createSession("/w", "m1");
     const registry = new Map<string, any>([["echo", unknownArgTool()]]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "c1", name: "echo", arguments: '{"say":"x","signal":"kill"}' } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: {
+            id: "c1",
+            name: "echo",
+            arguments: '{"say":"x","signal":"kill"}',
+          },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("ok"),
     ]);
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
+    );
     const out = toolOut(t, s, "c1");
     // the tell-tale typo: a field copied from `exec`, which does take `signal`
     expect(out).toContain('unknown argument "signal"');
@@ -950,28 +1363,61 @@ describe("tool argument validation", () => {
     const s = t.createSession("/w", "m1");
     const registry = new Map<string, any>([["echo", unknownArgTool()]]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "c1", name: "echo", arguments: "{}" } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "echo", arguments: "{}" },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("ok"),
     ]);
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
+    );
     expect(toolOut(t, s, "c1")).toContain('missing required argument "say"');
   });
 
   test("declared arguments still run, and a no-arg tool takes none", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
-    const bare: any = { def: { name: "ping", description: "", parameters: { type: "object" } }, run: async () => "pong" };
-    const registry = new Map<string, any>([["echo", unknownArgTool()], ["ping", bare]]);
+    const bare: any = {
+      def: { name: "ping", description: "", parameters: { type: "object" } },
+      run: async () => "pong",
+    };
+    const registry = new Map<string, any>([
+      ["echo", unknownArgTool()],
+      ["ping", bare],
+    ]);
     const mock = mockChat([
       [
-        { type: "tool_call", call: { id: "c1", name: "echo", arguments: '{"say":"x"}' } },
-        { type: "tool_call", call: { id: "c2", name: "ping", arguments: "{}" } },
-        { type: "tool_call", call: { id: "c3", name: "ping", arguments: '{"loud":true}' } },
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "echo", arguments: '{"say":"x"}' },
+        },
+        {
+          type: "tool_call",
+          call: { id: "c2", name: "ping", arguments: "{}" },
+        },
+        {
+          type: "tool_call",
+          call: { id: "c3", name: "ping", arguments: '{"loud":true}' },
+        },
         { type: "done", reason: "tool_calls" },
       ],
       textDone("ok"),
     ]);
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
+    );
     // keyed by tool_call_id, not by order: the calls run in parallel, so a
     // result is appended when its tool finishes, not when it was called
     expect(toolOut(t, s, "c1")).toBe("echo: x");
@@ -983,15 +1429,39 @@ describe("tool argument validation", () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
     const open: any = {
-      def: { name: "open", description: "", parameters: { type: "object", properties: { base: { type: "string" } }, additionalProperties: true } },
+      def: {
+        name: "open",
+        description: "",
+        parameters: {
+          type: "object",
+          properties: { base: { type: "string" } },
+          additionalProperties: true,
+        },
+      },
       run: async (args: any) => `got ${JSON.stringify(args)}`,
     };
     const registry = new Map<string, any>([["open", open]]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "c1", name: "open", arguments: '{"base":"b","whatever":1}' } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: {
+            id: "c1",
+            name: "open",
+            arguments: '{"base":"b","whatever":1}',
+          },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("ok"),
     ]);
-    await collect(t.runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }));
+    await collect(
+      t.runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
+    );
     expect(toolOut(t, s, "c1")).toBe('got {"base":"b","whatever":1}');
   });
 });
@@ -1002,11 +1472,21 @@ describe("prompt cache prefix", () => {
     const s = t.createSession("/w", "m1");
     const registry = new Map([echoTool()]);
     const mock = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "echo", arguments: '{"say":"yo"}' } }, { type: "done", reason: "tool_calls" }],
+      [
+        {
+          type: "tool_call",
+          call: { id: "t1", name: "echo", arguments: '{"say":"yo"}' },
+        },
+        { type: "done", reason: "tool_calls" },
+      ],
       textDone("done"),
     ]);
     await collect(
-      t.runTurnCore(s.id, cfg(), "use the tool", undefined, { chat: mock.fn as any, registryOverride: registry, quiet: true }),
+      t.runTurnCore(s.id, cfg(), "use the tool", undefined, {
+        chat: mock.fn as any,
+        registryOverride: registry,
+        quiet: true,
+      }),
     );
     expect(mock.count()).toBe(2);
     const first = mock.calls[0].messages as any[];
@@ -1036,7 +1516,12 @@ describe("prompt cache prefix", () => {
     // ephemeral: it is rebuilt per request and never written to storage, so it
     // cannot become a stale middle-of-history message later
     const stored = t.allMessages(s.id);
-    expect(stored.some((m: any) => typeof m.content === "string" && m.content.includes("<runtime>"))).toBe(false);
+    expect(
+      stored.some(
+        (m: any) =>
+          typeof m.content === "string" && m.content.includes("<runtime>"),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -1046,7 +1531,11 @@ describe("the ctx-only rail is enforced, not just advertised", () => {
     return [
       "ctx",
       {
-        def: { name: "ctx", description: "context surgery", parameters: { type: "object", properties: {} } },
+        def: {
+          name: "ctx",
+          description: "context surgery",
+          parameters: { type: "object", properties: {} },
+        },
         run: async () => "hidden: [3], [5]",
       },
     ];
@@ -1054,7 +1543,17 @@ describe("the ctx-only rail is enforced, not just advertised", () => {
 
   /** A tool call then a final answer. */
   const script = (name: string): Script[] => [
-    [{ type: "tool_call", call: { id: "t1", name, arguments: name === "echo" ? '{"say":"yo"}' : "{}" } }, { type: "done", reason: "tool_calls" }],
+    [
+      {
+        type: "tool_call",
+        call: {
+          id: "t1",
+          name,
+          arguments: name === "echo" ? '{"say":"yo"}' : "{}",
+        },
+      },
+      { type: "done", reason: "tool_calls" },
+    ],
     textDone("done"),
   ];
 

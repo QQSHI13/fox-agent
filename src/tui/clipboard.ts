@@ -65,7 +65,12 @@ export async function clipRead(term: Term): Promise<string> {
     // Windows from WSL: force UTF-8 on the pipe. Without it powershell writes
     // in the console OEM codepage (GBK on a zh-CN machine), and decoding those
     // bytes as UTF-8 mangles every non-ASCII character on the way into fox-agent.
-    ["powershell.exe", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+    [
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
+    ],
     ["wl-paste", "--no-newline"],
     ["xclip", "-selection", "clipboard", "-o"],
     // macOS read side. The WRITE list had pbcopy but the READ list did not, so
@@ -76,7 +81,11 @@ export async function clipRead(term: Term): Promise<string> {
   ];
   for (const argv of cmds) {
     try {
-      const p = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      const p = Bun.spawn(argv, {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "ignore",
+      });
       const timer = setTimeout(() => {
         try {
           p.kill();
@@ -136,9 +145,17 @@ function emitOsc52(text: string, term: Term): boolean {
  * takes no payload (unlike node's), so the bytes must go through `write()` and
  * `end()` is what flushes and closes.
  */
-async function runClipHelper(argv: string[], input: string, timeoutMs: number): Promise<boolean> {
+async function runClipHelper(
+  argv: string[],
+  input: string,
+  timeoutMs: number,
+): Promise<boolean> {
   try {
-    const p = Bun.spawn(argv, { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
+    const p = Bun.spawn(argv, {
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
     const timer = setTimeout(() => {
       try {
         p.kill();
@@ -174,7 +191,10 @@ async function copyViaWindowsInterop(text: string): Promise<boolean> {
   const tmp = join(tmpdir(), `fox-clip-${randomUUID()}.txt`);
   try {
     writeFileSync(tmp, text, { encoding: "utf8", mode: 0o600 });
-    const conv = Bun.spawn(["wslpath", "-w", tmp], { stdout: "pipe", stderr: "ignore" });
+    const conv = Bun.spawn(["wslpath", "-w", tmp], {
+      stdout: "pipe",
+      stderr: "ignore",
+    });
     const cTimer = setTimeout(() => {
       try {
         conv.kill();
@@ -191,7 +211,11 @@ async function copyViaWindowsInterop(text: string): Promise<boolean> {
     // single-quoted and escaped, so a tmpdir containing an apostrophe cannot
     // break out of the PowerShell string literal
     const script = `Set-Clipboard -Value ([System.IO.File]::ReadAllText('${winPath.replaceAll("'", "''")}', [System.Text.Encoding]::UTF8))`;
-    return await runClipHelper(["powershell.exe", "-NoProfile", "-Command", script], "", 5000);
+    return await runClipHelper(
+      ["powershell.exe", "-NoProfile", "-Command", script],
+      "",
+      5000,
+    );
   } catch {
     return false;
   } finally {
@@ -236,7 +260,10 @@ export async function clipWrite(text: string, term: Term): Promise<boolean> {
   if (env.TERMUX_VERSION) helpers.push({ argv: ["termux-clipboard-set"] });
   if (env.WAYLAND_DISPLAY) helpers.push({ argv: ["wl-copy"] });
   if (env.DISPLAY) {
-    helpers.push({ argv: ["xclip", "-selection", "clipboard", "-i"] }, { argv: ["xsel", "--clipboard", "--input"] });
+    helpers.push(
+      { argv: ["xclip", "-selection", "clipboard", "-i"] },
+      { argv: ["xsel", "--clipboard", "--input"] },
+    );
   }
   if (process.platform === "darwin") helpers.push({ argv: ["pbcopy"] });
   for (const h of helpers) {

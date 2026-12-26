@@ -24,16 +24,24 @@ describe("/share: a self-contained offline page", () => {
     appendMessage(s.id, { role: "user", content: "add a loader", tokens: 2 });
     appendMessage(s.id, {
       role: "assistant",
-      content: "```ts\nexport function load(p: string) {\n  return JSON.parse(readFileSync(p));\n}\n```",
+      content:
+        "```ts\nexport function load(p: string) {\n  return JSON.parse(readFileSync(p));\n}\n```",
       tokens: 10,
     });
     appendMessage(s.id, {
       role: "assistant",
       content: "",
       tokens: 1,
-      tool_calls: JSON.stringify([{ id: "t1", name: "exec", arguments: '{"cmd":"npm test"}' }]),
+      tool_calls: JSON.stringify([
+        { id: "t1", name: "exec", arguments: '{"cmd":"npm test"}' },
+      ]),
     });
-    appendMessage(s.id, { role: "tool", tool_call_id: "t1", content: "PASS 12 tests", tokens: 3 });
+    appendMessage(s.id, {
+      role: "tool",
+      tool_call_id: "t1",
+      content: "PASS 12 tests",
+      tokens: 3,
+    });
 
     const out = join(d, "s.html");
     const r = shareSession(s.id, out);
@@ -44,7 +52,7 @@ describe("/share: a self-contained offline page", () => {
     expect(html).toContain("add a loader");
     expect(html).toContain("export function load");
     // Shiki's real hex, not a flat gutter color
-    expect(html).toContain("style=\"color:");
+    expect(html).toContain('style="color:');
     expect(html).toContain("exec");
     expect(html).toContain("PASS 12 tests");
     expect(html).toContain("<details");
@@ -73,7 +81,11 @@ describe("/share: a self-contained offline page", () => {
       content: "",
       tokens: 1,
       tool_calls: JSON.stringify([
-        { id: "t1", name: "exec", arguments: '{"env":"API_KEY=sk-live-abcdef0123456789ABCD"}' },
+        {
+          id: "t1",
+          name: "exec",
+          arguments: '{"env":"API_KEY=sk-live-abcdef0123456789ABCD"}',
+        },
       ]),
     });
     const out = join(d, "s.html");
@@ -89,7 +101,11 @@ describe("/share: a self-contained offline page", () => {
   test("raw html is escaped and dangerous link schemes are dropped", () => {
     const d = fresh();
     const s = createSession("/tmp/p", "m");
-    appendMessage(s.id, { role: "assistant", content: "<script>alert(1)</script>\n\n[x](javascript:alert(2))", tokens: 2 });
+    appendMessage(s.id, {
+      role: "assistant",
+      content: "<script>alert(1)</script>\n\n[x](javascript:alert(2))",
+      tokens: 2,
+    });
     const out = join(d, "s.html");
     shareSession(s.id, out);
     const html = readFileSync(out, "utf8");
@@ -108,7 +124,9 @@ describe("/share: a self-contained offline page", () => {
       role: "assistant",
       content: "",
       tokens: 1,
-      tool_calls: JSON.stringify([{ id: "t1", name: "read", arguments: '{"path":"x.png"}' }]),
+      tool_calls: JSON.stringify([
+        { id: "t1", name: "read", arguments: '{"path":"x.png"}' },
+      ]),
     });
     appendMessage(s.id, {
       role: "tool",
@@ -129,7 +147,9 @@ describe("/share: a self-contained offline page", () => {
 
   test("an unknown session is refused, not an empty page", () => {
     const d = fresh();
-    expect(() => shareSession("nope123", join(d, "s.html"))).toThrow(/no session/);
+    expect(() => shareSession("nope123", join(d, "s.html"))).toThrow(
+      /no session/,
+    );
     rmSync(d, { recursive: true, force: true });
   });
 });

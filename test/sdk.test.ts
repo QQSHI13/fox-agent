@@ -21,8 +21,13 @@ afterEach(() => {
 
 // the runtime tail is pushed as a separate trailing user message; echo the
 // actual user message before it
-const echoChat: ChatFn = async function* (_cfg: ProviderConfig, messages: ChatMessage[]) {
-  const user = [...messages].reverse().find((m) => m.role === "user" && !m.content.startsWith("<runtime>"));
+const echoChat: ChatFn = async function* (
+  _cfg: ProviderConfig,
+  messages: ChatMessage[],
+) {
+  const user = [...messages]
+    .reverse()
+    .find((m) => m.role === "user" && !m.content.startsWith("<runtime>"));
   yield { type: "text", delta: user?.content ?? "" };
   yield { type: "done", reason: "stop" };
 };
@@ -46,7 +51,9 @@ describe("sdk: session + turn machinery exposed to plugins", () => {
     });
     expect(second.text).toContain("side question");
 
-    const forkView = sdk.visibleNodes(sdk.projectView(fork.id)).map((n) => n.content);
+    const forkView = sdk
+      .visibleNodes(sdk.projectView(fork.id))
+      .map((n) => n.content);
     expect(forkView).toContain("hello");
     expect(forkView).toContain("side question");
     // the source session is untouched by the fork's turn
@@ -57,20 +64,43 @@ describe("sdk: session + turn machinery exposed to plugins", () => {
 
   test("runTurnOn rejects an unknown session", async () => {
     const sdk = await import("../src/sdk.ts");
-    await expect(sdk.runTurnOn("nope", "hi", { turn: { chat: echoChat } })).rejects.toThrow("no such session");
+    await expect(
+      sdk.runTurnOn("nope", "hi", { turn: { chat: echoChat } }),
+    ).rejects.toThrow("no such session");
   });
 
   test("applyViewOps + undoOp/redoOp are reversible through the SDK", async () => {
     const sdk = await import("../src/sdk.ts");
     const s = sdk.createSession("/tmp", "m1");
-    await sdk.runTurnOn(s.id, "hello", { provider: { baseUrl: "", apiKey: "", model: "m1" }, turn: { chat: echoChat } });
-    const userNode = sdk.visibleNodes(sdk.projectView(s.id)).find((n) => n.msg.role === "user")!;
-    sdk.applyViewOps(s.id, [{ kind: "replace", id: userNode.msg.seq, content: "replaced" }], "test edit");
-    expect(sdk.visibleNodes(sdk.projectView(s.id)).find((n) => n.msg.role === "user")!.content).toBe("replaced");
+    await sdk.runTurnOn(s.id, "hello", {
+      provider: { baseUrl: "", apiKey: "", model: "m1" },
+      turn: { chat: echoChat },
+    });
+    const userNode = sdk
+      .visibleNodes(sdk.projectView(s.id))
+      .find((n) => n.msg.role === "user")!;
+    sdk.applyViewOps(
+      s.id,
+      [{ kind: "replace", id: userNode.msg.seq, content: "replaced" }],
+      "test edit",
+    );
+    expect(
+      sdk
+        .visibleNodes(sdk.projectView(s.id))
+        .find((n) => n.msg.role === "user")!.content,
+    ).toBe("replaced");
     sdk.undoOp(s.id);
-    expect(sdk.visibleNodes(sdk.projectView(s.id)).find((n) => n.msg.role === "user")!.content).toBe("hello");
+    expect(
+      sdk
+        .visibleNodes(sdk.projectView(s.id))
+        .find((n) => n.msg.role === "user")!.content,
+    ).toBe("hello");
     sdk.redoOp(s.id);
-    expect(sdk.visibleNodes(sdk.projectView(s.id)).find((n) => n.msg.role === "user")!.content).toBe("replaced");
+    expect(
+      sdk
+        .visibleNodes(sdk.projectView(s.id))
+        .find((n) => n.msg.role === "user")!.content,
+    ).toBe("replaced");
   });
 
   test("createAgent delegates to the same turn runner with a non-bundled provider plugin", async () => {
@@ -91,7 +121,13 @@ describe("sdk: session + turn machinery exposed to plugins", () => {
     );
     writeFileSync(
       join(dir, "mock-provider.plugin.json"),
-      JSON.stringify({ id: "mock-provider", version: "1.0.0", entry: "mock-provider.ts", permissions: ["provider"], contributes: { providers: ["mocksdk"] } }),
+      JSON.stringify({
+        id: "mock-provider",
+        version: "1.0.0",
+        entry: "mock-provider.ts",
+        permissions: ["provider"],
+        contributes: { providers: ["mocksdk"] },
+      }),
     );
     writeFileSync(
       process.env.FOX_AGENT_CONFIG!,

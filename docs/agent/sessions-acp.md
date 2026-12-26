@@ -10,13 +10,13 @@ One SQLite database per session under `agentHome()/sessions/<id>.db` (default ho
 - `/undo` — revert the last context-surgery op (ctx edits are append-only; undo is a query, not a deletion).
 - Context surgery: every message carries a stable `[N]` marker. `ctx` search/hide/rewrite trims context without touching storage.
 - `/prune [compact] [yes]` — reclaim the disk hidden context still occupies (`VACUUM`); `/prune compact yes` also splices summaries back as real rows and renumbers `[N]` 1..n.
-- `/delete <id|n> yes` — removes the database *and* the `index.db` row. It refuses the current session (open handle; never unlink underneath the writer). `/undo` cannot walk a delete back.
+- `/delete <id|n> yes` — removes the database _and_ the `index.db` row. It refuses the current session (open handle; never unlink underneath the writer). `/undo` cannot walk a delete back.
 - `/export`/`/import` move a session as a `.zip`; `/share` renders one offline HTML file with credentials masked.
 
 ## ACP both ways
 
 - **Serve**: `fox --acp` speaks the Agent Client Protocol over stdio — that is how Zed (and `acpx`) drive fox-agent. The acceptance check is `bun scripts/acp-accept.ts` against the compiled binary (38 checks, real external client).
-- **Drive**: fox-agent acts as an ACP *client* too — that is what the `task` tool is built on. `[agents.<name>]` with `command = "..."` spawns an ACP agent.
+- **Drive**: fox-agent acts as an ACP _client_ too — that is what the `task` tool is built on. `[agents.<name>]` with `command = "..."` spawns an ACP agent.
 
 `[agents.<name>]` lives in global or project config; "default" (fox-agent itself) is always available to `task` and cannot be rebound.
 

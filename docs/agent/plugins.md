@@ -85,7 +85,10 @@ const plugin = {
       rect: [0, 2, 40, 6],
       paint(p) {
         p.text(1, 0, `jobs: ${jobs()}`, S.text); // reading jobs() subscribes
-        const lines = p.wrap(summary, p.w - 2, { reserve: 2, keepLeadSpaces: true });
+        const lines = p.wrap(summary, p.w - 2, {
+          reserve: 2,
+          keepLeadSpaces: true,
+        });
         lines.forEach((line, i) => p.text(2, 1 + i, line, S.text));
       },
     },
@@ -108,14 +111,13 @@ Reading `p.w` or `p.h` subscribes the region to resizes, so a plugin never has t
 
 The previous contract handed `paint` a persistent handle to write into at any time, and called it exactly once. If your region stopped updating after upgrading, it was relying on that:
 
-| before | now |
-|---|---|
-| `paint` ran once; you wrote cells later | `paint` runs on every change to what it reads |
-| you kept the handle and pushed from a timer | write a `regionSignal`; the region repaints |
-| `paint` returned `false` to hide | just don't draw |
+| before                                      | now                                           |
+| ------------------------------------------- | --------------------------------------------- |
+| `paint` ran once; you wrote cells later     | `paint` runs on every change to what it reads |
+| you kept the handle and pushed from a timer | write a `regionSignal`; the region repaints   |
+| `paint` returned `false` to hide            | just don't draw                               |
 
 A region that owns no signals still works: it paints once and stays put.
-
 
 ## Why hooks are patch-based, not array-rewriting
 
@@ -125,7 +127,7 @@ A region that owns no signals still works: it paints once and stays put.
 
 - A tool named like an existing one **shadows** it (later registration wins) and the collision is warned.
 - A plugin tool needs no prompt work: `buildSystemPrompt` derives the roster from the live registry.
-- Registering a bundled *provider* name (`openai-compatible`, `openai-responses`, `anthropic`, `google`) is refused.
+- Registering a bundled _provider_ name (`openai-compatible`, `openai-responses`, `anthropic`, `google`) is refused.
 - A command colliding with a built-in never fires (warned).
 
 ## Bundled plugins

@@ -22,7 +22,8 @@ function stubStdin() {
   const s = process.stdin as unknown as Record<string, unknown>;
   const saved: Record<string, unknown> = {};
   const calls = { resume: 0, pause: 0, unref: 0, rawMode: [] as boolean[] };
-  for (const k of ["setRawMode", "resume", "pause", "unref", "isRaw"]) saved[k] = s[k];
+  for (const k of ["setRawMode", "resume", "pause", "unref", "isRaw"])
+    saved[k] = s[k];
   s.setRawMode = (v: boolean) => {
     calls.rawMode.push(v);
     return process.stdin;
@@ -191,26 +192,44 @@ describe("term: size reconciliation must not trust Bun's frozen stdout cache", (
   test("once the fd is owned, the ioctl answer wins even if stdout.columns disagrees", async () => {
     const { reconcileSize } = await import("../src/tui/term.ts");
     // booted at 80x24, user dragged the window to 120x40
-    expect(reconcileSize({ width: 120, height: 40 }, 80, 24, true)).toEqual({ width: 120, height: 40 });
+    expect(reconcileSize({ width: 120, height: 40 }, 80, 24, true)).toEqual({
+      width: 120,
+      height: 40,
+    });
     // the old rule returned 80x24 here — the "fox will not grow" bug
-    expect(reconcileSize({ width: 120, height: 40 }, 80, 24, false)).toEqual({ width: 80, height: 24 });
+    expect(reconcileSize({ width: 120, height: 40 }, 80, 24, false)).toEqual({
+      width: 80,
+      height: 24,
+    });
   });
 
   test("an owned fd reports the true size even when the cache says undefined", async () => {
     const { reconcileSize } = await import("../src/tui/term.ts");
-    expect(reconcileSize({ width: 100, height: 30 }, 0, 0, true)).toEqual({ width: 100, height: 30 });
+    expect(reconcileSize({ width: 100, height: 30 }, 0, 0, true)).toEqual({
+      width: 100,
+      height: 30,
+    });
   });
 
   test("without ownership the conservative smaller-wins rule still holds", async () => {
     const { reconcileSize } = await import("../src/tui/term.ts");
     // no ioctl answer at all: fall back to the JS view
-    expect(reconcileSize(null, 90, 25, false)).toEqual({ width: 90, height: 25 });
+    expect(reconcileSize(null, 90, 25, false)).toEqual({
+      width: 90,
+      height: 25,
+    });
     expect(reconcileSize(null, 0, 0, false)).toBeNull();
     // ioctl wider than the JS view (zoom / WSL relay): trust the smaller, and
     // clamp the height to the JS view too rather than mixing the two
-    expect(reconcileSize({ width: 120, height: 40 }, 100, 30, false)).toEqual({ width: 100, height: 30 });
+    expect(reconcileSize({ width: 120, height: 40 }, 100, 30, false)).toEqual({
+      width: 100,
+      height: 30,
+    });
     // JS view wider than ioctl: ioctl wins (never lay out wider than the tty)
-    expect(reconcileSize({ width: 100, height: 30 }, 120, 40, false)).toEqual({ width: 100, height: 30 });
+    expect(reconcileSize({ width: 100, height: 30 }, 120, 40, false)).toEqual({
+      width: 100,
+      height: 30,
+    });
   });
 });
 
@@ -233,7 +252,10 @@ describe("term: onResize reports single-dimension changes", () => {
       s.rows = 24;
       // Pinned size source: without it `safeSize` ioctls the REAL terminal, so
       // this test passed under a pipe and failed in every real tty.
-      const term = openTerm({ capture: false, size: () => ({ width: s.columns as number, height: s.rows as number }) });
+      const term = openTerm({
+        capture: false,
+        size: () => ({ width: s.columns as number, height: s.rows as number }),
+      });
       term.onResize((w, h) => seen.push(`${w}x${h}`));
       expect(seen).toEqual(["80x24"]); // the initial report, not a change
       s.rows = 40; // height only

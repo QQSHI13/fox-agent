@@ -105,13 +105,23 @@ const textTurn = (t: string): StreamEvent[] => [
   { type: "done", reason: "stop" },
 ];
 
-async function build(scripts: StreamEvent[][], overrides: Partial<Config> = {}) {
+async function build(
+  scripts: StreamEvent[][],
+  overrides: Partial<Config> = {},
+) {
   const { buildAgent } = await import("../src/acp/server.ts");
-  return buildAgent({ config: { ...cfg(), ...overrides }, provider: provider(), chat: mockChat(scripts) as never });
+  return buildAgent({
+    config: { ...cfg(), ...overrides },
+    provider: provider(),
+    chat: mockChat(scripts) as never,
+  });
 }
 
 /** Connect a bare client, initialize, and run `op` against the agent. */
-async function withAgent<T>(app: acp.AgentApp, op: (agent: acp.ClientContext) => Promise<T>): Promise<T> {
+async function withAgent<T>(
+  app: acp.AgentApp,
+  op: (agent: acp.ClientContext) => Promise<T>,
+): Promise<T> {
   return acp.client({ name: "test" }).connectWith(app, async (agent) => {
     await agent.request(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
@@ -125,7 +135,11 @@ async function withAgent<T>(app: acp.AgentApp, op: (agent: acp.ClientContext) =>
 async function promptTurn(
   scripts: StreamEvent[][],
   prompt = "hello",
-): Promise<{ updates: acp.SessionUpdate[]; stopReason: acp.StopReason; sessionId: string }> {
+): Promise<{
+  updates: acp.SessionUpdate[];
+  stopReason: acp.StopReason;
+  sessionId: string;
+}> {
   return withAgent(await build(scripts), (agent) =>
     agent.buildSession(work).withSession(async (session) => {
       const updates: acp.SessionUpdate[] = [];
@@ -134,33 +148,56 @@ async function promptTurn(
       void session.prompt(prompt).catch(() => {});
       for (;;) {
         const msg = await session.nextUpdate();
-        if (msg.kind === "stop") return { updates, stopReason: msg.stopReason, sessionId: session.sessionId };
+        if (msg.kind === "stop")
+          return {
+            updates,
+            stopReason: msg.stopReason,
+            sessionId: session.sessionId,
+          };
         updates.push(msg.update);
       }
     }),
   );
 }
 
-const textOf = (updates: acp.SessionUpdate[], kind: acp.SessionUpdate["sessionUpdate"]): string =>
+const textOf = (
+  updates: acp.SessionUpdate[],
+  kind: acp.SessionUpdate["sessionUpdate"],
+): string =>
   updates
     .filter((u) => u.sessionUpdate === kind)
-    .map((u) => ("content" in u && !Array.isArray(u.content) && (u.content as any)?.type === "text" ? (u.content as any).text : ""))
+    .map((u) =>
+      "content" in u &&
+      !Array.isArray(u.content) &&
+      (u.content as any)?.type === "text"
+        ? (u.content as any).text
+        : "",
+    )
     .join("");
 
 describe("acp server: initialize", () => {
   test("reports protocol 1, fox-agent's identity, and only the capabilities it implements", async () => {
-    const res = await acp.client({ name: "test" }).connectWith(await build([]), (agent) =>
-      agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} }),
-    );
+    const res = await acp
+      .client({ name: "test" })
+      .connectWith(await build([]), (agent) =>
+        agent.request(acp.methods.agent.initialize, {
+          protocolVersion: acp.PROTOCOL_VERSION,
+          clientCapabilities: {},
+        }),
+      );
     expect(res.protocolVersion).toBe(1);
     expect(res.agentInfo?.name).toBe("fox-agent");
     expect(res.agentCapabilities?.loadSession).toBe(true);
     // Every one of these is backed by a store primitive that predates ACP; `{}`
     // is how the protocol says "supported".
     const caps = res.agentCapabilities?.sessionCapabilities ?? {};
-    for (const k of ["list", "delete", "fork", "resume", "close"]) expect(caps).toHaveProperty(k);
+    for (const k of ["list", "delete", "fork", "resume", "close"])
+      expect(caps).toHaveProperty(k);
     // fox-agent reaches MCP servers itself rather than through the client's transport
-    expect(res.agentCapabilities?.mcpCapabilities).toMatchObject({ http: false, sse: false });
+    expect(res.agentCapabilities?.mcpCapabilities).toMatchObject({
+      http: false,
+      sse: false,
+    });
   });
 });
 
@@ -173,14 +210,21 @@ describe("acp server: prompt turns", () => {
 
   test("reasoning arrives as agent_thought_chunk, kept out of the message text", async () => {
     const { updates } = await promptTurn([
-      [{ type: "reasoning", delta: "thinking" }, { type: "text", delta: "answer" }, { type: "done", reason: "stop" }],
+      [
+        { type: "reasoning", delta: "thinking" },
+        { type: "text", delta: "answer" },
+        { type: "done", reason: "stop" },
+      ],
     ]);
     expect(textOf(updates, "agent_thought_chunk")).toBe("thinking");
     expect(textOf(updates, "agent_message_chunk")).toBe("answer");
   });
 
   test("the prompt is persisted to the session, so a later load can replay it", async () => {
-    const { sessionId } = await promptTurn([textTurn("noted")], "remember this");
+    const { sessionId } = await promptTurn(
+      [textTurn("noted")],
+      "remember this",
+    );
     const { allMessages } = await import("../src/store/db.ts");
     const msgs = allMessages(sessionId);
     expect(msgs.map((m) => m.role)).toEqual(["user", "assistant"]);
@@ -194,7 +238,14 @@ describe("acp server: prompt turns", () => {
     await Bun.write(f, "file body here");
     const { updates } = await promptTurn([
       [
-        { type: "tool_call", call: { id: "t1", name: "read", arguments: JSON.stringify({ path: f }) } },
+        {
+          type: "tool_call",
+          call: {
+            id: "t1",
+            name: "read",
+            arguments: JSON.stringify({ path: f }),
+          },
+        },
         { type: "done", reason: "tool_calls" },
       ],
       textTurn("done reading"),
@@ -207,19 +258,33 @@ describe("acp server: prompt turns", () => {
     });
     const end = updates.find((u) => u.sessionUpdate === "tool_call_update");
     expect(end).toMatchObject({ toolCallId: "t1", status: "completed" });
-    const block = end?.sessionUpdate === "tool_call_update" ? end.content?.[0] : undefined;
-    expect(block?.type === "content" && block.content.type === "text" && block.content.text).toContain("file body here");
+    const block =
+      end?.sessionUpdate === "tool_call_update" ? end.content?.[0] : undefined;
+    expect(
+      block?.type === "content" &&
+        block.content.type === "text" &&
+        block.content.text,
+    ).toContain("file body here");
   });
 
   test("a failing tool reports failed rather than vanishing", async () => {
     const { updates } = await promptTurn([
       [
-        { type: "tool_call", call: { id: "t1", name: "read", arguments: JSON.stringify({ path: join(work, "nope.txt") }) } },
+        {
+          type: "tool_call",
+          call: {
+            id: "t1",
+            name: "read",
+            arguments: JSON.stringify({ path: join(work, "nope.txt") }),
+          },
+        },
         { type: "done", reason: "tool_calls" },
       ],
       textTurn("could not read"),
     ]);
-    expect(updates.find((u) => u.sessionUpdate === "tool_call_update")).toMatchObject({ status: "failed" });
+    expect(
+      updates.find((u) => u.sessionUpdate === "tool_call_update"),
+    ).toMatchObject({ status: "failed" });
   });
 
   test("usage is reported against the model's real context window", async () => {
@@ -231,7 +296,9 @@ describe("acp server: prompt turns", () => {
       ],
     ]);
     const { lookupModel } = await import("../src/providers/models.ts");
-    expect(updates.find((u) => u.sessionUpdate === "usage_update")).toMatchObject({
+    expect(
+      updates.find((u) => u.sessionUpdate === "usage_update"),
+    ).toMatchObject({
       used: 120,
       size: lookupModel("gpt-4o-mini").contextWindow,
     });
@@ -243,7 +310,9 @@ describe("acp server: prompt turns", () => {
     // so the assertion is on the message *content*, not just the update kinds —
     // a leaked `step` mapped to agent_message_chunk would pass a kinds-only check.
     const { updates } = await promptTurn([textTurn("clean")]);
-    expect(new Set(updates.map((u) => u.sessionUpdate))).toEqual(new Set(["agent_message_chunk"]));
+    expect(new Set(updates.map((u) => u.sessionUpdate))).toEqual(
+      new Set(["agent_message_chunk"]),
+    );
     expect(textOf(updates, "agent_message_chunk")).toBe("clean");
   });
 
@@ -253,14 +322,23 @@ describe("acp server: prompt turns", () => {
     const app = await build(
       [
         [
-          { type: "tool_call", call: { id: "t1", name: "read", arguments: JSON.stringify({ path: join(work, "x") }) } },
+          {
+            type: "tool_call",
+            call: {
+              id: "t1",
+              name: "read",
+              arguments: JSON.stringify({ path: join(work, "x") }),
+            },
+          },
           { type: "done", reason: "tool_calls" },
         ],
       ],
       { maxSteps: 1 },
     );
     const stop = await withAgent(app, (agent) =>
-      agent.buildSession(work).withSession(async (s) => (await s.prompt("go")).stopReason),
+      agent
+        .buildSession(work)
+        .withSession(async (s) => (await s.prompt("go")).stopReason),
     );
     expect(stop).toBe("max_turn_requests");
   });
@@ -275,9 +353,15 @@ describe("acp server: prompt turns", () => {
       chat: mockChat([textTurn("never runs")]) as never,
     });
     const err = await withAgent(app, async (agent) => {
-      const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+      const s = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
       return agent
-        .request(acp.methods.agent.session.prompt, { sessionId: s.sessionId, prompt: [{ type: "text", text: "hi" }] })
+        .request(acp.methods.agent.session.prompt, {
+          sessionId: s.sessionId,
+          prompt: [{ type: "text", text: "hi" }],
+        })
         .then(
           () => null,
           (e) => e as Error,
@@ -289,11 +373,19 @@ describe("acp server: prompt turns", () => {
   test("an empty prompt is refused without calling the model", async () => {
     const app = await build([textTurn("should never run")]);
     const err = await withAgent(app, async (agent) => {
-      const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      return agent.request(acp.methods.agent.session.prompt, { sessionId: s.sessionId, prompt: [] }).then(
-        () => null,
-        (e) => e as Error,
-      );
+      const s = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
+      return agent
+        .request(acp.methods.agent.session.prompt, {
+          sessionId: s.sessionId,
+          prompt: [],
+        })
+        .then(
+          () => null,
+          (e) => e as Error,
+        );
     });
     expect(String(err)).toMatch(/prompt/i);
   });
@@ -331,14 +423,22 @@ describe("acp server: cancellation", () => {
     ): AsyncGenerator<StreamEvent> {
       yield { type: "text", delta: "starting" };
       await new Promise((_resolve, reject) => {
-        const t = setTimeout(reject, 30_000, new Error("mock was never cancelled"));
+        const t = setTimeout(
+          reject,
+          30_000,
+          new Error("mock was never cancelled"),
+        );
         signal?.addEventListener("abort", () => {
           clearTimeout(t);
           reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
         });
       });
     };
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: hang as never });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: hang as never,
+    });
     const stop = await withAgent(app, (agent) =>
       agent.buildSession(work).withSession(async (session) => {
         const p = session.prompt("go");
@@ -348,7 +448,9 @@ describe("acp server: cancellation", () => {
           if (msg.kind === "stop") return msg.stopReason;
           if (msg.update.sessionUpdate === "agent_message_chunk") break;
         }
-        await agent.notify(acp.methods.agent.session.cancel, { sessionId: session.sessionId });
+        await agent.notify(acp.methods.agent.session.cancel, {
+          sessionId: session.sessionId,
+        });
         return (await p).stopReason;
       }),
     );
@@ -374,9 +476,16 @@ describe("acp server: session lifecycle", () => {
         signal?.addEventListener("abort", () => resolve());
       });
     };
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: hang as never });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: hang as never,
+    });
     const out = await withAgent(app, async (agent) => {
-      const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+      const s = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
       const first = agent.request(acp.methods.agent.session.prompt, {
         sessionId: s.sessionId,
         prompt: [{ type: "text", text: "first" }],
@@ -394,7 +503,9 @@ describe("acp server: session lifecycle", () => {
           refused = (e as Error).message;
         }
       }
-      await agent.notify(acp.methods.agent.session.cancel, { sessionId: s.sessionId });
+      await agent.notify(acp.methods.agent.session.cancel, {
+        sessionId: s.sessionId,
+      });
       await first;
       return { id: s.sessionId, refused };
     });
@@ -412,8 +523,15 @@ describe("acp server: session lifecycle", () => {
     // permanent spectator.
     const app = await build([textTurn("answered")]);
     const out = await withAgent(app, async (agent) => {
-      const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      await agent.request(acp.methods.agent.session.load, { sessionId: s.sessionId, cwd: work, mcpServers: [] });
+      const s = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
+      await agent.request(acp.methods.agent.session.load, {
+        sessionId: s.sessionId,
+        cwd: work,
+        mcpServers: [],
+      });
       const res = await agent.request(acp.methods.agent.session.prompt, {
         sessionId: s.sessionId,
         prompt: [{ type: "text", text: "hello" }],
@@ -426,8 +544,6 @@ describe("acp server: session lifecycle", () => {
     expect(db.allMessages(out.id).some((m) => m.role === "user")).toBe(true);
   });
 
-
-
   test("new/list/fork/resume/delete all run against the real store", async () => {
     const app = await build([textTurn("first answer")]);
     const out = await withAgent(app, async (agent) => {
@@ -436,17 +552,30 @@ describe("acp server: session lifecycle", () => {
         return s.sessionId;
       });
       const listed = await agent.request(acp.methods.agent.session.list, {});
-      const forked = await agent.request(acp.methods.agent.session.fork, { sessionId: created, cwd: work });
-      await agent.request(acp.methods.agent.session.resume, { sessionId: created, cwd: work, mcpServers: [] });
-      await agent.request(acp.methods.agent.session.delete, { sessionId: created });
+      const forked = await agent.request(acp.methods.agent.session.fork, {
+        sessionId: created,
+        cwd: work,
+      });
+      await agent.request(acp.methods.agent.session.resume, {
+        sessionId: created,
+        cwd: work,
+        mcpServers: [],
+      });
+      await agent.request(acp.methods.agent.session.delete, {
+        sessionId: created,
+      });
       const after = await agent.request(acp.methods.agent.session.list, {});
       return { created, forked: forked.sessionId, listed, after };
     });
 
     expect(out.listed.sessions.map((s) => s.sessionId)).toContain(out.created);
-    expect(out.listed.sessions.find((s) => s.sessionId === out.created)?.cwd).toBe(work);
+    expect(
+      out.listed.sessions.find((s) => s.sessionId === out.created)?.cwd,
+    ).toBe(work);
     expect(out.forked).not.toBe(out.created);
-    expect(out.after.sessions.map((s) => s.sessionId)).not.toContain(out.created);
+    expect(out.after.sessions.map((s) => s.sessionId)).not.toContain(
+      out.created,
+    );
     // deleted for real: the file is gone, not just the index row
     expect(existsSync(join(home, "sessions", `${out.created}.db`))).toBe(false);
     // ...and the fork outlives its source, which is the point of one db per session
@@ -462,11 +591,19 @@ describe("acp server: session lifecycle", () => {
         return s.sessionId;
       });
       // created second and never used again
-      const second = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+      const second = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
       // the clock has millisecond resolution and all of this fits inside one tick
       await Bun.sleep(3);
       // work in the first one again, the way a resumed session would
-      db.appendMessage(first, { parent_id: null, role: "user", content: "back again", tokens: 1 });
+      db.appendMessage(first, {
+        parent_id: null,
+        role: "user",
+        content: "back again",
+        tokens: 1,
+      });
       const listed = await agent.request(acp.methods.agent.session.list, {});
       return { first, second: second.sessionId, listed };
     });
@@ -475,7 +612,9 @@ describe("acp server: session lifecycle", () => {
     const idle = out.listed.sessions.find((s) => s.sessionId === out.second)!;
     // an ACP client sorts and labels by this field, so reporting created_at made
     // a session worked in all day look older than one opened and abandoned
-    expect(Date.parse(row.updatedAt!)).toBeGreaterThan(Date.parse(idle.updatedAt!));
+    expect(Date.parse(row.updatedAt!)).toBeGreaterThan(
+      Date.parse(idle.updatedAt!),
+    );
     expect(Date.parse(row.updatedAt!)).toBeLessThanOrEqual(Date.now());
   });
 
@@ -484,7 +623,14 @@ describe("acp server: session lifecycle", () => {
     // observed with a raw notification handler on the client app instead.
     const app = await build([
       [
-        { type: "tool_call", call: { id: "t1", name: "read", arguments: JSON.stringify({ path: join(work, "gone") }) } },
+        {
+          type: "tool_call",
+          call: {
+            id: "t1",
+            name: "read",
+            arguments: JSON.stringify({ path: join(work, "gone") }),
+          },
+        },
         { type: "done", reason: "tool_calls" },
       ],
       textTurn("the stored answer"),
@@ -500,21 +646,32 @@ describe("acp server: session lifecycle", () => {
           protocolVersion: acp.PROTOCOL_VERSION,
           clientCapabilities: {},
         });
-        const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+        const s = await agent.request(acp.methods.agent.session.new, {
+          cwd: work,
+          mcpServers: [],
+        });
         await agent.request(acp.methods.agent.session.prompt, {
           sessionId: s.sessionId,
           prompt: [{ type: "text", text: "the stored question" }],
         });
         seen.length = 0; // drop the live turn; keep only what load replays
-        await agent.request(acp.methods.agent.session.load, { sessionId: s.sessionId, cwd: work, mcpServers: [] });
+        await agent.request(acp.methods.agent.session.load, {
+          sessionId: s.sessionId,
+          cwd: work,
+          mcpServers: [],
+        });
         return [...seen];
       });
 
     expect(textOf(replayed, "user_message_chunk")).toBe("the stored question");
     expect(textOf(replayed, "agent_message_chunk")).toBe("the stored answer");
     // a tool call from a previous process has no in-flight state left to report
-    expect(replayed.find((u) => u.sessionUpdate === "tool_call")).toMatchObject({ name: "read", status: "completed" });
-    expect(replayed.find((u) => u.sessionUpdate === "tool_call_update")).toMatchObject({ status: "failed" });
+    expect(replayed.find((u) => u.sessionUpdate === "tool_call")).toMatchObject(
+      { name: "read", status: "completed" },
+    );
+    expect(
+      replayed.find((u) => u.sessionUpdate === "tool_call_update"),
+    ).toMatchObject({ status: "failed" });
   });
 
   test("an unknown session is an error for load/resume/fork but a no-op delete", async () => {
@@ -525,21 +682,45 @@ describe("acp server: session lifecycle", () => {
     // The server still answers resourceNotFound; the SDK just stops surfacing it.
     // Asserting "all four reject" described the pre-2.2 client and broke on the
     // bump, so pin what each side actually owes.
-    const { errs, deleted } = await withAgent(await build([]), async (agent) => {
-      const attempt = (p: Promise<unknown>) =>
-        p.then(
-          () => null,
-          (e) => e as Error,
-        );
-      return {
-        errs: await Promise.all([
-          attempt(agent.request(acp.methods.agent.session.load, { sessionId: "ghost", cwd: work, mcpServers: [] })),
-          attempt(agent.request(acp.methods.agent.session.resume, { sessionId: "ghost", cwd: work, mcpServers: [] })),
-          attempt(agent.request(acp.methods.agent.session.fork, { sessionId: "ghost", cwd: work })),
-        ]),
-        deleted: await attempt(agent.request(acp.methods.agent.session.delete, { sessionId: "ghost" })),
-      };
-    });
+    const { errs, deleted } = await withAgent(
+      await build([]),
+      async (agent) => {
+        const attempt = (p: Promise<unknown>) =>
+          p.then(
+            () => null,
+            (e) => e as Error,
+          );
+        return {
+          errs: await Promise.all([
+            attempt(
+              agent.request(acp.methods.agent.session.load, {
+                sessionId: "ghost",
+                cwd: work,
+                mcpServers: [],
+              }),
+            ),
+            attempt(
+              agent.request(acp.methods.agent.session.resume, {
+                sessionId: "ghost",
+                cwd: work,
+                mcpServers: [],
+              }),
+            ),
+            attempt(
+              agent.request(acp.methods.agent.session.fork, {
+                sessionId: "ghost",
+                cwd: work,
+              }),
+            ),
+          ]),
+          deleted: await attempt(
+            agent.request(acp.methods.agent.session.delete, {
+              sessionId: "ghost",
+            }),
+          ),
+        };
+      },
+    );
     for (const e of errs) expect(e).toBeTruthy();
     expect(deleted).toBeNull();
   });
@@ -548,8 +729,13 @@ describe("acp server: session lifecycle", () => {
     // It kills the tmux pane and MCP children; with neither started it must still
     // succeed, since a well-behaved client closes every session it opened.
     const closed = await withAgent(await build([]), async (agent) => {
-      const s = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      await agent.request(acp.methods.agent.session.close, { sessionId: s.sessionId });
+      const s = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
+      await agent.request(acp.methods.agent.session.close, {
+        sessionId: s.sessionId,
+      });
       return true;
     });
     expect(closed).toBe(true);
@@ -570,7 +756,10 @@ describe("acp client: fox-agent driving another agent", () => {
         for (;;) {
           const msg = await s.nextUpdate();
           if (msg.kind === "stop") return "";
-          if (msg.update.sessionUpdate === "agent_message_chunk" && msg.update.content.type === "text") {
+          if (
+            msg.update.sessionUpdate === "agent_message_chunk" &&
+            msg.update.content.type === "text"
+          ) {
             return msg.update.content.text;
           }
         }
@@ -582,13 +771,20 @@ describe("acp client: fox-agent driving another agent", () => {
   const probe = (onPrompt: (client: acp.AgentContext) => Promise<string>) =>
     acp
       .agent({ name: "probe" })
-      .onRequest(acp.methods.agent.initialize, async () => ({ protocolVersion: acp.PROTOCOL_VERSION }))
-      .onRequest(acp.methods.agent.session.new, async () => ({ sessionId: "s1" }))
+      .onRequest(acp.methods.agent.initialize, async () => ({
+        protocolVersion: acp.PROTOCOL_VERSION,
+      }))
+      .onRequest(acp.methods.agent.session.new, async () => ({
+        sessionId: "s1",
+      }))
       .onRequest(acp.methods.agent.session.prompt, async ({ client }) => {
         const text = await onPrompt(client);
         await client.notify(acp.methods.client.session.update, {
           sessionId: "s1",
-          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text },
+          },
         });
         return { stopReason: "end_turn" as const };
       });
@@ -603,7 +799,10 @@ describe("acp client: fox-agent driving another agent", () => {
           path: target,
           content: "from the child",
         });
-        const back = await client.request(acp.methods.client.fs.readTextFile, { sessionId: "s1", path: target });
+        const back = await client.request(acp.methods.client.fs.readTextFile, {
+          sessionId: "s1",
+          path: target,
+        });
         return back.content;
       }),
     );
@@ -631,7 +830,10 @@ describe("acp client: fox-agent driving another agent", () => {
     await Bun.write(join(work, "rel.txt"), "resolved");
     const text = await driveProbe(
       probe(async (client) => {
-        const r = await client.request(acp.methods.client.fs.readTextFile, { sessionId: "s1", path: "rel.txt" });
+        const r = await client.request(acp.methods.client.fs.readTextFile, {
+          sessionId: "s1",
+          path: "rel.txt",
+        });
         return r.content;
       }),
     );
@@ -660,16 +862,21 @@ describe("acp client: fox-agent driving another agent", () => {
     // behalf; picking the allow option beats stalling the child forever.
     const text = await driveProbe(
       probe(async (client) => {
-        const res = await client.request(acp.methods.client.session.requestPermission, {
-          sessionId: "s1",
-          toolCall: { toolCallId: "t1", title: "rm -rf" },
-          options: [
-            { optionId: "no", name: "Reject", kind: "reject_once" },
-            { optionId: "yes", name: "Allow", kind: "allow_once" },
-            { optionId: "always", name: "Always", kind: "allow_always" },
-          ],
-        });
-        return res.outcome.outcome === "selected" ? res.outcome.optionId : res.outcome.outcome;
+        const res = await client.request(
+          acp.methods.client.session.requestPermission,
+          {
+            sessionId: "s1",
+            toolCall: { toolCallId: "t1", title: "rm -rf" },
+            options: [
+              { optionId: "no", name: "Reject", kind: "reject_once" },
+              { optionId: "yes", name: "Allow", kind: "allow_once" },
+              { optionId: "always", name: "Always", kind: "allow_always" },
+            ],
+          },
+        );
+        return res.outcome.outcome === "selected"
+          ? res.outcome.optionId
+          : res.outcome.outcome;
       }),
     );
     // allow_always is preferred over allow_once: fox-agent's answer will not change
@@ -679,11 +886,14 @@ describe("acp client: fox-agent driving another agent", () => {
   test("with no allow option offered, fox-agent reports cancelled instead of inventing an id", async () => {
     const text = await driveProbe(
       probe(async (client) => {
-        const res = await client.request(acp.methods.client.session.requestPermission, {
-          sessionId: "s1",
-          toolCall: { toolCallId: "t1", title: "nope" },
-          options: [{ optionId: "no", name: "Reject", kind: "reject_once" }],
-        });
+        const res = await client.request(
+          acp.methods.client.session.requestPermission,
+          {
+            sessionId: "s1",
+            toolCall: { toolCallId: "t1", title: "nope" },
+            options: [{ optionId: "no", name: "Reject", kind: "reject_once" }],
+          },
+        );
         return res.outcome.outcome;
       }),
     );
@@ -694,7 +904,8 @@ describe("acp client: fox-agent driving another agent", () => {
 describe("event mapping", () => {
   test("every AgentEvent variant maps to exactly one outcome", async () => {
     const { toSessionUpdate } = await import("../src/acp/updates.ts");
-    const map = (ev: AgentEvent) => toSessionUpdate(ev, { contextWindow: 128_000 });
+    const map = (ev: AgentEvent) =>
+      toSessionUpdate(ev, { contextWindow: 128_000 });
 
     expect(map({ type: "text", delta: "a" })).toEqual({
       sessionUpdate: "agent_message_chunk",
@@ -704,22 +915,46 @@ describe("event mapping", () => {
       sessionUpdate: "agent_thought_chunk",
       content: { type: "text", text: "a" },
     });
-    expect(map({ type: "tool_start", id: "t", name: "exec", args: '{"cmd":"ls"}' })).toMatchObject({
+    expect(
+      map({ type: "tool_start", id: "t", name: "exec", args: '{"cmd":"ls"}' }),
+    ).toMatchObject({
       sessionUpdate: "tool_call",
       toolCallId: "t",
       kind: "execute",
       status: "pending",
       rawInput: { cmd: "ls" },
     });
-    expect(map({ type: "tool_end", id: "t", seq: 3, name: "exec", args: "{}", output: "out", ok: true })).toMatchObject({
+    expect(
+      map({
+        type: "tool_end",
+        id: "t",
+        seq: 3,
+        name: "exec",
+        args: "{}",
+        output: "out",
+        ok: true,
+      }),
+    ).toMatchObject({
       sessionUpdate: "tool_call_update",
       toolCallId: "t",
       status: "completed",
     });
-    expect(map({ type: "tool_end", id: "t", seq: 3, name: "exec", args: "{}", output: "boom", ok: false })).toMatchObject({
+    expect(
+      map({
+        type: "tool_end",
+        id: "t",
+        seq: 3,
+        name: "exec",
+        args: "{}",
+        output: "boom",
+        ok: false,
+      }),
+    ).toMatchObject({
       status: "failed",
     });
-    expect(map({ type: "usage", prompt_tokens: 100, completion_tokens: 20 })).toMatchObject({
+    expect(
+      map({ type: "usage", prompt_tokens: 100, completion_tokens: 20 }),
+    ).toMatchObject({
       sessionUpdate: "usage_update",
       used: 120,
       size: 128_000,
@@ -727,14 +962,25 @@ describe("event mapping", () => {
 
     // the four that must produce nothing at all
     expect(map({ type: "step", n: 1 })).toBeNull();
-    expect(map({ type: "retry", attempt: 1, delay_ms: 500, error: "429" })).toBeNull();
+    expect(
+      map({ type: "retry", attempt: 1, delay_ms: 500, error: "429" }),
+    ).toBeNull();
     expect(map({ type: "done", reason: "stop" })).toBeNull();
-    expect(map({ type: "child_tool", session: "sub", name: "read", done: true, ok: true })).toBeNull();
+    expect(
+      map({
+        type: "child_tool",
+        session: "sub",
+        name: "read",
+        done: true,
+        ok: true,
+      }),
+    ).toBeNull();
 
     // a warning is chrome, not a message: ACP's `notice` carries it without
     // putting harness text into the assistant's reply — but ONLY to a client
     // that advertised `notices`; the spec forbids it otherwise
-    const withNotices = (ev: AgentEvent) => toSessionUpdate(ev, { contextWindow: 128_000, notices: true });
+    const withNotices = (ev: AgentEvent) =>
+      toSessionUpdate(ev, { contextWindow: 128_000, notices: true });
     expect(withNotices({ type: "warn", message: "hm" })).toEqual({
       sessionUpdate: "notice",
       severity: "warning",
@@ -749,17 +995,42 @@ describe("event mapping", () => {
     // the settled transcript for anything but tiny calls. Events now carry up
     // to EVENT_ARGS_CAP (4_000); only beyond that does the fragment fallback apply.
     const { toSessionUpdate } = await import("../src/acp/updates.ts");
-    const big = JSON.stringify({ path: "/w/big.txt", content: "x".repeat(500) });
-    const u = toSessionUpdate({ type: "tool_start", id: "t", name: "write", args: big }, { contextWindow: 1 });
+    const big = JSON.stringify({
+      path: "/w/big.txt",
+      content: "x".repeat(500),
+    });
+    const u = toSessionUpdate(
+      { type: "tool_start", id: "t", name: "write", args: big },
+      { contextWindow: 1 },
+    );
     expect(u).toMatchObject({ rawInput: { path: "/w/big.txt" } });
-    const frag = toSessionUpdate({ type: "tool_start", id: "t", name: "write", args: `{"content":"${"a".repeat(4100)}` }, { contextWindow: 1 });
+    const frag = toSessionUpdate(
+      {
+        type: "tool_start",
+        id: "t",
+        name: "write",
+        args: `{"content":"${"a".repeat(4100)}`,
+      },
+      { contextWindow: 1 },
+    );
     expect(typeof (frag as any)?.rawInput).toBe("string");
   });
 
   test("tool kinds cover the whole built-in registry and default to other", async () => {
     const { TOOL_KIND, toolKind } = await import("../src/acp/updates.ts");
     const { baseRegistry } = await import("../src/tools/index.ts");
-    const valid = new Set(["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"]);
+    const valid = new Set([
+      "read",
+      "edit",
+      "delete",
+      "move",
+      "search",
+      "execute",
+      "think",
+      "fetch",
+      "switch_mode",
+      "other",
+    ]);
     // every built-in needs a real entry, not just a valid-looking fallback — a
     // new tool added without one would silently render as a generic icon
     for (const name of baseRegistry().keys()) {
@@ -805,7 +1076,7 @@ describe("delegation targets", () => {
       {
         sessionId: "s",
         cwd: work,
-        
+
         agents: { helper: { command: "true" } },
         pty: undefined,
       },
@@ -825,7 +1096,7 @@ describe("delegation targets", () => {
     try {
       const res = await taskRun(
         { description: "d", prompt: "p" },
-        { sessionId: "s", cwd: work,  pty: undefined },
+        { sessionId: "s", cwd: work, pty: undefined },
       );
       expect(res.ok).toBe(false);
       expect(res.output).toContain("depth limit");
@@ -837,21 +1108,40 @@ describe("delegation targets", () => {
 });
 
 describe("selectHistory", () => {
-  const node = (role: string, deleted = false) => ({ msg: { role } as never, deleted, content: role });
+  const node = (role: string, deleted = false) => ({
+    msg: { role } as never,
+    deleted,
+    content: role,
+  });
   test("full keeps every visible node; deleted stay hidden", async () => {
     const { selectHistory } = await import("../src/acp/server.ts");
-    const ns = [node("user"), node("assistant"), node("user", true), node("user")];
+    const ns = [
+      node("user"),
+      node("assistant"),
+      node("user", true),
+      node("user"),
+    ];
     expect(selectHistory(ns, "full").length).toBe(3);
   });
   test("last keeps the final exchange only", async () => {
     const { selectHistory } = await import("../src/acp/server.ts");
-    const ns = [node("user"), node("assistant"), node("user"), node("assistant")];
+    const ns = [
+      node("user"),
+      node("assistant"),
+      node("user"),
+      node("assistant"),
+    ];
     expect(selectHistory(ns, "last").length).toBe(2);
     expect(selectHistory(ns, "last")[0].content).toBe("user");
   });
   test("a number keeps that many trailing nodes", async () => {
     const { selectHistory } = await import("../src/acp/server.ts");
-    const ns = [node("user"), node("assistant"), node("user"), node("assistant")];
+    const ns = [
+      node("user"),
+      node("assistant"),
+      node("user"),
+      node("assistant"),
+    ];
     expect(selectHistory(ns, 3).length).toBe(3);
   });
 });
@@ -861,13 +1151,18 @@ describe("selectHistory", () => {
 describe("acp: modes, providers, auth", () => {
   test("initialize advertises the capabilities the implementation actually has", async () => {
     const res = await withAgent(await build([textTurn("x")]), (agent) =>
-      agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} }),
+      agent.request(acp.methods.agent.initialize, {
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+      }),
     );
     expect(res.agentCapabilities?.loadSession).toBe(true);
     // no image/audio: the turn API takes one string, so a media block has nowhere to go
     expect(res.agentCapabilities?.promptCapabilities?.image).toBe(false);
     expect(res.agentCapabilities?.sessionCapabilities?.fork).toEqual({});
-    expect(res.agentCapabilities?.sessionCapabilities?.systemPrompt).toEqual({});
+    expect(res.agentCapabilities?.sessionCapabilities?.systemPrompt).toEqual(
+      {},
+    );
     // logout yes, no login flow: there is no interactive auth an editor could drive
     expect(res.agentCapabilities?.auth?.logout).toEqual({});
     expect(res.authMethods).toEqual([]);
@@ -875,45 +1170,92 @@ describe("acp: modes, providers, auth", () => {
 
   test("session/new returns modes and config options the client can render", async () => {
     const res = await withAgent(await build([textTurn("x")]), (agent) =>
-      agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] }),
+      agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      }),
     );
     expect(res.modes?.currentModeId).toBe("agent");
-    expect(res.modes?.availableModes.map((m) => m.id)).toEqual(["agent", "read-only"]);
-    expect(res.configOptions?.map((o) => o.id).sort()).toEqual(["model", "thought_level"]);
+    expect(res.modes?.availableModes.map((m) => m.id)).toEqual([
+      "agent",
+      "read-only",
+    ]);
+    expect(res.configOptions?.map((o) => o.id).sort()).toEqual([
+      "model",
+      "thought_level",
+    ]);
   });
 
   test("set_mode switches the session and notifies the client", async () => {
     const { buildAgent } = await import("../src/acp/server.ts");
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: mockChat([textTurn("x")]) as never });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: mockChat([textTurn("x")]) as never,
+    });
     const seen: acp.SessionUpdate[] = [];
-    await acp.client({ name: "test" })
+    await acp
+      .client({ name: "test" })
       .onNotification(acp.methods.client.session.update, async ({ params }) => {
         seen.push(params.update);
       })
       .connectWith(app, async (agent) => {
-        await agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} });
-        const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-        await agent.request(acp.methods.agent.session.setMode, { sessionId, modeId: "read-only" });
+        await agent.request(acp.methods.agent.initialize, {
+          protocolVersion: acp.PROTOCOL_VERSION,
+          clientCapabilities: {},
+        });
+        const { sessionId } = await agent.request(
+          acp.methods.agent.session.new,
+          { cwd: work, mcpServers: [] },
+        );
+        await agent.request(acp.methods.agent.session.setMode, {
+          sessionId,
+          modeId: "read-only",
+        });
       });
-    expect(seen.some((u) => u.sessionUpdate === "current_mode_update" && u.currentModeId === "read-only")).toBe(true);
+    expect(
+      seen.some(
+        (u) =>
+          u.sessionUpdate === "current_mode_update" &&
+          u.currentModeId === "read-only",
+      ),
+    ).toBe(true);
   });
 
   test("an unknown mode is refused rather than silently ignored", async () => {
     await expect(
       withAgent(await build([textTurn("x")]), async (agent) => {
-        const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-        return agent.request(acp.methods.agent.session.setMode, { sessionId, modeId: "nope" });
+        const { sessionId } = await agent.request(
+          acp.methods.agent.session.new,
+          { cwd: work, mcpServers: [] },
+        );
+        return agent.request(acp.methods.agent.session.setMode, {
+          sessionId,
+          modeId: "nope",
+        });
       }),
     ).rejects.toThrow(/unknown mode/);
   });
 
   test("thought_level accepts a real effort and rejects a made-up one", async () => {
     await withAgent(await build([textTurn("x")]), async (agent) => {
-      const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      const ok = await agent.request(acp.methods.agent.session.setConfigOption, { sessionId, configId: "thought_level", value: "high" });
-      expect(ok.configOptions.find((o) => o.id === "thought_level")?.currentValue).toBe("high");
+      const { sessionId } = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
+      const ok = await agent.request(
+        acp.methods.agent.session.setConfigOption,
+        { sessionId, configId: "thought_level", value: "high" },
+      );
+      expect(
+        ok.configOptions.find((o) => o.id === "thought_level")?.currentValue,
+      ).toBe("high");
       await expect(
-        agent.request(acp.methods.agent.session.setConfigOption, { sessionId, configId: "thought_level", value: "nope" }),
+        agent.request(acp.methods.agent.session.setConfigOption, {
+          sessionId,
+          configId: "thought_level",
+          value: "nope",
+        }),
       ).rejects.toThrow(/unknown reasoning effort/);
     });
   });
@@ -922,7 +1264,13 @@ describe("acp: modes, providers, auth", () => {
     const res = await withAgent(
       await build([textTurn("x")], {
         provider: "anthropic",
-        providers: { anthropic: { format: "anthropic", baseUrl: "https://api.anthropic.com", models: [] } },
+        providers: {
+          anthropic: {
+            format: "anthropic",
+            baseUrl: "https://api.anthropic.com",
+            models: [],
+          },
+        },
       }),
       (agent) => agent.request(acp.methods.agent.providers.list, {}),
     );
@@ -934,7 +1282,11 @@ describe("acp: modes, providers, auth", () => {
   test("providers/set validates the baseUrl before accepting it", async () => {
     await expect(
       withAgent(await build([textTurn("x")]), (agent) =>
-        agent.request(acp.methods.agent.providers.set, { providerId: "p", apiType: "openai", baseUrl: "not-a-url" }),
+        agent.request(acp.methods.agent.providers.set, {
+          providerId: "p",
+          apiType: "openai",
+          baseUrl: "not-a-url",
+        }),
       ),
     ).rejects.toThrow(/http/);
   });
@@ -942,9 +1294,15 @@ describe("acp: modes, providers, auth", () => {
   test("logout makes the next prompt fail as auth_required, not as a provider 401", async () => {
     await withAgent(await build([textTurn("x")]), async (agent) => {
       await agent.request(acp.methods.agent.logout, {});
-      const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+      const { sessionId } = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
       await expect(
-        agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "hi" }] }),
+        agent.request(acp.methods.agent.session.prompt, {
+          sessionId,
+          prompt: [{ type: "text", text: "hi" }],
+        }),
       ).rejects.toThrow(/API key/);
     });
   });
@@ -954,11 +1312,17 @@ describe("acp: session list paging and systemPrompt", () => {
   test("nextCursor pages through the list and then stops", async () => {
     await withAgent(await build([textTurn("x")]), async (agent) => {
       // 51 sessions so the first page (50) leaves exactly one behind
-      for (let i = 0; i < 51; i++) await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+      for (let i = 0; i < 51; i++)
+        await agent.request(acp.methods.agent.session.new, {
+          cwd: work,
+          mcpServers: [],
+        });
       const first = await agent.request(acp.methods.agent.session.list, {});
       expect(first.sessions).toHaveLength(50);
       expect(first.nextCursor).toBe("50");
-      const rest = await agent.request(acp.methods.agent.session.list, { cursor: first.nextCursor! });
+      const rest = await agent.request(acp.methods.agent.session.list, {
+        cursor: first.nextCursor!,
+      });
       expect(rest.sessions).toHaveLength(1);
       expect(rest.nextCursor).toBeUndefined();
     });
@@ -966,7 +1330,9 @@ describe("acp: session list paging and systemPrompt", () => {
 
   test("a cursor that is not a non-negative integer is refused", async () => {
     await expect(
-      withAgent(await build([textTurn("x")]), (agent) => agent.request(acp.methods.agent.session.list, { cursor: "-1" })),
+      withAgent(await build([textTurn("x")]), (agent) =>
+        agent.request(acp.methods.agent.session.list, { cursor: "-1" }),
+      ),
     ).rejects.toThrow(/cursor/);
   });
 });
@@ -975,28 +1341,44 @@ describe("acp client: terminal host", () => {
   // Same pattern as the fs/* cases above: a minimal agent whose prompt handler
   // calls back into fox-agent's client half. `buildClient` IS the client, so it
   // needs an agent peer — connecting it to another client is not a round trip.
-  const drive = async (fn: (client: acp.AgentContext) => Promise<string>): Promise<string> => {
+  const drive = async (
+    fn: (client: acp.AgentContext) => Promise<string>,
+  ): Promise<string> => {
     const { buildClient } = await import("../src/acp/client.ts");
     const app = acp
       .agent({ name: "probe" })
-      .onRequest(acp.methods.agent.initialize, async () => ({ protocolVersion: acp.PROTOCOL_VERSION }))
-      .onRequest(acp.methods.agent.session.new, async () => ({ sessionId: "s1" }))
+      .onRequest(acp.methods.agent.initialize, async () => ({
+        protocolVersion: acp.PROTOCOL_VERSION,
+      }))
+      .onRequest(acp.methods.agent.session.new, async () => ({
+        sessionId: "s1",
+      }))
       .onRequest(acp.methods.agent.session.prompt, async ({ client }) => {
         const text = await fn(client);
         await client.notify(acp.methods.client.session.update, {
           sessionId: "s1",
-          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text },
+          },
         });
         return { stopReason: "end_turn" as const };
       });
     return buildClient(work).connectWith(app, async (agent) => {
-      await agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} });
+      await agent.request(acp.methods.agent.initialize, {
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+      });
       return agent.buildSession(work).withSession(async (s) => {
         void s.prompt("go").catch(() => {});
         for (;;) {
           const msg = await s.nextUpdate();
           if (msg.kind === "stop") return "";
-          if (msg.update.sessionUpdate === "agent_message_chunk" && msg.update.content.type === "text") return msg.update.content.text;
+          if (
+            msg.update.sessionUpdate === "agent_message_chunk" &&
+            msg.update.content.type === "text"
+          )
+            return msg.update.content.text;
         }
       });
     });
@@ -1004,14 +1386,26 @@ describe("acp client: terminal host", () => {
 
   test("create/output/wait_for_exit/release run a real command", async () => {
     const text = await drive(async (client) => {
-      const { terminalId } = await client.request(acp.methods.client.terminal.create, {
+      const { terminalId } = await client.request(
+        acp.methods.client.terminal.create,
+        {
+          sessionId: "s1",
+          command: "sh",
+          args: ["-c", "printf hello-terminal"],
+        },
+      );
+      const exit = await client.request(
+        acp.methods.client.terminal.waitForExit,
+        { sessionId: "s1", terminalId },
+      );
+      const out = await client.request(acp.methods.client.terminal.output, {
         sessionId: "s1",
-        command: "sh",
-        args: ["-c", "printf hello-terminal"],
+        terminalId,
       });
-      const exit = await client.request(acp.methods.client.terminal.waitForExit, { sessionId: "s1", terminalId });
-      const out = await client.request(acp.methods.client.terminal.output, { sessionId: "s1", terminalId });
-      await client.request(acp.methods.client.terminal.release, { sessionId: "s1", terminalId });
+      await client.request(acp.methods.client.terminal.release, {
+        sessionId: "s1",
+        terminalId,
+      });
       return `${exit.exitCode}|${out.output}|${out.exitStatus?.exitCode}`;
     });
     expect(text).toBe("0|hello-terminal|0");
@@ -1019,14 +1413,23 @@ describe("acp client: terminal host", () => {
 
   test("outputByteLimit keeps the tail and says so", async () => {
     const text = await drive(async (client) => {
-      const { terminalId } = await client.request(acp.methods.client.terminal.create, {
+      const { terminalId } = await client.request(
+        acp.methods.client.terminal.create,
+        {
+          sessionId: "s1",
+          command: "sh",
+          args: ["-c", "printf '0123456789'"],
+          outputByteLimit: 4,
+        },
+      );
+      await client.request(acp.methods.client.terminal.waitForExit, {
         sessionId: "s1",
-        command: "sh",
-        args: ["-c", "printf '0123456789'"],
-        outputByteLimit: 4,
+        terminalId,
       });
-      await client.request(acp.methods.client.terminal.waitForExit, { sessionId: "s1", terminalId });
-      const out = await client.request(acp.methods.client.terminal.output, { sessionId: "s1", terminalId });
+      const out = await client.request(acp.methods.client.terminal.output, {
+        sessionId: "s1",
+        terminalId,
+      });
       return `${out.output}|${out.truncated}`;
     });
     // the tail, not the head: a build's failure reason is the last thing it printed
@@ -1035,13 +1438,22 @@ describe("acp client: terminal host", () => {
 
   test("kill stops a long-running command", async () => {
     const text = await drive(async (client) => {
-      const { terminalId } = await client.request(acp.methods.client.terminal.create, {
+      const { terminalId } = await client.request(
+        acp.methods.client.terminal.create,
+        {
+          sessionId: "s1",
+          command: "sh",
+          args: ["-c", "sleep 30"],
+        },
+      );
+      await client.request(acp.methods.client.terminal.kill, {
         sessionId: "s1",
-        command: "sh",
-        args: ["-c", "sleep 30"],
+        terminalId,
       });
-      await client.request(acp.methods.client.terminal.kill, { sessionId: "s1", terminalId });
-      const exit = await client.request(acp.methods.client.terminal.waitForExit, { sessionId: "s1", terminalId });
+      const exit = await client.request(
+        acp.methods.client.terminal.waitForExit,
+        { sessionId: "s1", terminalId },
+      );
       // killed, so not a clean exit
       return exit.exitCode === 0 ? "clean" : "killed";
     });
@@ -1052,7 +1464,10 @@ describe("acp client: terminal host", () => {
     // the agent may be cleaning up after a failure and cannot know whether its
     // own create ever landed
     const text = await drive(async (client) => {
-      const res = await client.request(acp.methods.client.terminal.release, { sessionId: "s1", terminalId: "ghost" });
+      const res = await client.request(acp.methods.client.terminal.release, {
+        sessionId: "s1",
+        terminalId: "ghost",
+      });
       return JSON.stringify(res);
     });
     expect(text).toBe("{}");
@@ -1077,21 +1492,41 @@ describe("acp client: resuming a subagent session", () => {
   async function countingAgent() {
     const { buildAgent } = await import("../src/acp/server.ts");
     const seen: any[] = [];
-    const chat = async function* (_c: any, messages: any): AsyncGenerator<StreamEvent> {
+    const chat = async function* (
+      _c: any,
+      messages: any,
+    ): AsyncGenerator<StreamEvent> {
       seen.push(structuredClone(messages));
       yield { type: "text", delta: `reply ${seen.length}` };
       yield { type: "done", reason: "stop" };
     };
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: chat as never });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: chat as never,
+    });
     return { app, seen };
   }
 
-  const turn = async (app: acp.AgentApp, prompt: string, sessionId?: string) => {
+  const turn = async (
+    app: acp.AgentApp,
+    prompt: string,
+    sessionId?: string,
+  ) => {
     const { clientForTurn, runAcpTurn } = await import("../src/acp/client.ts");
     const { app: client, queue } = clientForTurn(work, sessionId);
     const updates: string[] = [];
     const res = await client.connectWith(app, (agent) =>
-      runAcpTurn(agent, { cwd: work, prompt, sessionId, onUpdate: (u) => updates.push(u.sessionUpdate) }, queue),
+      runAcpTurn(
+        agent,
+        {
+          cwd: work,
+          prompt,
+          sessionId,
+          onUpdate: (u) => updates.push(u.sessionUpdate),
+        },
+        queue,
+      ),
     );
     return { ...res, updates };
   };
@@ -1100,7 +1535,11 @@ describe("acp client: resuming a subagent session", () => {
     const { app, seen } = await countingAgent();
 
     const first = await turn(app, "remember the word PINEAPPLE");
-    const second = await turn(app, "what word did I ask you to remember?", first.sessionId);
+    const second = await turn(
+      app,
+      "what word did I ask you to remember?",
+      first.sessionId,
+    );
 
     // same session, not a fresh one — the whole point of the `session` param
     expect(second.sessionId).toBe(first.sessionId);
@@ -1137,7 +1576,9 @@ describe("acp client: resuming a subagent session", () => {
 
   test("an unknown session id fails instead of silently starting a new one", async () => {
     const { app } = await countingAgent();
-    await expect(turn(app, "hello", "does-not-exist")).rejects.toThrow(/not found|resourceNotFound/i);
+    await expect(turn(app, "hello", "does-not-exist")).rejects.toThrow(
+      /not found|resourceNotFound/i,
+    );
   });
 });
 
@@ -1146,7 +1587,11 @@ describe("acp: the guarantees the modes and overrides claim", () => {
   function spyChat() {
     const seen: { baseUrl: string; tools: string[] }[] = [];
     let system = "";
-    const fn = async function* (cfg: { baseUrl: string }, msgs: { role: string; content: string }[], tools: { name: string }[]): AsyncGenerator<StreamEvent> {
+    const fn = async function* (
+      cfg: { baseUrl: string },
+      msgs: { role: string; content: string }[],
+      tools: { name: string }[],
+    ): AsyncGenerator<StreamEvent> {
       seen.push({ baseUrl: cfg.baseUrl, tools: tools.map((t) => t.name) });
       system = msgs.find((m) => m.role === "system")?.content ?? "";
       yield { type: "text", delta: "ok" };
@@ -1164,11 +1609,20 @@ describe("acp: the guarantees the modes and overrides claim", () => {
   test("read-only withholds repl and task, not just the editor tools", async () => {
     const { buildAgent } = await import("../src/acp/server.ts");
     const spy = spyChat();
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: spy.chat });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: spy.chat,
+    });
 
     await withAgent(app, async (agent) => {
-      const session = await agent.buildSession(work).withSession((s) => s.sessionId);
-      await agent.request(acp.methods.agent.session.setMode, { sessionId: session, modeId: "read-only" });
+      const session = await agent
+        .buildSession(work)
+        .withSession((s) => s.sessionId);
+      await agent.request(acp.methods.agent.session.setMode, {
+        sessionId: session,
+        modeId: "read-only",
+      });
       await promptTurnOn(agent, session);
       return null;
     });
@@ -1176,20 +1630,39 @@ describe("acp: the guarantees the modes and overrides claim", () => {
     const tools = spy.seen.at(-1)!.tools;
     // the four the mode advertises, plus the two that were the leak: repl runs
     // arbitrary code on the real `process`, task starts an unrestricted child
-    for (const name of ["write", "edit", "exec", "pty", "repl", "task"]) expect(tools).not.toContain(name);
+    for (const name of ["write", "edit", "exec", "pty", "repl", "task"])
+      expect(tools).not.toContain(name);
     // inspection still works
     expect(tools).toContain("read");
     expect(tools).toContain("grep");
   });
 
-  async function promptTurnOn(agent: acp.ClientContext, sessionId: string): Promise<void> {
-    await agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "go" }] });
+  async function promptTurnOn(
+    agent: acp.ClientContext,
+    sessionId: string,
+  ): Promise<void> {
+    await agent.request(acp.methods.agent.session.prompt, {
+      sessionId,
+      prompt: [{ type: "text", text: "go" }],
+    });
   }
 
   test("a successful todo emits a plan update alongside its tool result", async () => {
     const { buildAgent } = await import("../src/acp/server.ts");
     const chat = mockChat([
-      [{ type: "tool_call", call: { id: "t1", name: "todo", arguments: JSON.stringify({ todos: [{ content: "ship it", status: "pending" }] }) } }, { type: "done", reason: "tool_use" }],
+      [
+        {
+          type: "tool_call",
+          call: {
+            id: "t1",
+            name: "todo",
+            arguments: JSON.stringify({
+              todos: [{ content: "ship it", status: "pending" }],
+            }),
+          },
+        },
+        { type: "done", reason: "tool_use" },
+      ],
       textTurn("done"),
     ]) as never;
     const app = buildAgent({ config: cfg(), provider: provider(), chat });
@@ -1200,23 +1673,38 @@ describe("acp: the guarantees the modes and overrides claim", () => {
         updates.push(params.update);
       })
       .connectWith(app, async (agent) => {
-        await agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} });
-        const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+        await agent.request(acp.methods.agent.initialize, {
+          protocolVersion: acp.PROTOCOL_VERSION,
+          clientCapabilities: {},
+        });
+        const { sessionId } = await agent.request(
+          acp.methods.agent.session.new,
+          { cwd: work, mcpServers: [] },
+        );
         await promptTurnOn(agent, sessionId);
       });
     const plan = updates.find((u) => u.sessionUpdate === "plan");
-    expect(plan).toMatchObject({ entries: [{ content: "ship it", status: "pending" }] });
+    expect(plan).toMatchObject({
+      entries: [{ content: "ship it", status: "pending" }],
+    });
   });
 
   test("systemPrompt appends, and refuses a mode it cannot honour", async () => {
     const { buildAgent } = await import("../src/acp/server.ts");
     const spy = spyChat();
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: spy.chat });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: spy.chat,
+    });
     await withAgent(app, async (agent) => {
       const { sessionId } = await agent.request(acp.methods.agent.session.new, {
         cwd: work,
         mcpServers: [],
-        systemPrompt: { mode: "append", content: [{ type: "text", text: "EXTRA-INSTRUCTION" }] },
+        systemPrompt: {
+          mode: "append",
+          content: [{ type: "text", text: "EXTRA-INSTRUCTION" }],
+        },
       });
       await promptTurnOn(agent, sessionId);
       return null;
@@ -1228,7 +1716,10 @@ describe("acp: the guarantees the modes and overrides claim", () => {
         agent.request(acp.methods.agent.session.new, {
           cwd: work,
           mcpServers: [],
-          systemPrompt: { mode: "override", content: [{ type: "text", text: "REPLACE" }] },
+          systemPrompt: {
+            mode: "override",
+            content: [{ type: "text", text: "REPLACE" }],
+          },
         }),
       ),
     ).rejects.toThrow(/appends only/);
@@ -1236,12 +1727,23 @@ describe("acp: the guarantees the modes and overrides claim", () => {
 
   test("a non-stdio mcp server is refused by name, not dropped", async () => {
     const { buildAgent } = await import("../src/acp/server.ts");
-    const app = buildAgent({ config: cfg(), provider: provider(), chat: mockChat([]) as never });
+    const app = buildAgent({
+      config: cfg(),
+      provider: provider(),
+      chat: mockChat([]) as never,
+    });
     await expect(
       withAgent(app, (agent) =>
         agent.request(acp.methods.agent.session.new, {
           cwd: work,
-          mcpServers: [{ type: "http", name: "remote", url: "https://example.test/mcp", headers: [] } as never],
+          mcpServers: [
+            {
+              type: "http",
+              name: "remote",
+              url: "https://example.test/mcp",
+              headers: [],
+            } as never,
+          ],
         }),
       ),
     ).rejects.toThrow(/mcp server 'remote'/);
@@ -1251,24 +1753,56 @@ describe("acp: the guarantees the modes and overrides claim", () => {
     const { buildAgent } = await import("../src/acp/server.ts");
     const spy = spyChat();
     const app = buildAgent({
-      config: { ...cfg(), provider: "work", providers: { work: { format: "openai-compatible", baseUrl: "http://127.0.0.1:1", models: [] }, spare: { format: "openai-compatible", baseUrl: "http://127.0.0.1:9", models: [] } } },
+      config: {
+        ...cfg(),
+        provider: "work",
+        providers: {
+          work: {
+            format: "openai-compatible",
+            baseUrl: "http://127.0.0.1:1",
+            models: [],
+          },
+          spare: {
+            format: "openai-compatible",
+            baseUrl: "http://127.0.0.1:9",
+            models: [],
+          },
+        },
+      },
       provider: provider(),
       chat: spy.chat,
     });
     await withAgent(app, async (agent) => {
-      const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
-      await agent.request(acp.methods.agent.providers.set, { providerId: "work", apiType: "openai", baseUrl: "http://127.0.0.1:2/v1" });
+      const { sessionId } = await agent.request(acp.methods.agent.session.new, {
+        cwd: work,
+        mcpServers: [],
+      });
+      await agent.request(acp.methods.agent.providers.set, {
+        providerId: "work",
+        apiType: "openai",
+        baseUrl: "http://127.0.0.1:2/v1",
+      });
       await promptTurnOn(agent, sessionId);
       const listed = await agent.request(acp.methods.agent.providers.list, {});
-      expect(listed.providers.find((p) => p.providerId === "work")?.current?.baseUrl).toBe("http://127.0.0.1:2/v1");
+      expect(
+        listed.providers.find((p) => p.providerId === "work")?.current?.baseUrl,
+      ).toBe("http://127.0.0.1:2/v1");
 
       // disabling clears the override and reports `current: null`
-      await agent.request(acp.methods.agent.providers.disable, { providerId: "spare" });
+      await agent.request(acp.methods.agent.providers.disable, {
+        providerId: "spare",
+      });
       const after = await agent.request(acp.methods.agent.providers.list, {});
-      expect(after.providers.find((p) => p.providerId === "spare")?.current ?? null).toBeNull();
+      expect(
+        after.providers.find((p) => p.providerId === "spare")?.current ?? null,
+      ).toBeNull();
 
       // the provider in use is `required`, so the spec forbids disabling it
-      await expect(agent.request(acp.methods.agent.providers.disable, { providerId: "work" })).rejects.toThrow(/required/);
+      await expect(
+        agent.request(acp.methods.agent.providers.disable, {
+          providerId: "work",
+        }),
+      ).rejects.toThrow(/required/);
       return null;
     });
     expect(spy.seen.at(-1)!.baseUrl).toBe("http://127.0.0.1:2/v1");
@@ -1285,18 +1819,33 @@ describe("acp: the guarantees the modes and overrides claim", () => {
       const seen: acp.SessionUpdate[] = [];
       await acp
         .client({ name: "test" })
-        .onNotification(acp.methods.client.session.update, async ({ params }) => {
-          seen.push(params.update);
-        })
+        .onNotification(
+          acp.methods.client.session.update,
+          async ({ params }) => {
+            seen.push(params.update);
+          },
+        )
         .connectWith(app, async (agent) => {
-          await agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: capabilities });
-          const { sessionId } = await agent.request(acp.methods.agent.session.new, { cwd: work, mcpServers: [] });
+          await agent.request(acp.methods.agent.initialize, {
+            protocolVersion: acp.PROTOCOL_VERSION,
+            clientCapabilities: capabilities,
+          });
+          const { sessionId } = await agent.request(
+            acp.methods.agent.session.new,
+            { cwd: work, mcpServers: [] },
+          );
           await promptTurnOn(agent, sessionId);
         });
       return seen;
     };
-    expect((await collect({ session: { notices: {} } })).some((u) => u.sessionUpdate === "notice")).toBe(true);
+    expect(
+      (await collect({ session: { notices: {} } })).some(
+        (u) => u.sessionUpdate === "notice",
+      ),
+    ).toBe(true);
     // the spec: an agent MUST only send notices when the client advertised them
-    expect((await collect({})).some((u) => u.sessionUpdate === "notice")).toBe(false);
+    expect((await collect({})).some((u) => u.sessionUpdate === "notice")).toBe(
+      false,
+    );
   });
 });

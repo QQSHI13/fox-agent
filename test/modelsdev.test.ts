@@ -20,11 +20,15 @@ afterEach(() => {
 });
 
 const cache = (providers: unknown) =>
-  writeFileSync(join(dir, "models.dev.json"), JSON.stringify({ at: Date.now(), providers }));
+  writeFileSync(
+    join(dir, "models.dev.json"),
+    JSON.stringify({ at: Date.now(), providers }),
+  );
 
 describe("models.dev catalog", () => {
   test("no cache means static presets", async () => {
-    const { providerPresets, loadCatalog } = await import("../src/providers/modelsdev.ts");
+    const { providerPresets, loadCatalog } =
+      await import("../src/providers/modelsdev.ts");
     expect(loadCatalog()).toBeNull();
     const ids = providerPresets().map((p) => p.id);
     expect(ids[0]).toBe("openai");
@@ -34,10 +38,39 @@ describe("models.dev catalog", () => {
 
   test("lookupModel merges every provider's record for the same model", async () => {
     cache([
-      { id: "aaa-reseller", name: "A", api: "http://a/v1", env: [], format: "openai-compatible",
-        models: [{ id: "foo-1", name: "foo", context: 100_000, output: 8_000, inputs: ["image"] }] },
-      { id: "zzz-source", name: "Z", api: "http://z/v1", env: [], format: "openai-compatible",
-        models: [{ id: "foo-1", name: "foo", context: 200_000, output: 16_000, reasoning: true, inputs: ["image", "audio"] }] },
+      {
+        id: "aaa-reseller",
+        name: "A",
+        api: "http://a/v1",
+        env: [],
+        format: "openai-compatible",
+        models: [
+          {
+            id: "foo-1",
+            name: "foo",
+            context: 100_000,
+            output: 8_000,
+            inputs: ["image"],
+          },
+        ],
+      },
+      {
+        id: "zzz-source",
+        name: "Z",
+        api: "http://z/v1",
+        env: [],
+        format: "openai-compatible",
+        models: [
+          {
+            id: "foo-1",
+            name: "foo",
+            context: 200_000,
+            output: 16_000,
+            reasoning: true,
+            inputs: ["image", "audio"],
+          },
+        ],
+      },
     ]);
     const { lookupModel } = await import("../src/providers/models.ts");
     // F2 made the catalog parse async (off the startup path) — wait for it to

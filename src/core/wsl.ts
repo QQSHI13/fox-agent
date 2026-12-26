@@ -25,7 +25,9 @@ function hasEnvMarker(env: NodeJS.ProcessEnv): boolean {
  * including when the env markers have been scrubbed. Overridable for tests so
  * the suite is host-independent (a bare-Linux CI runner has no real marker).
  */
-function hasProcMarker(procVersion: string | null = readProcVersion()): boolean {
+function hasProcMarker(
+  procVersion: string | null = readProcVersion(),
+): boolean {
   return !!procVersion && /microsoft|wsl/i.test(procVersion);
 }
 
@@ -40,7 +42,10 @@ function readProcVersion(): string | null {
 let cached: boolean | null = null;
 
 /** Cached: the kernel cannot change under a running process. */
-export function isWSL(env: NodeJS.ProcessEnv = process.env, procVersion?: string | null): boolean {
+export function isWSL(
+  env: NodeJS.ProcessEnv = process.env,
+  procVersion?: string | null,
+): boolean {
   if (cached === null) cached = hasEnvMarker(env) || hasProcMarker(procVersion);
   return cached;
 }
@@ -57,6 +62,8 @@ export function resetWslCache(): void {
  * Only meaningful on WSL; on a remote or container session the client terminal
  * is what matters, and that is handled separately by the caller.
  */
-export function isWindowsTerminal(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isWindowsTerminal(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   return Boolean(env.WT_SESSION);
 }

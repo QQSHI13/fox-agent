@@ -8,7 +8,17 @@ export type { Style };
 function rgb(hex?: string): number {
   if (!hex) return 0;
   const h = hex.replace("#", "");
-  return parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16) || 0;
+  return (
+    parseInt(
+      h.length === 3
+        ? h
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : h,
+      16,
+    ) || 0
+  );
 }
 
 export function charWidth(cp: number): number {
@@ -89,7 +99,12 @@ export class Screen {
    * allocating a map per restyle call.
    */
   private rsCur = new Int32Array(4).fill(-1);
-  private rsBg: (string | undefined)[] = [undefined, undefined, undefined, undefined];
+  private rsBg: (string | undefined)[] = [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ];
   private rsOut = new Int32Array(4).fill(-1);
   private rsNext = 0;
   private _lastDirty = false;
@@ -126,7 +141,8 @@ export class Screen {
    */
   restyleId(cur: number, bg: string): number {
     for (let i = 0; i < 4; i++) {
-      if (this.rsOut[i] >= 0 && this.rsCur[i] === cur && this.rsBg[i] === bg) return this.rsOut[i];
+      if (this.rsOut[i] >= 0 && this.rsCur[i] === cur && this.rsBg[i] === bg)
+        return this.rsOut[i];
     }
     const out = this.sgr({ ...(this.styles[cur] ?? {}), bg });
     const slot = this.rsNext;
@@ -165,7 +181,6 @@ export class Screen {
   markAllDirty(): void {
     this.dirtyRows.fill(1);
   }
-
 
   // ---- planes ----
   // Regions paint into their own cell buffers; composite() folds them into
@@ -317,7 +332,12 @@ export class Screen {
       // showed up as stale text around CJK and not around ASCII. Sentinel
       // values are above the Unicode ceiling (0x10FFFF) so no real character
       // can collide with them.
-      const code = ch === undefined ? 0xffffffff : ch === "" ? 0xfffffffe : ch.codePointAt(0)!;
+      const code =
+        ch === undefined
+          ? 0xffffffff
+          : ch === ""
+            ? 0xfffffffe
+            : ch.codePointAt(0)!;
       h = (h ^ code) >>> 0;
       h = (h * 16777619) >>> 0;
       h = (h ^ this.sty[base + x]) >>> 0;
@@ -543,7 +563,10 @@ export class Screen {
       this.term.write(out);
       if (process.env.FOX_AGENT_TRACE) {
         try {
-          require("node:fs").appendFileSync(process.env.FOX_AGENT_TRACE, out + "\x00FLUSH\x00");
+          require("node:fs").appendFileSync(
+            process.env.FOX_AGENT_TRACE,
+            out + "\x00FLUSH\x00",
+          );
         } catch {}
       }
     }
@@ -620,7 +643,10 @@ export class PushCompositor extends Screen {
     let running = false;
     let queued = false;
     const run = async (): Promise<void> => {
-      if (running) { queued = true; return; }
+      if (running) {
+        queued = true;
+        return;
+      }
       running = true;
       try {
         do {
@@ -632,7 +658,9 @@ export class PushCompositor extends Screen {
         running = false;
       }
     };
-    return () => { void run(); };
+    return () => {
+      void run();
+    };
   }
 
   /**
@@ -653,8 +681,16 @@ export class PushCompositor extends Screen {
   private deriveRunning = false;
   private deriveQueued = false;
 
-  async pushFrame<T>(derive: () => T, stamp: (fr: T) => void, onLanded: () => void, onError?: (e: unknown) => void): Promise<void> {
-    if (this.deriveRunning) { this.deriveQueued = true; return; }
+  async pushFrame<T>(
+    derive: () => T,
+    stamp: (fr: T) => void,
+    onLanded: () => void,
+    onError?: (e: unknown) => void,
+  ): Promise<void> {
+    if (this.deriveRunning) {
+      this.deriveQueued = true;
+      return;
+    }
     this.deriveRunning = true;
     try {
       do {
@@ -707,7 +743,11 @@ export class Plane {
    */
   clip: [number, number, number, number] | null = null;
 
-  constructor(public readonly name: string, public z: number, private scr: Screen) {
+  constructor(
+    public readonly name: string,
+    public z: number,
+    private scr: Screen,
+  ) {
     this.chars = new Array(scr.w * scr.h).fill(undefined);
     this.sty = new Uint16Array(scr.w * scr.h).fill(scr.defaultStyle());
     this.touched = new Uint8Array(scr.h);
@@ -798,8 +838,6 @@ export class Plane {
     // the touched bit and the grid damage at write time, and by dropPlane()'s
     // full invalidation when the region goes away.
   }
-
-
 
   text(x: number, y: number, str: string, st: number): number {
     const w = this.scr.w;
@@ -922,7 +960,16 @@ function sgrOf(s: Style): string {
   return out;
 }
 
-const NAMED: Record<string, number> = { black: 0, red: 1, green: 2, yellow: 3, blue: 4, magenta: 5, cyan: 6, white: 7 };
+const NAMED: Record<string, number> = {
+  black: 0,
+  red: 1,
+  green: 2,
+  yellow: 3,
+  blue: 4,
+  magenta: 5,
+  cyan: 6,
+  white: 7,
+};
 function ansiColor(name: string, bg: boolean): string {
   const base = NAMED[name];
   if (base !== undefined) return `\x1b[${bg ? 4 : 3}${base}m`;

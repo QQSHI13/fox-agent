@@ -9,7 +9,14 @@
 //
 // Kept separate from plugins.test.ts so the relocation lane owns its own file.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "../src/core/events.ts";
@@ -39,7 +46,13 @@ afterEach(async () => {
 });
 
 function provider(): ProviderConfig {
-  return { baseUrl: "http://127.0.0.1:1", apiKey: "sk-test", model: "test-model", provider: "openai-compatible", requestTimeoutMs: 0 };
+  return {
+    baseUrl: "http://127.0.0.1:1",
+    apiKey: "sk-test",
+    model: "test-model",
+    provider: "openai-compatible",
+    requestTimeoutMs: 0,
+  };
 }
 
 function scripted(): ChatFn {
@@ -63,7 +76,13 @@ describe("relocated config plugin paths", () => {
     );
     writeFileSync(
       join(configDir, "relocated-plugin.plugin.json"),
-      JSON.stringify({ id: "relocated", version: "1.0.0", entry: "relocated-plugin.ts", permissions: [], contributes: { hooks: ["onSessionStart"] } }),
+      JSON.stringify({
+        id: "relocated",
+        version: "1.0.0",
+        entry: "relocated-plugin.ts",
+        permissions: [],
+        contributes: { hooks: ["onSessionStart"] },
+      }),
     );
     writeFileSync(configPath, `plugins = ["./relocated-plugin.ts"]\n`);
 
@@ -85,8 +104,13 @@ describe("relocated config plugin paths", () => {
       events.push(ev);
     }
 
-    const warns = events.filter((e) => e.type === "warn") as Extract<AgentEvent, { type: "warn" }>[];
-    expect(warns.map((w) => w.message).join("\n")).not.toContain("relocated-plugin");
+    const warns = events.filter((e) => e.type === "warn") as Extract<
+      AgentEvent,
+      { type: "warn" }
+    >[];
+    expect(warns.map((w) => w.message).join("\n")).not.toContain(
+      "relocated-plugin",
+    );
     expect(existsSync(marker)).toBe(true);
     expect(readFileSync(marker, "utf8")).toBe("yes");
   }, 30_000);

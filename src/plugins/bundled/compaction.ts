@@ -10,11 +10,23 @@
 // ordinary hook, which is the whole point. Disable it like any plugin, or set
 // `compaction = false` to keep it loaded but inert.
 
-import type { FoxPlugin, BeforeContextContext, PluginCommandContext } from "../types.ts";
-import type { ChatFn, ChatMessage, ProviderConfig } from "../../providers/types.ts";
+import type {
+  FoxPlugin,
+  BeforeContextContext,
+  PluginCommandContext,
+} from "../types.ts";
+import type {
+  ChatFn,
+  ChatMessage,
+  ProviderConfig,
+} from "../../providers/types.ts";
 import type { ViewOp } from "../../store/db.ts";
 import { applyViewOps, getSession } from "../../store/db.ts";
-import { dropViewCache, projectView, visibleNodes } from "../../context/view.ts";
+import {
+  dropViewCache,
+  projectView,
+  visibleNodes,
+} from "../../context/view.ts";
 
 /** Version stamped on the replace ops this plugin derives, so replay can tell a
  *  harness fold from a deliberate `ctx` edit (see ReplaceOp.version) and prune
@@ -86,16 +98,29 @@ interface Node {
 /** One cheap completion that condenses a run of nodes. Throws on a failed call
  *  so the caller decides: the auto hook swallows it (never breaks a turn), the
  *  command reports it. */
-async function summarize(chat: ChatFn, provider: ProviderConfig, model: string, nodes: Node[]): Promise<string> {
+async function summarize(
+  chat: ChatFn,
+  provider: ProviderConfig,
+  model: string,
+  nodes: Node[],
+): Promise<string> {
   // serialize compactly; the point is to spend few tokens deciding what to keep
-  const lines = nodes.map((n) => `${n.role}: ${(n.content ?? "").trim() || "(no text)"}`);
+  const lines = nodes.map(
+    (n) => `${n.role}: ${(n.content ?? "").trim() || "(no text)"}`,
+  );
   let block = lines.join("\n");
   // a bigger history is cut from the tail, keeping the earliest turns (mission,
   // first decisions) — the recent turns stay verbatim outside the fold
-  if (block.length > SUMMARY_INPUT_CHARS) block = block.slice(0, SUMMARY_INPUT_CHARS) + "\n…(earlier turns omitted; the most recent are kept verbatim separately)";
+  if (block.length > SUMMARY_INPUT_CHARS)
+    block =
+      block.slice(0, SUMMARY_INPUT_CHARS) +
+      "\n…(earlier turns omitted; the most recent are kept verbatim separately)";
   const msgs: ChatMessage[] = [
     { role: "system", content: SUMMARY_SYSTEM },
-    { role: "user", content: `Here is the conversation to condense:\n\n${block}` },
+    {
+      role: "user",
+      content: `Here is the conversation to condense:\n\n${block}`,
+    },
   ];
   let text = "";
   // the summary model rides on the provider config (ChatFn takes no per-call model)
@@ -107,7 +132,11 @@ async function summarize(chat: ChatFn, provider: ProviderConfig, model: string, 
   return trimmed.slice(0, SUMMARY_MAX_CHARS);
 }
 
-function summaryHeader(foldedTurns: number, firstSeq: number, lastSeq: number): string {
+function summaryHeader(
+  foldedTurns: number,
+  firstSeq: number,
+  lastSeq: number,
+): string {
   return `[Summary of ${foldedTurns} earlier turn(s), compacted from transcript rows ${firstSeq}–${lastSeq}. The full detail is preserved — /undo restores it.]\n\n`;
 }
 
@@ -141,7 +170,12 @@ async function buildFold(
     foldedTurns = oldSet.filter((n) => n.role === "user").length;
     const summary = await summarize(chat, provider, model, oldSet);
     // replace the first folded node with the summary, delete the rest in one op
-    ops.push({ kind: "replace", id: first.seq, content: summaryHeader(foldedTurns, first.seq, last.seq) + summary, version: COMPACTION_VERSION });
+    ops.push({
+      kind: "replace",
+      id: first.seq,
+      content: summaryHeader(foldedTurns, first.seq, last.seq) + summary,
+      version: COMPACTION_VERSION,
+    });
     const rest = oldSet.slice(1).map((n) => n.seq);
     if (rest.length) ops.push({ kind: "delete", ids: rest });
   }
@@ -150,7 +184,14 @@ async function buildFold(
   if (hard) {
     for (const n of kept) {
       if (n.role === "tool" && n.content.length > EMERGENCY_TOOL_CHARS) {
-        ops.push({ kind: "replace", id: n.seq, content: n.content.slice(0, EMERGENCY_TOOL_CHARS) + `\n\n…[truncated by compaction to relieve context pressure; full output in /ctx or /undo]`, version: COMPACTION_VERSION });
+        ops.push({
+          kind: "replace",
+          id: n.seq,
+          content:
+            n.content.slice(0, EMERGENCY_TOOL_CHARS) +
+            `\n\n…[truncated by compaction to relieve context pressure; full output in /ctx or /undo]`,
+          version: COMPACTION_VERSION,
+        });
       }
     }
   }
@@ -169,10 +210,19 @@ export const compactionPlugin: FoxPlugin = {
       const stage = ctx.budget.stage;
       if (stage !== "warn" && stage !== "ctxOnly") return;
       const hard = stage === "ctxOnly";
-      const keepTurns = hard ? KEEP_TURNS_HARD : (ctx.config.compactKeepTurns ?? DEFAULT_KEEP_TURNS);
+      const keepTurns = hard
+        ? KEEP_TURNS_HARD
+        : (ctx.config.compactKeepTurns ?? DEFAULT_KEEP_TURNS);
       const model = ctx.config.compactModel ?? ctx.provider.model;
       // a failed summary must never break the turn — just skip compaction this step
-      const plan = await buildFold(ctx.chat, ctx.provider, model, ctx.nodes, keepTurns, hard).catch(() => null);
+      const plan = await buildFold(
+        ctx.chat,
+        ctx.provider,
+        model,
+        ctx.nodes,
+        keepTurns,
+        hard,
+      ).catch(() => null);
       if (!plan) return;
       return { ops: plan.ops };
     },
@@ -180,21 +230,40 @@ export const compactionPlugin: FoxPlugin = {
   commands: [
     {
       name: "/compact",
-      description: "summarize and fold older turns to free context (reversible with /undo)",
+      description:
+        "summarize and fold older turns to free context (reversible with /undo)",
       usage: "[keepTurns]",
       run(arg, c: PluginCommandContext) {
         const cfg = c.config;
-        if (cfg && cfg.compaction === false) return { handled: true, output: "compaction is disabled (compaction = false in config)" };
+        if (cfg && cfg.compaction === false)
+          return {
+            handled: true,
+            output: "compaction is disabled (compaction = false in config)",
+          };
         // optional keepTurns override, so a short session can be folded by hand
         // even under the auto default that protects the last N turns
         const parsed = parseInt(arg.trim(), 10);
-        const keepTurns = Number.isFinite(parsed) && parsed >= 1 ? parsed : (cfg?.compactKeepTurns ?? DEFAULT_KEEP_TURNS);
-        if (!getSession(c.sessionId)) return { handled: true, output: "no active session" };
-        const nodes: Node[] = visibleNodes(projectView(c.sessionId)).map((n) => ({ seq: n.msg.seq, role: n.msg.role, content: n.content, tokens: n.msg.tokens }));
+        const keepTurns =
+          Number.isFinite(parsed) && parsed >= 1
+            ? parsed
+            : (cfg?.compactKeepTurns ?? DEFAULT_KEEP_TURNS);
+        if (!getSession(c.sessionId))
+          return { handled: true, output: "no active session" };
+        const nodes: Node[] = visibleNodes(projectView(c.sessionId)).map(
+          (n) => ({
+            seq: n.msg.seq,
+            role: n.msg.role,
+            content: n.content,
+            tokens: n.msg.tokens,
+          }),
+        );
         const turns = nodes.filter((n) => n.role === "user").length;
         if (turns <= keepTurns) {
           const suggest = Math.max(1, turns - 1);
-          return { handled: true, output: `nothing to compact — the session has ${turns} turn(s) and /compact keeps the last ${keepTurns} verbatim. try /compact ${suggest} to fold down to ${suggest}.` };
+          return {
+            handled: true,
+            output: `nothing to compact — the session has ${turns} turn(s) and /compact keeps the last ${keepTurns} verbatim. try /compact ${suggest} to fold down to ${suggest}.`,
+          };
         }
         const model = cfg?.compactModel ?? c.provider.model;
         // the summary is an LLM round-trip, so the fold runs on the command `task`
@@ -205,12 +274,23 @@ export const compactionPlugin: FoxPlugin = {
           task: async () => {
             let plan: { ops: ViewOp[]; foldedTurns: number } | null;
             try {
-              plan = await buildFold(c.chat, c.provider, model, nodes, keepTurns, false);
+              plan = await buildFold(
+                c.chat,
+                c.provider,
+                model,
+                nodes,
+                keepTurns,
+                false,
+              );
             } catch (e) {
               return `compaction failed — ${(e as Error).message}`;
             }
             if (!plan) return "nothing to compact";
-            applyViewOps(c.sessionId, plan.ops, `compact ${plan.foldedTurns} turn(s)`);
+            applyViewOps(
+              c.sessionId,
+              plan.ops,
+              `compact ${plan.foldedTurns} turn(s)`,
+            );
             dropViewCache(c.sessionId);
             return `compacted ${plan.foldedTurns} turn(s) into a summary — /undo restores`;
           },

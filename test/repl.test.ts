@@ -43,15 +43,28 @@ describe("repl scratchpad", () => {
   });
 
   test("top-level return and await work", async () => {
-    const r = await replRun({ code: "const x = await Promise.resolve(7);\nreturn x * 6;" }, ctx);
+    const r = await replRun(
+      { code: "const x = await Promise.resolve(7);\nreturn x * 6;" },
+      ctx,
+    );
     expect(r).toEqual({ ok: true, output: "42" });
   });
 
   test("state persists across calls in the session", async () => {
     // typeof-guard: reading a never-assigned name throws (as in node),
     // assigning creates it on the session context
-    await replRun({ code: "if (typeof counter === 'undefined') counter = 0; counter += 1;" }, ctx);
-    await replRun({ code: "if (typeof counter === 'undefined') counter = 0; counter += 1;" }, ctx);
+    await replRun(
+      {
+        code: "if (typeof counter === 'undefined') counter = 0; counter += 1;",
+      },
+      ctx,
+    );
+    await replRun(
+      {
+        code: "if (typeof counter === 'undefined') counter = 0; counter += 1;",
+      },
+      ctx,
+    );
     const r = await replRun({ code: "counter" }, ctx);
     expect(r).toEqual({ ok: true, output: "2" });
   });
@@ -59,11 +72,17 @@ describe("repl scratchpad", () => {
   test("reset drops the scratchpad", async () => {
     await replRun({ code: "v = 99;" }, ctx);
     const r = await replRun({ code: "typeof v", reset: true }, ctx);
-    expect(r).toEqual({ ok: true, output: expect.stringContaining("undefined") });
+    expect(r).toEqual({
+      ok: true,
+      output: expect.stringContaining("undefined"),
+    });
   });
 
   test("console lines are captured alongside the result", async () => {
-    const r = await replRun({ code: 'console.log("a", 1);\nreturn "done";' }, ctx);
+    const r = await replRun(
+      { code: 'console.log("a", 1);\nreturn "done";' },
+      ctx,
+    );
     expect(r).toEqual({ ok: true, output: "a 1\ndone" });
   });
 
@@ -72,7 +91,10 @@ describe("repl scratchpad", () => {
     expect(r.ok).toBe(false);
     expect(r.output).toContain("noSuchFn");
     // the session survives the error
-    expect(await replRun({ code: "1 + 1" }, ctx)).toEqual({ ok: true, output: "2" });
+    expect(await replRun({ code: "1 + 1" }, ctx)).toEqual({
+      ok: true,
+      output: "2",
+    });
   });
 
   test("a hanging eval is killed at timeout_ms", async () => {
@@ -86,7 +108,13 @@ describe("repl scratchpad", () => {
   test("timeout_ms is the agent's call: above the old 5-minute cap", async () => {
     // used to be clamped to 300_000; a 10-minute budget must survive a short
     // eval untouched (the clamp was silent, so assert on the accepted value)
-    const r = await replRun({ code: "(await new Promise((res) => setTimeout(() => res('slow-ok'), 20)))", timeout_ms: 600_000 }, ctx);
+    const r = await replRun(
+      {
+        code: "(await new Promise((res) => setTimeout(() => res('slow-ok'), 20)))",
+        timeout_ms: 600_000,
+      },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("slow-ok");
   });
@@ -94,7 +122,13 @@ describe("repl scratchpad", () => {
   test("timeout_ms: 0 is the same as omitting it — both mean no bound", async () => {
     const t0 = Date.now();
     // would be killed at any positive timeout, but a no-timeout eval must run
-    const r = await replRun({ code: 'await new Promise((res) => setTimeout(() => res("no-timeout-ok"), 1200))', timeout_ms: 0 }, ctx);
+    const r = await replRun(
+      {
+        code: 'await new Promise((res) => setTimeout(() => res("no-timeout-ok"), 1200))',
+        timeout_ms: 0,
+      },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("no-timeout-ok");
     expect(Date.now() - t0).toBeGreaterThanOrEqual(1000);
@@ -105,7 +139,12 @@ describe("repl scratchpad", () => {
     // A 3.5s eval with no timeout_ms must NOT be cut — proving the deadline is
     // absent rather than merely generous, since 3.5s would outlive a small one.
     const t0 = Date.now();
-    const r = await replRun({ code: 'await new Promise((res) => setTimeout(() => res("ran-to-completion"), 3500))' }, ctx);
+    const r = await replRun(
+      {
+        code: 'await new Promise((res) => setTimeout(() => res("ran-to-completion"), 3500))',
+      },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("ran-to-completion");
     expect(Date.now() - t0).toBeGreaterThanOrEqual(3400);
@@ -124,7 +163,9 @@ describe("repl scratchpad", () => {
     // a single expression (no declaration) so the expression-first path
     // wraps it cleanly: `await import()` + array literal + join
     const r = await replRun(
-      { code: '(await import("node:fs")).existsSync("/") ? [typeof process, typeof setTimeout, typeof fetch, "fs-ok"].join(",") : "fs-no"' },
+      {
+        code: '(await import("node:fs")).existsSync("/") ? [typeof process, typeof setTimeout, typeof fetch, "fs-ok"].join(",") : "fs-no"',
+      },
       ctx,
     );
     expect(r.ok).toBe(true);
@@ -132,27 +173,43 @@ describe("repl scratchpad", () => {
   });
 
   test("timers actually fire (not just present)", async () => {
-    const r = await replRun({ code: 'await new Promise((res) => setTimeout(() => res("timer-fired"), 5))' }, ctx);
+    const r = await replRun(
+      {
+        code: 'await new Promise((res) => setTimeout(() => res("timer-fired"), 5))',
+      },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("timer-fired");
   });
 
   test("needs code and a registry", async () => {
     expect((await replRun({}, ctx)).ok).toBe(false);
-    expect((await replRun({ code: "1" }, { ...ctx, tools: undefined })).ok).toBe(false);
+    expect(
+      (await replRun({ code: "1" }, { ...ctx, tools: undefined })).ok,
+    ).toBe(false);
   });
 });
 
 describe("repl tool bridge", () => {
   test("list and search discover tools", async () => {
-    const names = await replRun({ code: 'tools.list().map((t) => t.name).join(",")' }, ctx);
+    const names = await replRun(
+      { code: 'tools.list().map((t) => t.name).join(",")' },
+      ctx,
+    );
     expect(names.output).toContain("exec");
-    const found = await replRun({ code: 'tools.search("shell").map((t) => t.name).join(",")' }, ctx);
+    const found = await replRun(
+      { code: 'tools.search("shell").map((t) => t.name).join(",")' },
+      ctx,
+    );
     expect(found.output).toContain("exec");
   });
 
   test("call runs a real tool in-process (shell included, no subprocess of its own)", async () => {
-    const r = await replRun({ code: 'await tools.call("exec", { cmd: "echo hi-from-repl" })' }, ctx);
+    const r = await replRun(
+      { code: 'await tools.call("exec", { cmd: "echo hi-from-repl" })' },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("hi-from-repl");
   });
@@ -161,7 +218,10 @@ describe("repl tool bridge", () => {
     const r = await replRun({ code: 'await tools.call("nope", {})' }, ctx);
     expect(r.ok).toBe(false);
     expect(r.output).toContain("unknown tool");
-    const r2 = await replRun({ code: 'await tools.call("exec", "not-an-object")' }, ctx);
+    const r2 = await replRun(
+      { code: 'await tools.call("exec", "not-an-object")' },
+      ctx,
+    );
     expect(r2.ok).toBe(false);
   });
 
@@ -170,20 +230,27 @@ describe("repl tool bridge", () => {
     // without it a typo'd field would silently do nothing from the scratchpad.
     // `signal` is NOT the probe: exec really does declare it (and would kill a
     // job), so a typo of `cmd` is what must be caught.
-    const r = await replRun({ code: 'await tools.call("exec", { cmo: "echo hi" })' }, ctx);
+    const r = await replRun(
+      { code: 'await tools.call("exec", { cmo: "echo hi" })' },
+      ctx,
+    );
     expect(r.ok).toBe(false);
     expect(r.output).toContain('unknown argument "cmo"');
   });
 
   test("a declared argument still passes through the bridge", async () => {
-    const r = await replRun({ code: 'await tools.call("exec", { cmd: "echo declared-arg-ok" })' }, ctx);
+    const r = await replRun(
+      { code: 'await tools.call("exec", { cmd: "echo declared-arg-ok" })' },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("declared-arg-ok");
   });
 
   test("repl-in-repl nesting is capped", async () => {
     let code = "1";
-    for (let i = 0; i < 5; i++) code = `await tools.call("repl", { code: ${JSON.stringify(code)} })`;
+    for (let i = 0; i < 5; i++)
+      code = `await tools.call("repl", { code: ${JSON.stringify(code)} })`;
     const r = await replRun({ code }, ctx);
     expect(r.ok).toBe(false);
     expect(r.output).toContain("too deep");
@@ -192,7 +259,10 @@ describe("repl tool bridge", () => {
 
 describe("repl background jobs", () => {
   test("background returns an id immediately; poll reads the result", async () => {
-    const r0 = await replRun({ code: '"hello-bg"', background: true, label: "compute" }, ctx);
+    const r0 = await replRun(
+      { code: '"hello-bg"', background: true, label: "compute" },
+      ctx,
+    );
     expect(r0.ok).toBe(true);
     expect(r0.output).toMatch(/^job r\d+ started \(compute\)/);
     const id = /job (r\d+) started/.exec(r0.output)![1];
@@ -204,7 +274,13 @@ describe("repl background jobs", () => {
   }, 30_000);
 
   test("poll returns incremental console output while running", async () => {
-    const r0 = await replRun({ code: 'console.log("part-a"); await new Promise(r => setTimeout(r, 300)); console.log("part-b"); "done"', background: true }, ctx);
+    const r0 = await replRun(
+      {
+        code: 'console.log("part-a"); await new Promise(r => setTimeout(r, 300)); console.log("part-b"); "done"',
+        background: true,
+      },
+      ctx,
+    );
     const id = /job (r\d+) started/.exec(r0.output)![1];
     // poll mid-run: sees part-a, not part-b yet
     const p1 = await replRun({ job: id }, ctx);
@@ -220,7 +296,13 @@ describe("repl background jobs", () => {
   }, 30_000);
 
   test("kill a running job stops it; polling a killed job errors", async () => {
-    const r0 = await replRun({ code: 'await new Promise(r => setTimeout(r, 60000)); "never"', background: true }, ctx);
+    const r0 = await replRun(
+      {
+        code: 'await new Promise(r => setTimeout(r, 60000)); "never"',
+        background: true,
+      },
+      ctx,
+    );
     const id = /job (r\d+) started/.exec(r0.output)![1];
     const k = await replRun({ job: id, signal: "kill" }, ctx);
     expect(k.ok).toBe(true);
@@ -232,7 +314,10 @@ describe("repl background jobs", () => {
   }, 30_000);
 
   test("jobs survive across repl calls in the session", async () => {
-    const r0 = await replRun({ code: '"cross-call-value"', background: true, label: "xcall" }, ctx);
+    const r0 = await replRun(
+      { code: '"cross-call-value"', background: true, label: "xcall" },
+      ctx,
+    );
     const id = /job (r\d+) started/.exec(r0.output)![1];
     await new Promise((r) => setTimeout(r, 200));
     // a fresh repl call (no code) polls the job started by a previous call
@@ -248,12 +333,19 @@ describe("repl background jobs", () => {
     // from the foreground result), and the job's own line was later reported
     // as the foreground's.
     const r0 = await replRun(
-      { code: 'globalThis.go = new Promise((r) => (globalThis.release = r)); await go; console.log("JOB_LINE"); "job done"', background: true, label: "console" },
+      {
+        code: 'globalThis.go = new Promise((r) => (globalThis.release = r)); await go; console.log("JOB_LINE"); "job done"',
+        background: true,
+        label: "console",
+      },
       ctx,
     );
     const id = /job (r\d+) started/.exec(r0.output)![1];
 
-    const fg = await replRun({ code: 'console.log("FOREGROUND"); return "fg-done";' }, ctx);
+    const fg = await replRun(
+      { code: 'console.log("FOREGROUND"); return "fg-done";' },
+      ctx,
+    );
     expect(fg.output).toBe("FOREGROUND\nfg-done");
 
     await replRun({ code: "release()" }, ctx);
@@ -270,7 +362,11 @@ describe("repl background jobs", () => {
     // 2500 lines against a 2000-line cap: the oldest 500 are gone before the
     // first poll, and the poll has to SAY so rather than silently skipping
     const r0 = await replRun(
-      { code: 'for (let i = 0; i < 2500; i++) console.log("LINE" + i); return "done";', background: true, label: "chatty" },
+      {
+        code: 'for (let i = 0; i < 2500; i++) console.log("LINE" + i); return "done";',
+        background: true,
+        label: "chatty",
+      },
       ctx,
     );
     const id = /job (r\d+) started/.exec(r0.output)![1];
@@ -293,7 +389,14 @@ describe("repl background jobs", () => {
   }, 30_000);
 
   test("a single gigantic console line is capped too", async () => {
-    const r0 = await replRun({ code: 'console.log("X".repeat(5000)); return "done";', background: true, label: "wide" }, ctx);
+    const r0 = await replRun(
+      {
+        code: 'console.log("X".repeat(5000)); return "done";',
+        background: true,
+        label: "wide",
+      },
+      ctx,
+    );
     const id = /job (r\d+) started/.exec(r0.output)![1];
     let seen = "";
     for (let i = 0; i < 100; i++) {
@@ -348,7 +451,12 @@ describe("repl background jobs", () => {
     // `exit 143 (interrupted)`) rather than leave them running detached
     const turn = new AbortController();
     const fgCtx = { ...ctx, signal: turn.signal } as unknown as ToolContext;
-    const run = replRun({ code: 'await tools.call("exec", { cmd: "sleep 20" }); return "never";' }, fgCtx);
+    const run = replRun(
+      {
+        code: 'await tools.call("exec", { cmd: "sleep 20" }); return "never";',
+      },
+      fgCtx,
+    );
     await new Promise((r) => setTimeout(r, 200));
     turn.abort();
     const r = await run;
@@ -356,7 +464,6 @@ describe("repl background jobs", () => {
     expect(r.output).toContain("interrupted");
   }, 30_000);
 });
-
 
 describe("repl: a foreground eval streams its console live", () => {
   // The row used to sit on the label "repl" for the whole run with no sign of
@@ -366,8 +473,14 @@ describe("repl: a foreground eval streams its console live", () => {
   test("console lines reach the host through tool_output, tagged with the call", async () => {
     const events: { type: string; id?: string; delta?: string }[] = [];
     const r = await replRun(
-      { code: 'console.log("first"); await new Promise(r => setTimeout(r, 200)); console.log("second"); return "done";' },
-      { ...ctx, emit: (ev: any) => events.push(ev), callId: "call-7" } as unknown as ToolContext,
+      {
+        code: 'console.log("first"); await new Promise(r => setTimeout(r, 200)); console.log("second"); return "done";',
+      },
+      {
+        ...ctx,
+        emit: (ev: any) => events.push(ev),
+        callId: "call-7",
+      } as unknown as ToolContext,
     );
     expect(r.ok).toBe(true);
     // the model's result is unchanged: both lines, plus the value
@@ -384,12 +497,20 @@ describe("repl: a foreground eval streams its console live", () => {
   test("a failing eval still flushes what it printed", async () => {
     const events: any[] = [];
     const r = await replRun(
-      { code: 'console.log("printed before the throw"); throw new Error("boom");' },
-      { ...ctx, emit: (ev: any) => events.push(ev), callId: "c9" } as unknown as ToolContext,
+      {
+        code: 'console.log("printed before the throw"); throw new Error("boom");',
+      },
+      {
+        ...ctx,
+        emit: (ev: any) => events.push(ev),
+        callId: "c9",
+      } as unknown as ToolContext,
     );
     expect(r.ok).toBe(false);
     expect(r.output).toContain("boom");
-    expect(events.map((e) => e.delta ?? "").join("")).toContain("printed before the throw");
+    expect(events.map((e) => e.delta ?? "").join("")).toContain(
+      "printed before the throw",
+    );
   }, 30_000);
 
   test("with no host to emit to, nothing changes", async () => {

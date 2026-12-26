@@ -27,7 +27,7 @@ Bounds, all of them enforced rather than advertised:
 - link-local and cloud metadata (`169.254.169.254`),
 - and their IPv4-in-IPv6 forms (`::ffff:127.0.0.1` and friends).
 
-That is because this tool takes a URL *from the model*, and the machine under it
+That is because this tool takes a URL _from the model_, and the machine under it
 has a metadata endpoint, a router admin page, and whatever you are running on
 localhost. `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` re-enables them deliberately.
 
@@ -58,8 +58,8 @@ hobbled `repl` would add friction, not safety.
 Variables live in the session's scratchpad: assign once, reuse for twenty turns.
 
 ```js
-rows = JSON.parse(await (await fetch(url)).text())   // → number of rows
-rows.filter(r => r.ok).length                        // later call: still there
+rows = JSON.parse(await (await fetch(url)).text()); // → number of rows
+rows.filter((r) => r.ok).length; // later call: still there
 ```
 
 `reset: true` drops the scratchpad. It is released on `onSessionEnd` too — the
@@ -68,9 +68,9 @@ plugin ties the state to the session's lifetime.
 ### Reaching your own tools
 
 ```js
-await tools.call("exec", { cmd: "git log --oneline -5" })
-tools.list()
-tools.search("glob")
+await tools.call("exec", { cmd: "git log --oneline -5" });
+tools.list();
+tools.search("glob");
 ```
 
 Direct tool calls bypass the turn loop's `beforeTool`/`afterTool` hooks — worth

@@ -3,10 +3,20 @@
 // and tool calls surface through the same fullStream parts.
 import { streamText, jsonSchema, type ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
-import type { ChatMessage, ProviderConfig, StreamEvent, ToolDef } from "./types.ts";
+import type {
+  ChatMessage,
+  ProviderConfig,
+  StreamEvent,
+  ToolDef,
+} from "./types.ts";
 import { streamFailure, TruncatedStreamError } from "../core/errors.ts";
 import { startWatchdog } from "./watchdog.ts";
-import { providerOptionsFor, samplingOptions, outputTokenOptions, streamErrorSink } from "./index.ts";
+import {
+  providerOptionsFor,
+  samplingOptions,
+  outputTokenOptions,
+  streamErrorSink,
+} from "./index.ts";
 import { toModelMessages } from "./convert.ts";
 
 export * from "./types.ts";
@@ -20,12 +30,18 @@ export async function* streamChat(
   const provider = createOpenAI({
     baseURL: cfg.baseUrl,
     apiKey: cfg.apiKey,
-    ...(cfg.headers && Object.keys(cfg.headers).length ? { headers: cfg.headers } : {}),
+    ...(cfg.headers && Object.keys(cfg.headers).length
+      ? { headers: cfg.headers }
+      : {}),
   });
   const model = provider.responses(cfg.model);
 
   const toolSet: ToolSet = {};
-  for (const t of tools) toolSet[t.name] = { description: t.description, inputSchema: jsonSchema(t.parameters as never) };
+  for (const t of tools)
+    toolSet[t.name] = {
+      description: t.description,
+      inputSchema: jsonSchema(t.parameters as never),
+    };
 
   const wd = startWatchdog(cfg.requestTimeoutMs, signal);
   // true once any part has arrived: a later failure cut off a streamed answer,
@@ -36,7 +52,10 @@ export async function* streamChat(
       .filter((m) => m.role === "system")
       .map((m) => m.content)
       .join("\n\n");
-    const rest = toModelMessages(messages.filter((m) => m.role !== "system"), "user-fallback");
+    const rest = toModelMessages(
+      messages.filter((m) => m.role !== "system"),
+      "user-fallback",
+    );
     if (!rest.length) rest.push({ role: "user", content: "(begin)" });
 
     const result = streamText({
@@ -72,7 +91,10 @@ export async function* streamChat(
             call: {
               id: part.toolCallId,
               name: part.toolName,
-              arguments: typeof part.input === "string" ? part.input : JSON.stringify(part.input ?? {}),
+              arguments:
+                typeof part.input === "string"
+                  ? part.input
+                  : JSON.stringify(part.input ?? {}),
             },
           };
           break;
@@ -87,7 +109,8 @@ export async function* streamChat(
               completion_tokens: part.totalUsage.outputTokens ?? 0,
               // input re-sent from the prefix cache: the part of the bill that
               // stops getting charged once a prompt has been seen before
-              cached_tokens: part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
+              cached_tokens:
+                part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
             };
           break;
       }

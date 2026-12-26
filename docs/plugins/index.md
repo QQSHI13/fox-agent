@@ -100,7 +100,7 @@ Remove the duplicate entry. The warning names both paths.
 ### Why global-only
 
 Every other extension point — `[mcpServers.*]`, `[agents.*]`, `[lsp.*]` — spawns a
-*child process*. A plugin cannot be sandboxed that way: it is imported into
+_child process_. A plugin cannot be sandboxed that way: it is imported into
 fox-agent's own process and gets your whole environment, including your API key.
 So "clone a repo, cd in, run fox" must not be able to execute that repo's code.
 Naming a plugin is a decision about your machine, and it lives in the file only
@@ -112,24 +112,40 @@ you write.
 import type { FoxPlugin } from "fox-agent/sdk";
 
 const plugin: FoxPlugin = {
-  name: "mine",                    // required; every warning about this plugin is keyed on it
+  name: "mine", // required; every warning about this plugin is keyed on it
 
   // structurally identical to a built-in tool — no adapter layer.
   // An array, OR a function of the registry as it stands at merge time (below).
-  tools: [{
-    def: { name: "ping", description: "...", parameters: { type: "object", properties: {} } },
-    async run(args, ctx) { return { ok: true, output: "pong" }; },
-  }],
+  tools: [
+    {
+      def: {
+        name: "ping",
+        description: "...",
+        parameters: { type: "object", properties: {} },
+      },
+      async run(args, ctx) {
+        return { ok: true, output: "pong" };
+      },
+    },
+  ],
 
   hooks: {
-    onSessionStart({ sessionId, cwd, model }) { /* fires once, on a session's first turn */ },
-    beforeLLMCall({ sessionId, step, messages, tools }) { return { appendSystem: "extra guidance" }; },
-    afterTool({ sessionId, name, args, ok, output }) { return { output: `[seen] ${output}` }; },
+    onSessionStart({ sessionId, cwd, model }) {
+      /* fires once, on a session's first turn */
+    },
+    beforeLLMCall({ sessionId, step, messages, tools }) {
+      return { appendSystem: "extra guidance" };
+    },
+    afterTool({ sessionId, name, args, ok, output }) {
+      return { output: `[seen] ${output}` };
+    },
   },
 
   providers: {
     // keyed by the `provider` config value
-    async *["mine-gateway"](cfg, messages, tools, signal) { /* yield StreamEvents */ },
+    async *["mine-gateway"](cfg, messages, tools, signal) {
+      /* yield StreamEvents */
+    },
   },
 
   // integration packs: MCP servers and task agents without a config file.
@@ -138,15 +154,20 @@ const plugin: FoxPlugin = {
     pg: { command: "mcp-postgres", args: ["postgres://..."] },
   },
   agents: {
-    reviewer: { command: "claude-code-acp", args: ["--acp"] },   // any ACP agent
+    reviewer: { command: "claude-code-acp", args: ["--acp"] }, // any ACP agent
   },
 
   // slash commands, run through the same result as built-ins
-  commands: [{
-    name: "/deploy",
-    description: "ship it",
-    run: (arg, { sessionId, cwd }) => ({ handled: true as const, output: `deploying ${cwd}...` }),
-  }],
+  commands: [
+    {
+      name: "/deploy",
+      description: "ship it",
+      run: (arg, { sessionId, cwd }) => ({
+        handled: true as const,
+        output: `deploying ${cwd}...`,
+      }),
+    },
+  ],
 
   // extra status-bar slots; `statusBar = "... mine ..."` shows them
   statusSegments: { mine: () => "ok" },
@@ -168,7 +189,7 @@ these come from `fox-agent/sdk`:
 - **Lifecycle:** `createSession`, `getSession`, `listSessions`,
   `forkSession(sourceId, uptoSeq?)` — clones a session up to a message seq.
 - **Turns:** `runTurnOn(sessionId, prompt, { provider, config, signal, onEvent,
-  turn })` runs a turn on an existing session and resolves with the reply text,
+turn })` runs a turn on an existing session and resolves with the reply text,
   finish reason and usage. Turn locks and the turn registry are per-session, so
   a plugin can run a turn on a fork in the background while the user keeps
   working in the original session. Pass `ctx.provider` from a command context —
@@ -189,11 +210,11 @@ That is deliberate. `renderContext` guarantees every assistant `tool_call` is
 followed by its `tool_result`, and a provider hard-400s on an orphan. A hook that
 returned a message array would put that invariant in every plugin author's hands,
 with a failure that surfaces as an opaque API error naming nothing. `messages` is
-still passed in full, so a hook can decide *with* it.
+still passed in full, so a hook can decide _with_ it.
 
 One rule attaches to that append: **keep it byte-stable across steps**. The system
 prompt is the provider's cached prefix, so a hook that injects a clock, a counter
-or any other live value re-bills the system prompt *and every message behind it*
+or any other live value re-bills the system prompt _and every message behind it_
 on every step. That is exactly the defect the live context figure had before it
 moved to the message tail.
 
@@ -203,15 +224,15 @@ step, and what the `tool_end` event reports are the same string.
 
 ## The lifecycle hooks
 
-| Hook | Fires | Can |
-|---|---|---|
-| `onSessionStart` | Once, on a session's first turn | Initialize state |
-| `onTurnStart` | Once per turn, after the user message is stored | Prepare per-turn state |
-| `beforeTool` | Before each tool call | Patch the call |
-| `afterTool` | After each tool, before the transcript write | Patch the output text |
-| `beforeLLMCall` | Before each provider request | Append to the system prompt |
-| `onTurnEnd` | Once per turn — any outcome, including errors and aborts | Clean up |
-| `onSessionEnd` | Session going away: exit, session switch, or delete | Release what you hold |
+| Hook             | Fires                                                    | Can                         |
+| ---------------- | -------------------------------------------------------- | --------------------------- |
+| `onSessionStart` | Once, on a session's first turn                          | Initialize state            |
+| `onTurnStart`    | Once per turn, after the user message is stored          | Prepare per-turn state      |
+| `beforeTool`     | Before each tool call                                    | Patch the call              |
+| `afterTool`      | After each tool, before the transcript write             | Patch the output text       |
+| `beforeLLMCall`  | Before each provider request                             | Append to the system prompt |
+| `onTurnEnd`      | Once per turn — any outcome, including errors and aborts | Clean up                    |
+| `onSessionEnd`   | Session going away: exit, session switch, or delete      | Release what you hold       |
 
 `onSessionEnd` is the seam that makes bundled plugins ordinary: the `pty` plugin
 kills its tmux session there, and `repl` drops its scratchpad there. No special
@@ -229,7 +250,7 @@ take down a turn that has already done real work.
 ## Wrapping a tool instead of replacing it
 
 `tools` may be a **function** of the registry as it stands at merge time. That is
-the only moment a plugin can still *see* the tool it is about to shadow, which is
+the only moment a plugin can still _see_ the tool it is about to shadow, which is
 what makes a wrapper possible — the alternative, replacing `exec` with your own
 implementation of `exec`, would have every guard reimplement the thing it guards
 and then drift from it.
@@ -241,13 +262,15 @@ export default {
   tools: (current: ReadonlyMap<string, Tool>) => {
     const inner = current.get("exec");
     if (!inner) return [];
-    return [{
-      def: inner.def,                        // same def: the prompt cache is untouched
-      async run(args, ctx) {
-        const veto = check(args, ctx);        // your policy
-        return veto ?? inner.run(args, ctx);  // fall through to the real tool
+    return [
+      {
+        def: inner.def, // same def: the prompt cache is untouched
+        async run(args, ctx) {
+          const veto = check(args, ctx); // your policy
+          return veto ?? inner.run(args, ctx); // fall through to the real tool
+        },
       },
-    }];
+    ];
   },
 } satisfies FoxPlugin;
 ```
@@ -259,7 +282,7 @@ Two rules keep this honest:
 - **The map is a copy.** Read it; mutating it does nothing. Your return value is
   the only channel, same as every hook.
 
-Registering the tool under a *different* name (say `exec_ro` beside the real
+Registering the tool under a _different_ name (say `exec_ro` beside the real
 `exec`) works too, and costs a second entry in the model's roster — usually the
 wrong trade, since the model will pick whichever name it likes.
 
@@ -269,7 +292,7 @@ wrong trade, since the model will pick whichever name it likes.
   the live registry, so the tool appears automatically.
 - A plugin registering a name that already exists **shadows** it, and the
   collision is reported as a warning — allowed, but never silent.
-- Registering a bundled *provider* name (`openai-compatible`,
+- Registering a bundled _provider_ name (`openai-compatible`,
   `openai-responses`, `anthropic`, `google` — the `bundled:providers` plugin) is
   refused.
 - A command colliding with a built-in never fires (also warned).

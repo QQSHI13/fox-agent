@@ -25,7 +25,12 @@ export interface CatalogModel {
   /** input modalities beyond text, e.g. ["image", "audio", "video"] */
   inputs?: string[];
   /** USD per Mtok, straight from the catalog — cost is a derived view, never stored in code */
-  cost?: { input?: number; output?: number; cache_read?: number; cache_write?: number };
+  cost?: {
+    input?: number;
+    output?: number;
+    cache_read?: number;
+    cache_write?: number;
+  };
 }
 
 export interface CatalogProvider {
@@ -44,7 +49,14 @@ export interface CatalogProvider {
 
 /** Static fallback when no cache exists yet; models.dev data replaces it. */
 const STATIC_PRESETS: CatalogProvider[] = [
-  { id: "openai", name: "OpenAI", api: "https://api.openai.com/v1", env: ["OPENAI_API_KEY"], format: "openai-compatible", models: [] },
+  {
+    id: "openai",
+    name: "OpenAI",
+    api: "https://api.openai.com/v1",
+    env: ["OPENAI_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
   {
     id: "openai-responses",
     name: "OpenAI (Responses API)",
@@ -53,14 +65,70 @@ const STATIC_PRESETS: CatalogProvider[] = [
     format: "openai-responses",
     models: [],
   },
-  { id: "anthropic", name: "Anthropic", api: "https://api.anthropic.com", env: ["ANTHROPIC_API_KEY"], format: "anthropic", models: [] },
-  { id: "google", name: "Google Gemini", api: "https://generativelanguage.googleapis.com", env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"], format: "google", models: [] },
-  { id: "openrouter", name: "OpenRouter", api: "https://openrouter.ai/api/v1", env: ["OPENROUTER_API_KEY"], format: "openai-compatible", models: [] },
-  { id: "deepseek", name: "DeepSeek", api: "https://api.deepseek.com/v1", env: ["DEEPSEEK_API_KEY"], format: "openai-compatible", models: [] },
-  { id: "xai", name: "xAI", api: "https://api.x.ai/v1", env: ["XAI_API_KEY"], format: "openai-compatible", models: [] },
-  { id: "groq", name: "Groq", api: "https://api.groq.com/openai/v1", env: ["GROQ_API_KEY"], format: "openai-compatible", models: [] },
-  { id: "mistral", name: "Mistral", api: "https://api.mistral.ai/v1", env: ["MISTRAL_API_KEY"], format: "openai-compatible", models: [] },
-  { id: "moonshotai", name: "Kimi (Moonshot AI)", api: "https://api.moonshot.ai/v1", env: ["MOONSHOT_API_KEY"], format: "openai-compatible", models: [] },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    api: "https://api.anthropic.com",
+    env: ["ANTHROPIC_API_KEY"],
+    format: "anthropic",
+    models: [],
+  },
+  {
+    id: "google",
+    name: "Google Gemini",
+    api: "https://generativelanguage.googleapis.com",
+    env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    format: "google",
+    models: [],
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    api: "https://openrouter.ai/api/v1",
+    env: ["OPENROUTER_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    api: "https://api.deepseek.com/v1",
+    env: ["DEEPSEEK_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
+  {
+    id: "xai",
+    name: "xAI",
+    api: "https://api.x.ai/v1",
+    env: ["XAI_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    api: "https://api.groq.com/openai/v1",
+    env: ["GROQ_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    api: "https://api.mistral.ai/v1",
+    env: ["MISTRAL_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
+  {
+    id: "moonshotai",
+    name: "Kimi (Moonshot AI)",
+    api: "https://api.moonshot.ai/v1",
+    env: ["MOONSHOT_API_KEY"],
+    format: "openai-compatible",
+    models: [],
+  },
 ];
 
 /**
@@ -81,7 +149,10 @@ const STATIC_PRESETS: CatalogProvider[] = [
  * Messages API, whatever the provider is called. models.dev is the source of
  * the endpoint, and the user can still override per profile in config.
  */
-function formatFor(id: string, api: string | undefined): CatalogProvider["format"] {
+function formatFor(
+  id: string,
+  api: string | undefined,
+): CatalogProvider["format"] {
   if (id === "anthropic") return "anthropic";
   if (id === "google" || id === "google-vertex") return "google";
   // a `/anthropic` path segment on a THIRD-PARTY endpoint speaks the Messages
@@ -96,7 +167,9 @@ function formatFor(id: string, api: string | undefined): CatalogProvider["format
 function cachePath(): string {
   // overridable directly, and FOX_AGENT_HOME-aware either way, so tests never
   // touch the real home cache
-  return process.env.FOX_AGENT_MODELS_CACHE ?? join(agentHome(), "models.dev.json");
+  return (
+    process.env.FOX_AGENT_MODELS_CACHE ?? join(agentHome(), "models.dev.json")
+  );
 }
 
 type Catalog = { at: number; providers: CatalogProvider[] };
@@ -125,7 +198,9 @@ function startCatalogParse(path: string): void {
   void (async () => {
     try {
       const text: string = await new Promise((resolve, reject) => {
-        readFile(path, "utf8", (err, data) => (err ? reject(err) : resolve(data as string)));
+        readFile(path, "utf8", (err, data) =>
+          err ? reject(err) : resolve(data as string),
+        );
       });
       if (cachePath() !== path) return; // home changed mid-read
       memo = { path, data: JSON.parse(text) as Catalog };
@@ -140,22 +215,34 @@ function startCatalogParse(path: string): void {
  * leaves the old cache (or nothing) in place and returns false.
  */
 export async function refreshCatalog(): Promise<boolean> {
-  if (/^(1|true|yes)$/i.test(process.env.FOX_AGENT_MODELS_OFFLINE ?? "")) return false;
+  if (/^(1|true|yes)$/i.test(process.env.FOX_AGENT_MODELS_OFFLINE ?? ""))
+    return false;
   try {
     const res = await fetch(API_URL, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return false;
-    const raw = (await res.json()) as Record<string, {
-      name?: string;
-      api?: string;
-      env?: string[];
-      models?: Record<string, {
+    const raw = (await res.json()) as Record<
+      string,
+      {
         name?: string;
-        reasoning?: boolean;
-        limit?: { context?: number; output?: number };
-        modalities?: { input?: string[] };
-        cost?: { input?: number; output?: number; cache_read?: number; cache_write?: number };
-      }>;
-    }>;
+        api?: string;
+        env?: string[];
+        models?: Record<
+          string,
+          {
+            name?: string;
+            reasoning?: boolean;
+            limit?: { context?: number; output?: number };
+            modalities?: { input?: string[] };
+            cost?: {
+              input?: number;
+              output?: number;
+              cache_read?: number;
+              cache_write?: number;
+            };
+          }
+        >;
+      }
+    >;
     const providers: CatalogProvider[] = [];
     for (const [id, p] of Object.entries(raw)) {
       const models: CatalogModel[] = [];
@@ -207,16 +294,33 @@ export function providerPresets(): CatalogProvider[] {
   const cat = loadCatalog();
   if (cat) {
     // the well-known names first, then everything else alphabetically
-    const preferred = ["openai", "anthropic", "google", "openrouter", "deepseek", "xai", "groq", "mistral", "moonshotai"];
+    const preferred = [
+      "openai",
+      "anthropic",
+      "google",
+      "openrouter",
+      "deepseek",
+      "xai",
+      "groq",
+      "mistral",
+      "moonshotai",
+    ];
     const ordered = [
-      ...preferred.map((id) => cat.providers.find((p) => p.id === id)).filter((p): p is CatalogProvider => !!p),
+      ...preferred
+        .map((id) => cat.providers.find((p) => p.id === id))
+        .filter((p): p is CatalogProvider => !!p),
       ...cat.providers.filter((p) => !preferred.includes(p.id)),
     ];
     for (const p of ordered) if (!out.has(p.id)) out.set(p.id, p);
     // OpenAI also speaks the Responses API; offer it as its own preset.
     const oai = cat.providers.find((p) => p.id === "openai");
     if (oai && !out.has("openai-responses")) {
-      out.set("openai-responses", { ...oai, id: "openai-responses", name: "OpenAI (Responses API)", format: "openai-responses" });
+      out.set("openai-responses", {
+        ...oai,
+        id: "openai-responses",
+        name: "OpenAI (Responses API)",
+        format: "openai-responses",
+      });
     }
   } else {
     for (const p of STATIC_PRESETS) if (!out.has(p.id)) out.set(p.id, p);
@@ -243,13 +347,20 @@ export function lookupCatalogModel(modelId: string): CatalogModel | undefined {
     for (const model of p.models) {
       if (model.id.toLowerCase() !== m) continue;
       if (!merged) {
-        merged = { ...model, inputs: model.inputs ? [...model.inputs] : undefined };
+        merged = {
+          ...model,
+          inputs: model.inputs ? [...model.inputs] : undefined,
+        };
         continue;
       }
-      merged.context = Math.max(merged.context ?? 0, model.context ?? 0) || undefined;
-      merged.output = Math.max(merged.output ?? 0, model.output ?? 0) || undefined;
+      merged.context =
+        Math.max(merged.context ?? 0, model.context ?? 0) || undefined;
+      merged.output =
+        Math.max(merged.output ?? 0, model.output ?? 0) || undefined;
       merged.reasoning = merged.reasoning || model.reasoning;
-      merged.inputs = [...new Set([...(merged.inputs ?? []), ...(model.inputs ?? [])])];
+      merged.inputs = [
+        ...new Set([...(merged.inputs ?? []), ...(model.inputs ?? [])]),
+      ];
       // resellers list the same model with missing or skewed prices; the first
       // record that carries one wins (the source provider usually sorts first)
       merged.cost ??= model.cost;

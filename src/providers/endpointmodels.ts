@@ -27,7 +27,7 @@ function cachePath(baseUrl: string): string {
   // sha256, not sha1: the hash only names a cache file, but CodeQL flags MD5/
   // SHA-1 outright and the swap costs nothing. 12 hex chars is plenty of
   // collision room for the handful of endpoints a user configures.
-    // "v2": cache entries parsed by pre-modality code carried no inputs — the
+  // "v2": cache entries parsed by pre-modality code carried no inputs — the
   // name bump forces every endpoint to re-fetch once, so models like
   // kimi-for-coding stop reporting vision:false until the TTL expires
   const h = createHash("sha256").update(baseUrl).digest("hex").slice(0, 12);
@@ -57,7 +57,13 @@ function entryFor(path: string): Entry | null {
 
 /** Common context-window field names across openai-style, anthropic and google model listings. */
 function contextOf(m: Record<string, unknown>): number | undefined {
-  for (const k of ["context_window", "context_length", "max_input_tokens", "inputTokenLimit", "input_token_limit"]) {
+  for (const k of [
+    "context_window",
+    "context_length",
+    "max_input_tokens",
+    "inputTokenLimit",
+    "input_token_limit",
+  ]) {
     const v = m[k];
     if (typeof v === "number" && v > 0) return v;
   }
@@ -76,8 +82,13 @@ function contextOf(m: Record<string, unknown>): number | undefined {
 function inputsOf(m: Record<string, unknown>): string[] | undefined {
   const out = new Set<string>();
   const mods = m.modalities;
-  if (mods && typeof mods === "object" && Array.isArray((mods as { input?: unknown }).input)) {
-    for (const x of (mods as { input: unknown[] }).input) if (typeof x === "string") out.add(x);
+  if (
+    mods &&
+    typeof mods === "object" &&
+    Array.isArray((mods as { input?: unknown }).input)
+  ) {
+    for (const x of (mods as { input: unknown[] }).input)
+      if (typeof x === "string") out.add(x);
   }
   const flags: [string, string][] = [
     ["supports_image_in", "image"],
@@ -98,7 +109,11 @@ function inputsOf(m: Record<string, unknown>): string[] | undefined {
  * chat format for: openai-style `{data:[{id}]}`, anthropic `{data:[{id,
  * display_name}]}` and google `{models:[{name:"models/x"}]}`.
  */
-export async function refreshEndpointModels(baseUrl: string, apiKey: string, format?: string): Promise<boolean> {
+export async function refreshEndpointModels(
+  baseUrl: string,
+  apiKey: string,
+  format?: string,
+): Promise<boolean> {
   const url =
     format === "google"
       ? `${baseUrl.replace(/\/$/, "")}/v1beta/models`
@@ -115,18 +130,34 @@ export async function refreshEndpointModels(baseUrl: string, apiKey: string, for
         headers.authorization = `Bearer ${apiKey}`;
       }
     }
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) return false;
-    const raw = (await res.json()) as { data?: Record<string, unknown>[]; models?: Record<string, unknown>[] };
+    const raw = (await res.json()) as {
+      data?: Record<string, unknown>[];
+      models?: Record<string, unknown>[];
+    };
     const list = raw.data ?? raw.models ?? [];
     const models: CatalogModel[] = [];
     for (const m of list) {
-      let id = typeof m.id === "string" ? m.id : typeof m.name === "string" ? m.name : "";
+      let id =
+        typeof m.id === "string"
+          ? m.id
+          : typeof m.name === "string"
+            ? m.name
+            : "";
       if (!id) continue;
       id = id.replace(/^models\//, ""); // google prefixes every name
       models.push({
         id,
-        name: typeof m.display_name === "string" ? m.display_name : typeof m.displayName === "string" ? m.displayName : id,
+        name:
+          typeof m.display_name === "string"
+            ? m.display_name
+            : typeof m.displayName === "string"
+              ? m.displayName
+              : id,
         context: contextOf(m),
         inputs: inputsOf(m),
       });
@@ -144,7 +175,11 @@ export async function refreshEndpointModels(baseUrl: string, apiKey: string, for
 }
 
 /** Refresh in the background when the cache is missing or stale. */
-export function ensureEndpointModels(baseUrl: string, apiKey: string, format?: string): void {
+export function ensureEndpointModels(
+  baseUrl: string,
+  apiKey: string,
+  format?: string,
+): void {
   if (!/^https?:\/\//.test(baseUrl)) return;
   const path = cachePath(baseUrl);
   // a fresh process has an empty memo but possibly a fresh on-disk cache —

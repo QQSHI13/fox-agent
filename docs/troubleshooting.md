@@ -17,7 +17,7 @@ quietly slower or smaller than you expected.
 A hard error by design — an unknown flag never silently becomes a no-op.
 
 The message lists the flags that command accepts and the command that rejected
-it. Flags belong *after* their subcommand (`fox upgrade --beta`, not
+it. Flags belong _after_ their subcommand (`fox upgrade --beta`, not
 `fox --beta upgrade`).
 
 ### `fox-agent: config at <path> is not valid TOML`
@@ -45,7 +45,7 @@ Either no key was found, or `provider = "..."` names a slot that does not exist.
   (`openai-compatible`, `openai-responses`, `anthropic`, `google`), or a name a
   plugin registered. A disabled bundled format (`disabledPlugins = ["anthropic"]`)
   stops resolving, and says so.
-- The error lists what *is* available rather than falling through to
+- The error lists what _is_ available rather than falling through to
   `openai-compatible` with your Anthropic key.
 
 ### The TUI opens but the first request fails immediately
@@ -108,8 +108,8 @@ starts telling the agent to compact, and `compactCtxOnlyAt` (default `0.9`) is
 where every tool except `ctx` is disabled until the window comes down.
 
 The usual culprit is one enormous result — a build log, a `grep` across a
-vendored tree. `toolOutputCap` bounds what a tool may *produce*, and
-`toolPresentationCap` bounds what the *view* shows (the stored row stays whole).
+vendored tree. `toolOutputCap` bounds what a tool may _produce_, and
+`toolPresentationCap` bounds what the _view_ shows (the stored row stays whole).
 `ctx` then hides or rewrites what is already there.
 
 To find out what is actually big: `/usage` for totals and `/view` for the visible
@@ -145,7 +145,7 @@ fox plugin          # bundled capabilities, configured files, what each contribu
 ### `fox -c 3` resumed a different session than `/sessions` showed as 3
 
 Two different lists. `fox ls` and `fox -c <n>` are always all-directories;
-`/sessions` (and bare `fox -c` in a terminal) defaults to *this* directory, with
+`/sessions` (and bare `fox -c` in a terminal) defaults to _this_ directory, with
 `a` to widen. The numeric index is a position in a recency-sorted list, so it
 shifts as you work. For anything scripted, use the id. See
 [sessions](sessions/index.md#how-fox-c-n-resolves).
@@ -182,7 +182,7 @@ or, for a batch job, set it to `0` to disable the bound entirely.
 ### `fetch` refuses a URL
 
 Loopback, private and link-local addresses, and `169.254.169.254`, are refused.
-Hostnames are *resolved* and every answer is judged, so a public hostname that
+Hostnames are _resolved_ and every answer is judged, so a public hostname that
 resolves to `127.0.0.1` is refused too, and every redirect hop is re-checked.
 
 `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` re-enables it deliberately. Note that `exec`

@@ -18,7 +18,9 @@ export interface Ch {
 }
 
 const segmenter =
-  typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter("en", { granularity: "grapheme" })
+    : null;
 
 /** Grapheme count. `Intl.Segmenter` where available (Bun has it), else code points. */
 export function countGraphemes(s: string): number {
@@ -87,6 +89,8 @@ export function graphemeForward(buf: Ch[], start: number): number {
     .map((c) => c.c)
     .join("");
   if (!text) return 1;
-  const first = segmenter ? (segmenter.segment(text)[Symbol.iterator]().next().value?.segment ?? text) : ([...text][0] ?? text);
+  const first = segmenter
+    ? (segmenter.segment(text)[Symbol.iterator]().next().value?.segment ?? text)
+    : ([...text][0] ?? text);
   return Math.max(1, [...first].length);
 }

@@ -45,19 +45,19 @@ One SQLite file per session under `FOX_AGENT_HOME`, containing full transcripts
 and tool output. `pty/` additionally holds raw shell output logs.
 
 Delete a session with `/delete <id> yes` in the TUI or ACP `session/delete`
-(`deleteSession` in the SDK), which removes the file *and* its `index.db` row.
+(`deleteSession` in the SDK), which removes the file _and_ its `index.db` row.
 Removing only the file leaves it listed as an empty session. See
 [Sessions](../sessions/index.md#privacy).
 
 ## Each extension point, and what it can do
 
-| Surface | What it is | What it can reach |
-|---|---|---|
-| **Plugin** | Code **inside** fox-agent's process | Everything fox-agent can, API key included |
-| **MCP server** | A child process you name by command line | Your env, your cwd, the network |
-| **Language server** | A child process, spawned automatically | Your env, the files fox-agent edits |
-| **ACP agent** | A child process, `[agents.*]` or `fox` itself | Your env; it is a harness with a model |
-| **`task` subagent** | An ACP child with the *full* tool registry | Your env, your whole disk |
+| Surface             | What it is                                    | What it can reach                          |
+| ------------------- | --------------------------------------------- | ------------------------------------------ |
+| **Plugin**          | Code **inside** fox-agent's process           | Everything fox-agent can, API key included |
+| **MCP server**      | A child process you name by command line      | Your env, your cwd, the network            |
+| **Language server** | A child process, spawned automatically        | Your env, the files fox-agent edits        |
+| **ACP agent**       | A child process, `[agents.*]` or `fox` itself | Your env; it is a harness with a model     |
+| **`task` subagent** | An ACP child with the _full_ tool registry    | Your env, your whole disk                  |
 
 **A plugin is not a child process — it is code inside fox-agent.** It is imported
 into fox-agent's own process with your full environment, API key included, able to
@@ -78,7 +78,7 @@ control means a program you don't control. `diagnostics = false` disables it.
 
 **A delegated `task` child is a peer, not a reduced-privilege subagent.** It gets
 the full tool registry in its own process and session. What keeps that bounded is
-that *the model never chooses the command*: it picks a name from `[agents.*]` or
+that _the model never chooses the command_: it picks a name from `[agents.*]` or
 gets fox-agent itself. See [`task`](../tools/task.md#a-peer-not-a-reduced-privilege-subagent).
 
 ## The trust gate
@@ -112,7 +112,7 @@ scripts.
 
 - **`fetch` cannot reach the local network.** Loopback / private / link-local
   hosts and cloud metadata (`169.254.169.254`) are refused. Hostnames are resolved
-  and *every* answer is judged by the same rules (not just the URL's host), every
+  and _every_ answer is judged by the same rules (not just the URL's host), every
   redirect hop is re-checked, and bodies are stream-capped before truncation.
   `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` re-enables local URLs deliberately.
 - **`fox gateway` binds local-only by default.** It runs tools with full machine
@@ -125,6 +125,6 @@ workspace, the practical rules are:
 
 - Read a plugin before you enable it, exactly as you would read a shell profile.
 - Keep `diagnostics = false` in a repo whose toolchain you don't control.
-- Don't point an agent at a repo *and* an API key you can't afford to lose.
+- Don't point an agent at a repo _and_ an API key you can't afford to lose.
 - `fetch` is the one tool with a network gate; `exec` has none. Anything that can
   reach the network through `curl` is not stopped by it.

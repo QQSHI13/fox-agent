@@ -34,7 +34,11 @@ export interface MdState {
   lang?: string;
 }
 
-export function renderMarkdown(src: string, state?: MdState, width?: number): Seg[][] {
+export function renderMarkdown(
+  src: string,
+  state?: MdState,
+  width?: number,
+): Seg[][] {
   const out: Seg[][] = [];
   const lines = src.split("\n");
   let i = 0;
@@ -58,10 +62,18 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
       const body = fenceBody[li];
       let lineSegs: Seg[] | null = block?.[li] ?? null;
       if (!lineSegs) {
-        if (/^(diff|patch)$/i.test(fenceLang)) lineSegs = diffFenceLine(body) ?? [{ t: body }];
+        if (/^(diff|patch)$/i.test(fenceLang))
+          lineSegs = diffFenceLine(body) ?? [{ t: body }];
         else if (/^(json|jsonc)$/i.test(fenceLang)) lineSegs = jsonSegs(body);
       }
-      out.push(lineSegs ? [{ t: "│ ", fg: MD.CODE_FG }, ...lineSegs.map((s) => ({ fg: MD.CODE_FG, ...s }))] : [{ t: "│ " + body, fg: MD.CODE_FG }]);
+      out.push(
+        lineSegs
+          ? [
+              { t: "│ ", fg: MD.CODE_FG },
+              ...lineSegs.map((s) => ({ fg: MD.CODE_FG, ...s })),
+            ]
+          : [{ t: "│ " + body, fg: MD.CODE_FG }],
+      );
     }
   };
 
@@ -96,7 +108,8 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
     // Divergence from the spec's delimiter-stack algorithm: the single-`*`
     // span is greedy, so sibling emphasis like `*foo *bar**` doesn't nest
     // (the first `*` closes at the last one rather than pairing inward).
-    const re = /(\*\*\*((?:[^*]|\*(?!\*))+?)\*\*\*|(?<![\p{L}\p{N}_])___((?:[^_]|_(?!__))+?)___(?![\p{L}\p{N}_])|\*\*((?:[^*]|\*(?!\*))+?)\*\*|(?<![\p{L}\p{N}_])__((?:[^_]|_(?!_))+?)__(?![\p{L}\p{N}_])|\*([^*\s][^*]*)\*|(?<![\p{L}\p{N}_])_((?:[^_]|_(?!_))+?)_(?![\p{L}\p{N}_])|`([^`]+)`|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|~~([^~]+)~~)/gu;
+    const re =
+      /(\*\*\*((?:[^*]|\*(?!\*))+?)\*\*\*|(?<![\p{L}\p{N}_])___((?:[^_]|_(?!__))+?)___(?![\p{L}\p{N}_])|\*\*((?:[^*]|\*(?!\*))+?)\*\*|(?<![\p{L}\p{N}_])__((?:[^_]|_(?!_))+?)__(?![\p{L}\p{N}_])|\*([^*\s][^*]*)\*|(?<![\p{L}\p{N}_])_((?:[^_]|_(?!_))+?)_(?![\p{L}\p{N}_])|`([^`]+)`|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|~~([^~]+)~~)/gu;
     let last = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
@@ -104,12 +117,17 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
       if (m[2] !== undefined || m[3] !== undefined) {
         // ***bold italic*** / ___bold italic___: recurse on the inner text so
         // nested inline (code, links) still parses, then apply both styles
-        segs.push(...inline(m[2] ?? m[3]!, { ...base, bold: true, italic: true }));
+        segs.push(
+          ...inline(m[2] ?? m[3]!, { ...base, bold: true, italic: true }),
+        );
       } else if (m[4] !== undefined || m[5] !== undefined) {
         segs.push(...inline(m[4] ?? m[5]!, { ...base, bold: true }));
-      } else if (m[6] !== undefined) segs.push(...inline(m[6], { ...base, italic: true }));
-      else if (m[7] !== undefined) segs.push(...inline(m[7], { ...base, italic: true }));
-      else if (m[8] !== undefined) segs.push({ t: m[8], fg: MD.CODE_FG, ...base });
+      } else if (m[6] !== undefined)
+        segs.push(...inline(m[6], { ...base, italic: true }));
+      else if (m[7] !== undefined)
+        segs.push(...inline(m[7], { ...base, italic: true }));
+      else if (m[8] !== undefined)
+        segs.push({ t: m[8], fg: MD.CODE_FG, ...base });
       else if (m[9] !== undefined) {
         // image: a terminal cannot show it — a dim placeholder that still
         // hyperlinks to the target so a click (or terminal link handler) opens it
@@ -119,7 +137,8 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
         // and tinted as a link; the URL rides in an OSC 8 hyperlink, never
         // printed — so [a `b` c](url) shows a styled label, not raw markdown
         segs.push(...inline(m[11], { ...base, fg: MD.LINK, href: m[12] }));
-      } else if (m[13] !== undefined) segs.push(...inline(m[13], { ...base, strike: true }));
+      } else if (m[13] !== undefined)
+        segs.push(...inline(m[13], { ...base, strike: true }));
       last = re.lastIndex;
     }
     if (last < text.length) segs.push({ t: text.slice(last), ...base });
@@ -136,11 +155,13 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
           let hit = false;
           while ((lm = FN_REF.exec(sg.t))) {
             hit = true;
-            if (lm.index > llast) expanded.push({ ...sg, t: sg.t.slice(llast, lm.index) });
+            if (lm.index > llast)
+              expanded.push({ ...sg, t: sg.t.slice(llast, lm.index) });
             expanded.push({ t: `[${lm[1]}]`, fg: MD.DIM, italic: true });
             llast = FN_REF.lastIndex;
           }
-          if (hit && llast < sg.t.length) expanded.push({ ...sg, t: sg.t.slice(llast) });
+          if (hit && llast < sg.t.length)
+            expanded.push({ ...sg, t: sg.t.slice(llast) });
           if (!hit) expanded.push(sg);
         } else expanded.push(sg);
       }
@@ -211,7 +232,11 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
 
     const h = /^(#{1,6})\s+(.*)/.exec(line);
     if (h) {
-      const styled: Seg[] = inline(h[2]).map((seg) => ({ ...seg, bold: true, fg: MD.HEAD }));
+      const styled: Seg[] = inline(h[2]).map((seg) => ({
+        ...seg,
+        bold: true,
+        fg: MD.HEAD,
+      }));
       out.push(styled);
       i++;
       continue;
@@ -243,9 +268,15 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
         // no emoji. The todo tool emits exactly this syntax, so agent task
         // lists read as status, not punctuation.
         if (mark === "x") {
-          out.push([{ t: `${ul[1]}[x] `, fg: MD.CODE_FG }, ...inline(content, { fg: MD.DIM })]);
+          out.push([
+            { t: `${ul[1]}[x] `, fg: MD.CODE_FG },
+            ...inline(content, { fg: MD.DIM }),
+          ]);
         } else if (mark === "~") {
-          out.push([{ t: `${ul[1]}[~] `, fg: MD.ACCENT }, ...inline(content, { bold: true })]);
+          out.push([
+            { t: `${ul[1]}[~] `, fg: MD.ACCENT },
+            ...inline(content, { bold: true }),
+          ]);
         } else {
           out.push([{ t: `${ul[1]}[.] `, fg: MD.DIM }, ...inline(content)]);
         }
@@ -276,7 +307,10 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
     // promotes the pair into a table, so prose mentioning "a | b" stays prose.
     const isTableLine = (l: string) => l.includes("|");
     const isSep = (l: string) => {
-      const t = l.trim().replace(/^\||\|$/g, "").trim();
+      const t = l
+        .trim()
+        .replace(/^\||\|$/g, "")
+        .trim();
       if (!t || !/^[\s:|-]+$/.test(t)) return false;
       return (t.match(/-/g) ?? []).length >= 3; // `--- | ---`, `|:--|:--:|`
     };
@@ -318,10 +352,17 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
         if (!isSep(lines[i])) rows.push(splitRow(lines[i]));
         i++;
       }
-      const lineWidth = (segs: Seg[]) => segs.reduce((n, sg) => n + [...sg.t].reduce((w, c) => w + charWidth(c.codePointAt(0)!), 0), 0);
+      const lineWidth = (segs: Seg[]) =>
+        segs.reduce(
+          (n, sg) =>
+            n + [...sg.t].reduce((w, c) => w + charWidth(c.codePointAt(0)!), 0),
+          0,
+        );
       const cols = Math.max(aligns.length, ...rows.map((r) => r.length));
       const widths = Array.from({ length: cols }, () => 1);
-      for (const r of rows) for (let c = 0; c < r.length; c++) widths[c] = Math.max(widths[c], lineWidth([{ t: r[c] ?? "" }]));
+      for (const r of rows)
+        for (let c = 0; c < r.length; c++)
+          widths[c] = Math.max(widths[c], lineWidth([{ t: r[c] ?? "" }]));
       // shrink-to-fit: natural widths come from the widest cell, and one
       // prose-filled column made the table wider than the terminal — it ran
       // off-screen and the line wrap shredded the box into stray gutters.
@@ -342,7 +383,11 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
       // wrap one cell's styled text to its column, then pad each physical
       // line to the column width per the alignment — padding lands on plain
       // space segs so cell styling never bleeds into the gutter
-      const cellLines = (cell: string, c: number, base?: Partial<Seg>): Seg[][] => {
+      const cellLines = (
+        cell: string,
+        c: number,
+        base?: Partial<Seg>,
+      ): Seg[][] => {
         // exactWidth: the cell must never exceed its column. Plain wrapSegs
         // soft-wraps one column short (its width includes a continuation
         // affordance) UNLESS a trailing space lands exactly on the boundary —
@@ -351,11 +396,14 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
         // `width`, so that one overflowed row gets shredded and its trailing
         // `│` disappears — the reported "missing pipes". Measured: a 7-wide
         // column wrapped "aaa bbb " to 8 cells without this.
-        const lines = wrapSegs(inline(cell, base), widths[c], undefined, { exactWidth: true });
+        const lines = wrapSegs(inline(cell, base), widths[c], undefined, {
+          exactWidth: true,
+        });
         return lines.map((line) => {
           const pad = Math.max(0, widths[c] - lineWidth(line));
           const a = aligns[c] ?? "left";
-          const lead = a === "right" ? pad : a === "center" ? Math.floor(pad / 2) : 0;
+          const lead =
+            a === "right" ? pad : a === "center" ? Math.floor(pad / 2) : 0;
           const segs: Seg[] = [];
           if (lead) segs.push({ t: " ".repeat(lead) });
           segs.push(...line);
@@ -366,7 +414,9 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
       };
       rows.forEach((r, ri) => {
         const base = ri === 0 ? { bold: true as const } : undefined;
-        const cells = Array.from({ length: cols }, (_, c) => cellLines(r[c] ?? "", c, base));
+        const cells = Array.from({ length: cols }, (_, c) =>
+          cellLines(r[c] ?? "", c, base),
+        );
         const height = Math.max(1, ...cells.map((cl) => cl.length));
         for (let li = 0; li < height; li++) {
           const segs: Seg[] = [{ t: "│ ", fg: MD.DIM }];
@@ -380,7 +430,13 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
           out.push(segs);
         }
         // the header rule follows the WHOLE header block, not its first line
-        if (ri === 0) out.push([{ t: "├" + widths.map((w) => "─".repeat(w + 2)).join("┼") + "┤", fg: MD.DIM }]);
+        if (ri === 0)
+          out.push([
+            {
+              t: "├" + widths.map((w) => "─".repeat(w + 2)).join("┼") + "┤",
+              fg: MD.DIM,
+            },
+          ]);
       });
       continue;
     }
@@ -388,7 +444,10 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
     // GFM footnote definition: `[^id]: body` — render as a receded dim entry.
     const fnDef = FN_DEF.exec(line);
     if (fnDef) {
-      out.push([{ t: `  [${fnDef[1]}] `, fg: MD.DIM, italic: true }, ...inline(fnDef[2], { fg: MD.DIM })]);
+      out.push([
+        { t: `  [${fnDef[1]}] `, fg: MD.DIM, italic: true },
+        ...inline(fnDef[2], { fg: MD.DIM }),
+      ]);
       i++;
       continue;
     }
@@ -420,7 +479,6 @@ export function renderMarkdown(src: string, state?: MdState, width?: number): Se
   return out;
 }
 
-
 /**
  * Row classifiers for the code-fence hit test (click a code block to copy it).
  * They encode THIS module's paint conventions so app.ts never hardcodes them:
@@ -451,12 +509,21 @@ export function codeContRow(segs: { t: string; fg?: string }[]): boolean {
  * code still aligns under the first row's content) on each continuation. Non-code
  * rows pass through unchanged.
  */
-export function wrapCodeAware(row: Seg[], width: number, opts?: WrapOpts): Seg[][] {
+export function wrapCodeAware(
+  row: Seg[],
+  width: number,
+  opts?: WrapOpts,
+): Seg[][] {
   const code = codeGutterRow(row);
   // a code row's continuation lines get the `│ ` gutter re-stamped below, so
   // those lines must leave the two columns it will occupy; wrapping them at the
   // full width ran the longest ones past the right edge
-  const wrapped = wrapSegs(row, width, undefined, code ? { ...opts, contReserve: 2 } : opts);
+  const wrapped = wrapSegs(
+    row,
+    width,
+    undefined,
+    code ? { ...opts, contReserve: 2 } : opts,
+  );
   if (!code || wrapped.length <= 1) return wrapped;
   const contGutter: Seg = { t: "│ ", fg: MD.CODE_FG };
   return wrapped.map((r, i) => (i === 0 ? r : [contGutter, ...r]));

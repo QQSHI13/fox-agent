@@ -13,8 +13,16 @@ export const description = "web chat UI at TUI parity — fox gateway [--port N]
 
 export const cliCommand = {
   name: "gateway",
-  description: "web chat UI at TUI parity (streaming markdown, tool cards, thinking, cancel)",
-  run: async (args: string[], ctx: { config: unknown; provider: unknown; flags?: Map<string, string | boolean> }) => {
+  description:
+    "web chat UI at TUI parity (streaming markdown, tool cards, thinking, cancel)",
+  run: async (
+    args: string[],
+    ctx: {
+      config: unknown;
+      provider: unknown;
+      flags?: Map<string, string | boolean>;
+    },
+  ) => {
     const { runGateway } = await import("./server.ts");
     const flagPort = ctx.flags?.get("port");
     const portIdx = args.indexOf("--port");

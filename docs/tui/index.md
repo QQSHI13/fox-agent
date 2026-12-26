@@ -18,18 +18,18 @@ fox mini       # plain streaming REPL — everything but markdown and live rewri
 
 ## Keybindings
 
-| Key | Does |
-|---|---|
-| `enter` | Send |
-| `ctrl+up` | Withdraw the last queued message back into the editor |
-| `ctrl+s` | Steer: inject after the current tool finishes |
-| `esc` | Interrupt the turn (or clear a selection first) |
-| `pgup` / `pgdn` | Page the transcript |
-| `home` / `end` | Top / bottom of the transcript |
-| `ctrl+c` | Cancel a picker or box; with nothing open, interrupt — twice to exit |
-| `!cmd` | Shell mode (first character of the input) |
-| `/cmd` | Slash command (first character) |
-| `@path` | Mention: inline the file's contents at dispatch |
+| Key             | Does                                                                 |
+| --------------- | -------------------------------------------------------------------- |
+| `enter`         | Send                                                                 |
+| `ctrl+up`       | Withdraw the last queued message back into the editor                |
+| `ctrl+s`        | Steer: inject after the current tool finishes                        |
+| `esc`           | Interrupt the turn (or clear a selection first)                      |
+| `pgup` / `pgdn` | Page the transcript                                                  |
+| `home` / `end`  | Top / bottom of the transcript                                       |
+| `ctrl+c`        | Cancel a picker or box; with nothing open, interrupt — twice to exit |
+| `!cmd`          | Shell mode (first character of the input)                            |
+| `/cmd`          | Slash command (first character)                                      |
+| `@path`         | Mention: inline the file's contents at dispatch                      |
 
 Ctrl+C copies a live selection instead of interrupting. Press it again with
 nothing selected to abort the turn.
@@ -49,7 +49,7 @@ fox-agent puts the terminal into button-event tracking, so it owns the mouse whi
 it runs — including drags, which your terminal's own selection normally handles.
 
 - **click** a thinking block or tool output to fold/unfold it. The toggle fires on
-  *release*, so a misdrag never flips it.
+  _release_, so a misdrag never flips it.
 - **drag** across the transcript to select; release copies. Selection follows what
   is on screen, so wide characters (CJK, emoji) come back whole and trailing
   padding from wrapping is stripped.
@@ -66,21 +66,21 @@ Your terminal's native selection is still available with the usual override key
 `/help` lists them; the hint popup derives from the same table, so the two can
 never disagree.
 
-| Command | Does |
-|---|---|
-| `/new` | Start a fresh session |
-| `/init [focus]` | Analyze the repo and write/update `AGENTS.md` |
-| `/sessions`, `/fork`, `/delete`, `/undo`, `/prune`, `/ops`, `/view` | Session and context surgery — see [Sessions](../sessions/index.md) |
-| `/model [profile/][name]` | Show or switch model |
-| `/login` | Provider credentials, live and in the global config |
-| `/thinking [off\|minimal\|low\|medium\|high\|xhigh\|default]` | Reasoning effort |
-| `/theme [name]` | Color theme |
-| `/plugin` | Manage plugins |
-| `/settings [key[=value]]` | Scalar config knobs |
-| `/reload` | Re-read config, re-apply model, theme, caps and plugins; also reloads the MCP pool and session owner daemons in place |
-| `/todo`, `/usage`, `/cost` | Task list, token totals, spend |
-| `/export`, `/import`, `/share` | Move a session as a `.zip`, or render it as one offline HTML file |
-| `/upgrade`, `/exit` | Self-update, quit |
+| Command                                                             | Does                                                                                                                  |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `/new`                                                              | Start a fresh session                                                                                                 |
+| `/init [focus]`                                                     | Analyze the repo and write/update `AGENTS.md`                                                                         |
+| `/sessions`, `/fork`, `/delete`, `/undo`, `/prune`, `/ops`, `/view` | Session and context surgery — see [Sessions](../sessions/index.md)                                                    |
+| `/model [profile/][name]`                                           | Show or switch model                                                                                                  |
+| `/login`                                                            | Provider credentials, live and in the global config                                                                   |
+| `/thinking [off\|minimal\|low\|medium\|high\|xhigh\|default]`       | Reasoning effort                                                                                                      |
+| `/theme [name]`                                                     | Color theme                                                                                                           |
+| `/plugin`                                                           | Manage plugins                                                                                                        |
+| `/settings [key[=value]]`                                           | Scalar config knobs                                                                                                   |
+| `/reload`                                                           | Re-read config, re-apply model, theme, caps and plugins; also reloads the MCP pool and session owner daemons in place |
+| `/todo`, `/usage`, `/cost`                                          | Task list, token totals, spend                                                                                        |
+| `/export`, `/import`, `/share`                                      | Move a session as a `.zip`, or render it as one offline HTML file                                                     |
+| `/upgrade`, `/exit`                                                 | Self-update, quit                                                                                                     |
 
 Commands that mutate (`/new`, `/login`, `/settings`, `/upgrade`, …) say so in
 `/help`; the TUI-only interactive parts ride `CommandResult` (`picker`, `prompt`,

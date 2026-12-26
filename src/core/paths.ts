@@ -14,7 +14,10 @@ import { join } from "node:path";
 
 /** Read lazily on every call: tests set FOX_AGENT_HOME after this module is imported. */
 export function agentHome(): string {
-  return process.env.FOX_AGENT_HOME ?? join(homedir(), ".local", "share", "fox-agent");
+  return (
+    process.env.FOX_AGENT_HOME ??
+    join(homedir(), ".local", "share", "fox-agent")
+  );
 }
 
 export function sessionsDir(): string {

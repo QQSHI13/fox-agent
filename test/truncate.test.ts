@@ -7,7 +7,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { DEFAULT_PRESENTATION_CAP, TRUNCATE_VERSION, truncateToolResult } from "../src/context/truncate.ts";
+import {
+  DEFAULT_PRESENTATION_CAP,
+  TRUNCATE_VERSION,
+  truncateToolResult,
+} from "../src/context/truncate.ts";
 
 describe("truncateToolResult", () => {
   test("text at or under the cap is untouched — no op is appended at all", () => {
@@ -92,15 +96,25 @@ describe("truncation as a view op end to end", () => {
   });
 
   test("the stored row keeps every byte; the view shows the excerpt; /undo restores", async () => {
-    const { createSession, appendMessage, appendOps, getMessage, undoLastOp } = await import("../src/store/db.ts");
-    const { projectView, dropViewCache } = await import("../src/context/view.ts");
+    const { createSession, appendMessage, appendOps, getMessage, undoLastOp } =
+      await import("../src/store/db.ts");
+    const { projectView, dropViewCache } =
+      await import("../src/context/view.ts");
 
     const s = createSession("/w", "m1");
     const full = "A".repeat(100_000);
-    const node = appendMessage(s.id, { parent_id: null, role: "tool", content: full, tokens: 1, tool_call_id: "c1" });
+    const node = appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: full,
+      tokens: 1,
+      tool_call_id: "c1",
+    });
 
     const t = truncateToolResult("exec", full, 2_000)!;
-    appendOps(s.id, [{ kind: "replace", id: node.seq, content: t.text, version: t.version }]);
+    appendOps(s.id, [
+      { kind: "replace", id: node.seq, content: t.text, version: t.version },
+    ]);
     dropViewCache(s.id);
 
     // the model reads the excerpt
@@ -122,11 +136,21 @@ describe("truncation as a view op end to end", () => {
   });
 
   test("a ctx-authored replace carries no version, so hosts never second-guess it", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
-    const { projectView, dropViewCache } = await import("../src/context/view.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
+    const { projectView, dropViewCache } =
+      await import("../src/context/view.ts");
     const s = createSession("/w", "m1");
-    const node = appendMessage(s.id, { parent_id: null, role: "tool", content: "original", tokens: 1, tool_call_id: "c1" });
-    appendOps(s.id, [{ kind: "replace", id: node.seq, content: "an agent's deliberate edit" }]);
+    const node = appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "original",
+      tokens: 1,
+      tool_call_id: "c1",
+    });
+    appendOps(s.id, [
+      { kind: "replace", id: node.seq, content: "an agent's deliberate edit" },
+    ]);
     dropViewCache(s.id);
     const n = projectView(s.id).find((x) => x.msg.seq === node.seq)!;
     expect(n.content).toBe("an agent's deliberate edit");

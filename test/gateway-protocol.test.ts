@@ -6,11 +6,26 @@
 // command that throws, a 5,000-message session. A real binary can only be the
 // happy path. The end-to-end run against the real engine is a separate,
 // manual check (see plugins/gateway/README.md).
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clampLimit, DEFAULT_LIMIT, isPaged, MAX_LIMIT, olderCursor, pageMessages, type PageQuery } from "../plugins/gateway/paging.ts";
+import {
+  clampLimit,
+  DEFAULT_LIMIT,
+  isPaged,
+  MAX_LIMIT,
+  olderCursor,
+  pageMessages,
+  type PageQuery,
+} from "../plugins/gateway/paging.ts";
 
 // ---- hermetic: never read the developer's real config or data dir ----
 let home: string;
@@ -28,7 +43,12 @@ afterAll(() => {
 // ---- paging: the pure half ----
 
 describe("paging", () => {
-  const msgs = (n: number) => Array.from({ length: n }, (_, i) => ({ role: "user", content: `m${i + 1}`, seq: i + 1 }));
+  const msgs = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      role: "user",
+      content: `m${i + 1}`,
+      seq: i + 1,
+    }));
 
   test("no params is not paged (v1 compatibility)", () => {
     expect(isPaged(undefined)).toBe(false);
@@ -53,7 +73,10 @@ describe("paging", () => {
     const seen: number[] = [];
     let pages = 0;
     for (;;) {
-      const page = pageMessages(all, before === undefined ? { limit: 50 } : { limit: 50, before });
+      const page = pageMessages(
+        all,
+        before === undefined ? { limit: 50 } : { limit: 50, before },
+      );
       seen.unshift(...page.messages.map((m) => m.seq));
       pages++;
       if (!page.hasMore) break;
@@ -71,8 +94,13 @@ describe("paging", () => {
   });
 
   test("a before cursor at or below the first seq yields an empty page", () => {
-    expect(pageMessages(msgs(10), { before: 1, limit: 5 })).toEqual({ messages: [], hasMore: false });
-    expect(pageMessages(msgs(10), { before: 0, limit: 5 }).messages).toEqual([]);
+    expect(pageMessages(msgs(10), { before: 1, limit: 5 })).toEqual({
+      messages: [],
+      hasMore: false,
+    });
+    expect(pageMessages(msgs(10), { before: 0, limit: 5 }).messages).toEqual(
+      [],
+    );
   });
 
   test("limit is clamped, and junk falls back to the default", () => {
@@ -114,11 +142,33 @@ interface Msg {
 let turnMode: "ok" | "throws" | "silent" | "slow" = "ok";
 
 function makeHost() {
-  const sessions = new Map<string, { id: string; title: string | null; cwd: string; model: string; updated_at: number }>();
+  const sessions = new Map<
+    string,
+    {
+      id: string;
+      title: string | null;
+      cwd: string;
+      model: string;
+      updated_at: number;
+    }
+  >();
   const messages = new Map<string, Msg[]>();
   const make = (id: string, title: string | null, count = 2) => {
-    sessions.set(id, { id, title, cwd: "/home/tester/proj", model: "test-model", updated_at: 1_700_000_000_000 });
-    messages.set(id, Array.from({ length: count }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `msg ${i + 1}`, seq: i + 1 })));
+    sessions.set(id, {
+      id,
+      title,
+      cwd: "/home/tester/proj",
+      model: "test-model",
+      updated_at: 1_700_000_000_000,
+    });
+    messages.set(
+      id,
+      Array.from({ length: count }, (_, i) => ({
+        role: i % 2 ? "assistant" : "user",
+        content: `msg ${i + 1}`,
+        seq: i + 1,
+      })),
+    );
   };
   make("s1", "first session", 120);
   make("s2", "second session", 2);
@@ -142,8 +192,21 @@ function makeHost() {
       if (turnMode === "throws") throw new Error("provider exploded");
       yield { type: "reasoning", delta: "thinking about it" };
       yield { type: "text", delta: `echo: ${prompt}` };
-      yield { type: "tool_start", id: "call_1", name: "exec", args: '{"cmd":"ls"}' };
-      yield { type: "tool_end", id: "call_1", seq: 3, name: "exec", args: '{"cmd":"ls"}', output: "a\nb", ok: true };
+      yield {
+        type: "tool_start",
+        id: "call_1",
+        name: "exec",
+        args: '{"cmd":"ls"}',
+      };
+      yield {
+        type: "tool_end",
+        id: "call_1",
+        seq: 3,
+        name: "exec",
+        args: '{"cmd":"ls"}',
+        output: "a\nb",
+        ok: true,
+      };
       if (turnMode === "silent") {
         // a generator that stops WITHOUT a done event: the client must still
         // get a terminal status, not a spinner forever
@@ -154,10 +217,14 @@ function makeHost() {
         // session "running" for every later test in the file.
         await new Promise<void>((resolve, reject) => {
           const t = setTimeout(resolve, 5_000);
-          signal?.addEventListener("abort", () => {
-            clearTimeout(t);
-            reject(new Error("aborted"));
-          }, { once: true });
+          signal?.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(t);
+              reject(new Error("aborted"));
+            },
+            { once: true },
+          );
         });
       }
       yield { type: "text", delta: " done" };
@@ -183,8 +250,16 @@ function makeHost() {
           gateway: {
             methods: {
               ping: async (params: unknown, ctx: any) => {
-                ctx.broadcast({ event: "plugin.demo.pong", sessionId: ctx.sessionId });
-                return { pong: true, params, sessionId: ctx.sessionId ?? null, plugin: ctx.plugin };
+                ctx.broadcast({
+                  event: "plugin.demo.pong",
+                  sessionId: ctx.sessionId,
+                });
+                return {
+                  pong: true,
+                  params,
+                  sessionId: ctx.sessionId ?? null,
+                  plugin: ctx.plugin,
+                };
               },
               boom: () => {
                 throw new Error("plugin method failed");
@@ -195,8 +270,8 @@ function makeHost() {
               },
             },
             routes: {
-              "info": () => Response.json({ hello: "world" }),
-              "bad": () => {
+              info: () => Response.json({ hello: "world" }),
+              bad: () => {
                 throw new Error("route exploded");
               },
             },
@@ -239,7 +314,11 @@ class Client {
    * call site a literal property here, and the semantics the same: only the
    * waiter registered for that exact id is resolved.
    */
-  private waiters: { id: number; resolve: (f: Frame) => void; timer?: ReturnType<typeof setTimeout> }[] = [];
+  private waiters: {
+    id: number;
+    resolve: (f: Frame) => void;
+    timer?: ReturnType<typeof setTimeout>;
+  }[] = [];
   private events: ((e: Frame) => void)[] = [];
   closed = false;
 
@@ -278,9 +357,17 @@ class Client {
    *  timeout is the assertion that a broken method still answers */
   async rpc(method: string, params?: unknown, id = 0): Promise<Frame> {
     const n = id || ++seq;
-    const p = new Promise<Frame>((res) => this.waiters.push({ id: n, resolve: res }));
-    this.ws.send(JSON.stringify(params === undefined ? { id: n, method } : { id: n, method, params }));
-    const timeout = new Promise<Frame>((_, rej) => setTimeout(() => rej(new Error(`no reply to ${method} (id ${n})`)), 4000));
+    const p = new Promise<Frame>((res) =>
+      this.waiters.push({ id: n, resolve: res }),
+    );
+    this.ws.send(
+      JSON.stringify(
+        params === undefined ? { id: n, method } : { id: n, method, params },
+      ),
+    );
+    const timeout = new Promise<Frame>((_, rej) =>
+      setTimeout(() => rej(new Error(`no reply to ${method} (id ${n})`)), 4000),
+    );
     return Promise.race([p, timeout]);
   }
   sendRaw(data: string) {
@@ -377,7 +464,9 @@ describe("plugin contributions over HTTP", () => {
   });
 
   test("a route is served, and a throwing route is a 500 with a reason", async () => {
-    expect(await (await fetch(`http://${base}/plugin/demo/info`)).json()).toEqual({ hello: "world" });
+    expect(
+      await (await fetch(`http://${base}/plugin/demo/info`)).json(),
+    ).toEqual({ hello: "world" });
     const bad = await fetch(`http://${base}/plugin/demo/bad`);
     expect(bad.status).toBe(500);
     expect(((await bad.json()) as any).error).toContain("route exploded");
@@ -385,8 +474,12 @@ describe("plugin contributions over HTTP", () => {
 
   test("an unknown plugin or path is a 404", async () => {
     expect((await fetch(`http://${base}/plugin/nope/info`)).status).toBe(404);
-    expect((await fetch(`http://${base}/plugin/demo/missing`)).status).toBe(404);
-    expect((await fetch(`http://${base}/plugin/plain/x.html`)).status).toBe(404);
+    expect((await fetch(`http://${base}/plugin/demo/missing`)).status).toBe(
+      404,
+    );
+    expect((await fetch(`http://${base}/plugin/plain/x.html`)).status).toBe(
+      404,
+    );
   });
 });
 
@@ -419,11 +512,15 @@ describe("session RPCs", () => {
     expect(first.hasMore).toBe(true);
     expect(first.total).toBe(120);
 
-    const second = (await c.rpc("session.get", { id: "s1", limit: 10, before: 111 })).result;
+    const second = (
+      await c.rpc("session.get", { id: "s1", limit: 10, before: 111 })
+    ).result;
     expect(second.messages.at(-1).seq).toBe(110);
     expect(second.hasMore).toBe(true);
 
-    const last = (await c.rpc("session.get", { id: "s1", limit: 200, before: 21 })).result;
+    const last = (
+      await c.rpc("session.get", { id: "s1", limit: 200, before: 21 })
+    ).result;
     expect(last.messages[0].seq).toBe(1);
     expect(last.messages.at(-1).seq).toBe(20);
     expect(last.hasMore).toBe(false);
@@ -526,12 +623,14 @@ describe("turns", () => {
     const c = await connect();
     const r = await c.rpc("turn.send", { sessionId: "s2", prompt: "hello" });
     expect(r.result).toEqual({ ok: true });
-    const done = await c.nextEvent((e) => e.event === "turn.status" && e.state === "completed");
+    const done = await c.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "completed",
+    );
     expect(done.sessionId).toBe("s2");
 
-    const order = c.frames.filter((f) => typeof f.id !== "number").map((f) =>
-      f.event === "turn.status" ? `status:${f.state}` : f.event,
-    );
+    const order = c.frames
+      .filter((f) => typeof f.id !== "number")
+      .map((f) => (f.event === "turn.status" ? `status:${f.state}` : f.event));
     expect(order).toContain("turn.think");
     expect(order).toContain("turn.delta");
     expect(order).toContain("turn.tool_start");
@@ -550,7 +649,9 @@ describe("turns", () => {
     turnMode = "silent";
     const c = await connect();
     await c.rpc("turn.send", { sessionId: "s2", prompt: "hi" });
-    const done = await c.nextEvent((e) => e.event === "turn.status" && e.state === "completed");
+    const done = await c.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "completed",
+    );
     expect(done.state).toBe("completed");
     c.close();
   });
@@ -559,9 +660,17 @@ describe("turns", () => {
     turnMode = "throws";
     const c = await connect();
     await c.rpc("turn.send", { sessionId: "s2", prompt: "hi" });
-    const done = await c.nextEvent((e) => e.event === "turn.status" && e.state === "failed");
+    const done = await c.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "failed",
+    );
     expect(done.state).toBe("failed");
-    expect(c.frames.some((f) => f.event === "turn.delta" && String(f.delta).includes("provider exploded"))).toBe(true);
+    expect(
+      c.frames.some(
+        (f) =>
+          f.event === "turn.delta" &&
+          String(f.delta).includes("provider exploded"),
+      ),
+    ).toBe(true);
     c.close();
   });
 
@@ -572,7 +681,10 @@ describe("turns", () => {
     await c.nextEvent((e) => e.event === "turn.tool_end");
     const cancel = await c.rpc("turn.cancel", { sessionId: "s2" });
     expect(cancel.result).toEqual({ ok: true, wasRunning: true });
-    const done = await c.nextEvent((e) => e.event === "turn.status" && e.state === "cancelled", 8000);
+    const done = await c.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "cancelled",
+      8000,
+    );
     expect(done.state).toBe("cancelled");
     c.close();
   });
@@ -581,7 +693,10 @@ describe("turns", () => {
     turnMode = "slow";
     const c = await connect();
     await c.rpc("turn.send", { sessionId: "s2", prompt: "first" });
-    const second = await c.rpc("turn.send", { sessionId: "s2", prompt: "second" });
+    const second = await c.rpc("turn.send", {
+      sessionId: "s2",
+      prompt: "second",
+    });
     expect(second.error?.message).toContain("already running");
     await c.rpc("turn.cancel", { sessionId: "s2" });
     c.close();
@@ -600,8 +715,12 @@ describe("many clients", () => {
     const a = await connect();
     const b = await connect();
     await a.rpc("turn.send", { sessionId: "s2", prompt: "broadcast" });
-    await b.nextEvent((e) => e.event === "turn.status" && e.state === "completed");
-    await a.nextEvent((e) => e.event === "turn.status" && e.state === "completed");
+    await b.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "completed",
+    );
+    await a.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "completed",
+    );
     a.close();
     b.close();
   });
@@ -614,7 +733,9 @@ describe("many clients", () => {
     a.close();
     await new Promise((r) => setTimeout(r, 100));
     await b.rpc("turn.send", { sessionId: "s2", prompt: "still here" });
-    const done = await b.nextEvent((e) => e.event === "turn.status" && e.state === "completed");
+    const done = await b.nextEvent(
+      (e) => e.event === "turn.status" && e.state === "completed",
+    );
     expect(done.state).toBe("completed");
     b.close();
   });
@@ -654,8 +775,12 @@ describe("plugin contributions over the socket", () => {
   });
 
   test("an unknown plugin or method is a named error", async () => {
-    expect((await c.rpc("plugin.nope.ping")).error?.message).toContain("no method 'ping' on plugin 'nope'");
-    expect((await c.rpc("plugin.demo.zzz")).error?.message).toContain("no method 'zzz'");
+    expect((await c.rpc("plugin.nope.ping")).error?.message).toContain(
+      "no method 'ping' on plugin 'nope'",
+    );
+    expect((await c.rpc("plugin.demo.zzz")).error?.message).toContain(
+      "no method 'zzz'",
+    );
   });
 
   test("a plugin without a gateway field is not dispatchable", async () => {

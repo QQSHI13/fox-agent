@@ -1,17 +1,20 @@
 # Emphasis fixtures
 
 ## Standard forms (all should style)
-*italic*
+
+_italic_
 _italic_
 **bold**
-__bold__
-***both bold and italic***
-___both bold and italic___
+**bold**
+_**both bold and italic**_
+_**both bold and italic**_
 
 ## Nested strong containing italic (should nest)
-**foo *bar* baz**
+
+**foo _bar_ baz**
 
 ## Intraword underscores — MUST stay literal (snake_case protection)
+
 MAX_BG_TASKS_PER_SESSION
 foo_bar_baz
 a__b__c
@@ -21,9 +24,11 @@ _foo_bar
 _пристаням_стремятся
 
 ## Intraword asterisks — MUST emphasize (CommonMark flanking)
+
 a*b*c
 foo*bar*baz
 foo**bar**baz
 
 ## Underscore spans inert inner runs (should style across them)
+
 _foo_bar_baz_

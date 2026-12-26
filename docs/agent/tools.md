@@ -62,15 +62,17 @@ roster from the live registry so no prompt edit is needed. A tool that needs sta
 per session keys it on `ctx.sessionId` and releases it in `onSessionEnd`.
 
 A plugin's `tools` may be an **array** or a **function of the registry** as it
-stands at merge time. The function form is what makes *wrapping* possible — it is
+stands at merge time. The function form is what makes _wrapping_ possible — it is
 the only moment the tool you are about to shadow is still reachable:
 
 ```ts
 tools: (current: ReadonlyMap<string, Tool>) => {
   const inner = current.get("exec");
   if (!inner) return [];
-  return [{ def: inner.def, run: async (a, c) => veto(a, c) ?? inner.run(a, c) }];
-}
+  return [
+    { def: inner.def, run: async (a, c) => veto(a, c) ?? inner.run(a, c) },
+  ];
+};
 ```
 
 Reuse `inner.def` — a new description or schema for a shadowed tool changes what

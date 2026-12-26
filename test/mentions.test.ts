@@ -10,8 +10,12 @@ describe("mentions", () => {
     writeFileSync(join(dir, "a.ts"), "const a = 1;\n");
     try {
       expect(droppedPath("a.ts", dir)).toBe(join(dir, "a.ts"));
-      expect(droppedPath(`'${join(dir, "a.ts")}'`, dir)).toBe(join(dir, "a.ts"));
-      expect(droppedPath(`file://${join(dir, "a.ts")}`, dir)).toBe(join(dir, "a.ts"));
+      expect(droppedPath(`'${join(dir, "a.ts")}'`, dir)).toBe(
+        join(dir, "a.ts"),
+      );
+      expect(droppedPath(`file://${join(dir, "a.ts")}`, dir)).toBe(
+        join(dir, "a.ts"),
+      );
       expect(droppedPath("nope.ts", dir)).toBeNull();
       expect(droppedPath("@handle", dir)).toBeNull();
     } finally {
@@ -23,7 +27,10 @@ describe("mentions", () => {
     const dir = mkdtempSync(join(tmpdir(), "fox-mentions-"));
     writeFileSync(join(dir, "b.txt"), "hello file\n");
     try {
-      const { text, files } = expandMentions("look at @b.txt and @notreal please", dir);
+      const { text, files } = expandMentions(
+        "look at @b.txt and @notreal please",
+        dir,
+      );
       expect(files).toEqual([join(dir, "b.txt")]);
       expect(text).toContain("hello file");
       expect(text).toContain("@notreal");

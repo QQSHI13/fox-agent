@@ -11,9 +11,11 @@ its own context window and its own session. It is the reason long work does not
 have to fit in one window.
 
 ```jsonc
-{ "description": "map the auth flow",              // one-line label in the UI
-  "prompt": "...",                                  // complete, standalone instructions
-  "agent": "default" }                              // "default" = another fox-agent
+{
+  "description": "map the auth flow", // one-line label in the UI
+  "prompt": "...", // complete, standalone instructions
+  "agent": "default",
+} // "default" = another fox-agent
 ```
 
 The subagent **cannot see this conversation**. Give it complete, standalone
@@ -32,9 +34,9 @@ args = ["--acp"]
 
 - `command` → fox-agent spawns it and speaks **ACP**. Tool calls stream into the
   parent's UI live.
-`default` is fox-agent delegating to itself — a spawned `fox --acp` child with
-the *full* tool registry. It is always available and cannot be rebound by a
-plugin or config.
+  `default` is fox-agent delegating to itself — a spawned `fox --acp` child with
+  the _full_ tool registry. It is always available and cannot be rebound by a
+  plugin or config.
 
 ## A peer, not a reduced-privilege subagent
 
@@ -45,7 +47,7 @@ stays visible.
 
 Unlike `exec`/`pty`/MCP children, an ACP child is **not** given a
 credential-stripped env — it is a harness whose whole job is to call a model.
-What keeps that safe is that *the model never chooses the command*: it picks a
+What keeps that safe is that _the model never chooses the command_: it picks a
 name from `[agents.*]` or gets fox-agent itself.
 
 ## When to delegate
@@ -57,7 +59,7 @@ name from `[agents.*]` or gets fox-agent itself.
 
 ## When not to
 
-- The work needs *this* conversation's context — a subagent cannot see it, and
+- The work needs _this_ conversation's context — a subagent cannot see it, and
   pasting the whole thing in defeats the point.
 - The task is two steps. The setup cost of a spawn exceeds the work.
 

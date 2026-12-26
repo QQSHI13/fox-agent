@@ -36,7 +36,12 @@ import { agentHome } from "../core/paths.ts";
 import { childEnv } from "../core/childenv.ts";
 import { canSelfExec, selfCommand } from "../core/selfexec.ts";
 import { daemonArgv, POOL_FLAG } from "../core/restart.ts";
-import { daemonBuildId, readReloadMarker, reloadMarkerPath, writeReloadMarker } from "../core/daemonbuild.ts";
+import {
+  daemonBuildId,
+  readReloadMarker,
+  reloadMarkerPath,
+  writeReloadMarker,
+} from "../core/daemonbuild.ts";
 import { pidAlive } from "../core/proc.ts";
 import { join } from "node:path";
 import type { McpServerConfig } from "../core/config.ts";
@@ -173,7 +178,8 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       // prune everything. Only "no connection at all" keeps the pool warm.
       if (!declaredByConn.size) return;
       const live = new Set<string>();
-      for (const names of declaredByConn.values()) for (const n of names) live.add(n);
+      for (const names of declaredByConn.values())
+        for (const n of names) live.add(n);
       const stale = Object.keys(mcpStatus()).filter((n) => !live.has(n));
       if (stale.length) await mcpRemoveServers(stale);
     });
@@ -189,15 +195,16 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
    * new or changed, so a `chrome` bridge already running for one window is not
    * re-dialed because another window mentions postgres.
    */
-  const ensure = (servers: Record<string, McpServerConfig> | undefined): Promise<void> => {
+  const ensure = (
+    servers: Record<string, McpServerConfig> | undefined,
+  ): Promise<void> => {
     if (!servers || !Object.keys(servers).length) return Promise.resolve();
     return serialize(async () => {
       const { mcpAddServers } = await import("./client.ts");
-      for (const w of await mcpAddServers(servers)) process.stderr.write(`fox-agent: ${w}\n`);
+      for (const w of await mcpAddServers(servers))
+        process.stderr.write(`fox-agent: ${w}\n`);
     });
   };
-
-
 
   let conns = 0;
   let inflight = 0;
@@ -240,7 +247,10 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   const scheduleReload = () => {
     if (reloading) return;
     reloading = true;
-    writeReloadMarker(POOL_RELOAD_MARKER, { phase: "starting", pid: process.pid });
+    writeReloadMarker(POOL_RELOAD_MARKER, {
+      phase: "starting",
+      pid: process.pid,
+    });
     void (async () => {
       const deadline = Date.now() + RELOAD_DRAIN_MS;
       while (inflight > 0 && Date.now() < deadline) await Bun.sleep(25);
@@ -257,7 +267,10 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       } catch {}
       const execve = process.execve;
       if (typeof execve !== "function") {
-        writeReloadMarker(POOL_RELOAD_MARKER, { phase: "failed", pid: process.pid });
+        writeReloadMarker(POOL_RELOAD_MARKER, {
+          phase: "failed",
+          pid: process.pid,
+        });
         reloading = false;
         return;
       }
@@ -265,17 +278,28 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
       // Daemon-shaped argv (no `-c <sessionId>`): built in core/restart.ts so the
       // spawner's shape and the reload's cannot drift.
       try {
-        execve.call(process, command, [command, ...args], process.env as Record<string, string>);
+        execve.call(
+          process,
+          command,
+          [command, ...args],
+          process.env as Record<string, string>,
+        );
       } catch {
         // Bun throws (ENOENT/EACCES/…) rather than returning on failure, so a
         // bare call left an unhandled rejection: the daemon died without ever
         // writing the `failed` marker clients wait on.
-        writeReloadMarker(POOL_RELOAD_MARKER, { phase: "failed", pid: process.pid });
+        writeReloadMarker(POOL_RELOAD_MARKER, {
+          phase: "failed",
+          pid: process.pid,
+        });
         reloading = false;
         return;
       }
       // execve only RETURNS on failure in some runtimes
-      writeReloadMarker(POOL_RELOAD_MARKER, { phase: "failed", pid: process.pid });
+      writeReloadMarker(POOL_RELOAD_MARKER, {
+        phase: "failed",
+        pid: process.pid,
+      });
       reloading = false;
     })();
   };
@@ -285,7 +309,8 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
     if (idle) clearTimeout(idle);
     const link = new Link(sock, async (msg) => {
       const method = msg.method;
-      const servers = msg.servers as Record<string, McpServerConfig> | undefined;
+      const servers = msg.servers as
+        Record<string, McpServerConfig> | undefined;
       const declared = Object.keys(servers ?? {});
 
       if (servers) {
@@ -295,7 +320,8 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
         // Only a SHRINK triggers pruning: a fresh connection's first
         // declaration must not drop a warm slot another instance is about to
         // claim a moment later.
-        if (prev && [...prev].some((n) => !names.has(n))) void reconcile().catch(() => {});
+        if (prev && [...prev].some((n) => !names.has(n)))
+          void reconcile().catch(() => {});
       }
 
       if (method === "reload") {
@@ -305,7 +331,8 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
         // unchanged binary means the reload would change nothing. `force`
         // skips the check — the user asked for a restart, or a test wants the
         // mechanics without a rebuilt binary to point at.
-        if (msg.force !== true && daemonBuildId() === bootBuild) return { ok: true, reloaded: false, proto: PROTO };
+        if (msg.force !== true && daemonBuildId() === bootBuild)
+          return { ok: true, reloaded: false, proto: PROTO };
         scheduleReload();
         return { ok: true, reloaded: true, proto: PROTO };
       }
@@ -349,8 +376,14 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
           // caller never configured, and it must not run one on request.
           // Progress deltas ride back on this socket as unsolicited messages
           // tagged with the caller's token, so a long call stays visible.
-          const progress = typeof msg.progress === "string" ? (msg.progress as string) : undefined;
-          const onProgress = progress ? (delta: string) => link.send({ method: "progress", tag: progress, delta }) : undefined;
+          const progress =
+            typeof msg.progress === "string"
+              ? (msg.progress as string)
+              : undefined;
+          const onProgress = progress
+            ? (delta: string) =>
+                link.send({ method: "progress", tag: progress, delta })
+            : undefined;
           const result = await mcpRunTool(
             msg.server as string,
             msg.tool as string,
@@ -393,8 +426,15 @@ export async function runPoolDaemon(sockPath: string): Promise<void> {
   // still says `starting` from the previous life (execve keeps the PID), so
   // flip it to `ready`. Clients waiting on it can stop waiting and connect.
   const reloaded = readReloadMarker(POOL_RELOAD_MARKER);
-  if (reloaded && reloaded.pid === process.pid && reloaded.phase === "starting") {
-    writeReloadMarker(POOL_RELOAD_MARKER, { pid: reloaded.pid, phase: "ready" });
+  if (
+    reloaded &&
+    reloaded.pid === process.pid &&
+    reloaded.phase === "starting"
+  ) {
+    writeReloadMarker(POOL_RELOAD_MARKER, {
+      pid: reloaded.pid,
+      phase: "ready",
+    });
   }
   armIdle();
   // the listening socket alone keeps this process alive
@@ -420,7 +460,10 @@ export async function poolTools(
   if (!Object.keys(servers).length) {
     const cached = poolLinks.get(socketPath);
     if (cached && !cached.closed) {
-      await cached.request({ method: "catalog", servers, proto: PROTO }, CALL_TIMEOUT_MS);
+      await cached.request(
+        { method: "catalog", servers, proto: PROTO },
+        CALL_TIMEOUT_MS,
+      );
     }
     return { tools: new Map(), warnings: [] };
   }
@@ -430,9 +473,10 @@ export async function poolTools(
   const link = await connectOrSpawn(socketPath);
   if (!link) return null;
 
-  const res = (await link.request({ method: "catalog", servers, proto: PROTO }, CALL_TIMEOUT_MS)) as
-    | { catalog?: Record<string, McpToolInfo[]>; error?: string }
-    | undefined;
+  const res = (await link.request(
+    { method: "catalog", servers, proto: PROTO },
+    CALL_TIMEOUT_MS,
+  )) as { catalog?: Record<string, McpToolInfo[]>; error?: string } | undefined;
   if (!res || res.error || !res.catalog) {
     // a failed catalog is not a reusable connection: drop it so the next call
     // redials instead of repeating the same failure forever
@@ -447,12 +491,17 @@ export async function poolTools(
   const def = mcpToolDef(catalog);
   const tool: Tool = {
     def,
-    run: async (args: { server?: string; tool?: string; arguments?: unknown }, ctx?: ToolContext): Promise<ToolResult> => {
+    run: async (
+      args: { server?: string; tool?: string; arguments?: unknown },
+      ctx?: ToolContext,
+    ): Promise<ToolResult> => {
       // progress deltas come back as unsolicited messages tagged with our
       // token; emit them live so a long pooled call shows its heartbeat too
       const emit = ctx?.emit && ctx.callId ? ctx.emit : undefined;
       const callId = ctx?.callId;
-      const tag = emit ? `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}` : undefined;
+      const tag = emit
+        ? `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
+        : undefined;
 
       // ONE attempt on the current link. The daemon can die mid-session (idle
       // exit, OOM, a kill); a dead link used to mean every later call failed
@@ -470,24 +519,43 @@ export async function poolTools(
         const prevEvent = live.onEvent;
         if (tag) {
           live.onEvent = (msg) => {
-            if (msg.method === "progress" && msg.tag === tag && emit && callId) {
-              emit({ type: "tool_output", id: callId, delta: String(msg.delta ?? "") });
+            if (
+              msg.method === "progress" &&
+              msg.tag === tag &&
+              emit &&
+              callId
+            ) {
+              emit({
+                type: "tool_output",
+                id: callId,
+                delta: String(msg.delta ?? ""),
+              });
             }
           };
         }
         try {
-          const out = (await live.request({
-            method: "call",
-            servers,
-            server: args?.server,
-            tool: args?.tool,
-            arguments: args?.arguments,
-            ...(tag ? { progress: tag } : {}),
-            proto: PROTO,
-          }, CALL_TIMEOUT_MS)) as (ToolResult & { error?: string }) | undefined;
-          if (!out) return fail("error: mcp pool connection closed mid-call — the tool may have run, not retrying");
+          const out = (await live.request(
+            {
+              method: "call",
+              servers,
+              server: args?.server,
+              tool: args?.tool,
+              arguments: args?.arguments,
+              ...(tag ? { progress: tag } : {}),
+              proto: PROTO,
+            },
+            CALL_TIMEOUT_MS,
+          )) as (ToolResult & { error?: string }) | undefined;
+          if (!out)
+            return fail(
+              "error: mcp pool connection closed mid-call — the tool may have run, not retrying",
+            );
           if (out.error) return fail(`error: ${out.error}`);
-          return { ok: out.ok, output: out.output, ...(out.media ? { media: out.media } : {}) };
+          return {
+            ok: out.ok,
+            output: out.output,
+            ...(out.media ? { media: out.media } : {}),
+          };
         } finally {
           if (tag) live.onEvent = prevEvent;
         }
@@ -516,10 +584,15 @@ export async function poolTools(
  * Pooled-mode status for `/mcp`: asks the daemon, which owns the live clients
  * (in shared mode this process holds none). `null` means no pool is reachable.
  */
-export async function poolMcpStatus(servers: Record<string, McpServerConfig>): Promise<Record<string, unknown> | null> {
+export async function poolMcpStatus(
+  servers: Record<string, McpServerConfig>,
+): Promise<Record<string, unknown> | null> {
   const link = await connectOrSpawn(poolSocketPath());
   if (!link) return null;
-  const res = (await link.request({ method: "status", servers, proto: PROTO }, CALL_TIMEOUT_MS)) as { status?: Record<string, unknown>; error?: string } | undefined;
+  const res = (await link.request(
+    { method: "status", servers, proto: PROTO },
+    CALL_TIMEOUT_MS,
+  )) as { status?: Record<string, unknown>; error?: string } | undefined;
   if (!res || res.error || !res.status) return null;
   return res.status;
 }
@@ -631,7 +704,9 @@ async function connectOrSpawn(sockPath: string): Promise<Link | null> {
  * reconnect afterwards — `poolTools` retries once on a dead link, which is
  * exactly this path.
  */
-export async function poolReload(opts: { force?: boolean } = {}): Promise<boolean> {
+export async function poolReload(
+  opts: { force?: boolean } = {},
+): Promise<boolean> {
   // NEVER spawn a daemon just to reload it: with pooling off, or no servers
   // configured, /reload must not launch one (the "an empty config never starts
   // a daemon" invariant). No daemon running ⇒ nothing to reload.
@@ -639,9 +714,10 @@ export async function poolReload(opts: { force?: boolean } = {}): Promise<boolea
   const cached = poolLinks.get(sockPath);
   const link = cached && !cached.closed ? cached : await connect(sockPath);
   if (!link) return false;
-  const res = (await link.request({ method: "reload", proto: PROTO, ...(opts.force ? { force: true } : {}) }, 5_000)) as
-    | { ok?: boolean; reloaded?: boolean }
-    | undefined;
+  const res = (await link.request(
+    { method: "reload", proto: PROTO, ...(opts.force ? { force: true } : {}) },
+    5_000,
+  )) as { ok?: boolean; reloaded?: boolean } | undefined;
   return res?.ok === true && res.reloaded === true;
 }
 
@@ -653,7 +729,10 @@ export async function poolReload(opts: { force?: boolean } = {}): Promise<boolea
  * MCP handshake, and a pool that fails to start must leave the caller falling
  * back to a local dial exactly as if this had never been called.
  */
-export function warmPool(servers: Record<string, McpServerConfig>, enabled: boolean | undefined): void {
+export function warmPool(
+  servers: Record<string, McpServerConfig>,
+  enabled: boolean | undefined,
+): void {
   if (enabled === false || !Object.keys(servers).length) return;
   void connectOrSpawn(poolSocketPath()).catch(() => {});
 }

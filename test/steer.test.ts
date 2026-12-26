@@ -62,7 +62,11 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
   while (Date.now() < deadline && !cond()) await Bun.sleep(10);
 }
 
-const CFG = { baseUrl: "http://localhost:9", apiKey: "test", model: "test-model" };
+const CFG = {
+  baseUrl: "http://localhost:9",
+  apiKey: "test",
+  model: "test-model",
+};
 
 /**
  * A host whose scripted chat yields `answer:<text>` and stops.
@@ -71,10 +75,12 @@ const CFG = { baseUrl: "http://localhost:9", apiKey: "test", model: "test-model"
  * turn reached this client. `started`/`ended` come from the two lifecycle
  * hooks.
  */
-function hostThat(opts: {
-  fail?: boolean;
-  hold?: () => Promise<void>;
-} = {}) {
+function hostThat(
+  opts: {
+    fail?: boolean;
+    hold?: () => Promise<void>;
+  } = {},
+) {
   const events: AgentEvent[] = [];
   const started: string[] = [];
   const ended: string[] = [];
@@ -85,12 +91,12 @@ function hostThat(opts: {
     host: {
       provider: () => CFG as never,
       config: () => undefined,
-      chat: (async function* () {
+      chat: async function* () {
         if (opts.fail) throw new Error("provider down");
         yield { type: "text", delta: "answer" } as const;
         if (opts.hold) await opts.hold();
         yield { type: "done", reason: "stop" } as const;
-      }) as never,
+      } as never,
       onTurnStart: (text: string) => started.push(text),
       onTurnEnd: (reason: string) => ended.push(reason),
       sink: (ev: AgentEvent) => {
@@ -109,7 +115,13 @@ describe("steer: core owns the turn", () => {
     await waitFor(() => events.some((e) => e.type === "done"));
     // the sink saw a complete turn: the user line, the reply, the done
     // (a `step` event opens each loop iteration; the exact tail is what matters)
-    expect(events.map((e) => e.type)).toEqual(["user", "step", "text", "assistant", "done"]);
+    expect(events.map((e) => e.type)).toEqual([
+      "user",
+      "step",
+      "text",
+      "assistant",
+      "done",
+    ]);
     expect(peekSteer(SID)).toEqual([]); // claimed by the turn
   });
 
@@ -131,7 +143,9 @@ describe("steer: core owns the turn", () => {
     const { host, started, events } = hostThat({ hold: () => held });
     attachHost(SID, host);
     steer(SID, "first");
-    await waitFor(() => started.length === 1 && events.some((e) => e.type === "text"));
+    await waitFor(
+      () => started.length === 1 && events.some((e) => e.type === "text"),
+    );
     // the turn is now running; this must be absorbed, not dispatched
     steer(SID, "second");
     await settle();
@@ -144,7 +158,12 @@ describe("steer: core owns the turn", () => {
     // the steered text is now a real user message in the session
     const db = await import("../src/store/db.ts");
     // the steer lands as its own user row at the next step: user, reply, user, reply
-    expect(db.allMessages(SID).map((m: { role: string }) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(db.allMessages(SID).map((m: { role: string }) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
   });
 
   test("the regression: a steer arriving just as a turn ends still becomes a turn", async () => {
@@ -288,7 +307,12 @@ describe("steer: wakes (a landed result needs a turn)", () => {
   // landed message it answers.
   async function landedMessage(text = "landed work result"): Promise<string> {
     const db = await import("../src/store/db.ts");
-    return db.appendMessage(SID, { role: "user", content: text, tokens: 4, parent_id: null }).id;
+    return db.appendMessage(SID, {
+      role: "user",
+      content: text,
+      tokens: 4,
+      parent_id: null,
+    }).id;
   }
 
   test("a wake with nothing running starts a continuation turn with no user node", async () => {
@@ -302,9 +326,12 @@ describe("steer: wakes (a landed result needs a turn)", () => {
     expect(started).toEqual([""]); // no user text to deliver
     // no duplicate user row: the landed message is all the user side says
     const msgs = db.allMessages(SID);
-    expect(msgs.filter((m: { role: string }) => m.role === "user")).toHaveLength(1);
+    expect(
+      msgs.filter((m: { role: string }) => m.role === "user"),
+    ).toHaveLength(1);
     // and the reply answers the landed message
-    const reply = msgs.find((m: { role: string }) => m.role === "assistant") as { parent_id: string } | undefined;
+    const reply = msgs.find((m: { role: string }) => m.role === "assistant") as
+      { parent_id: string } | undefined;
     expect(reply?.parent_id).toBe(landed);
     expect(isQuiescent(SID)).toBe(true);
   });
@@ -329,9 +356,13 @@ describe("steer: wakes (a landed result needs a turn)", () => {
     const db = await import("../src/store/db.ts");
     const msgs = db.allMessages(SID);
     // the wake appended no user node (only "first" plus the landed message)
-    expect(msgs.filter((m: { role: string }) => m.role === "user")).toHaveLength(2);
+    expect(
+      msgs.filter((m: { role: string }) => m.role === "user"),
+    ).toHaveLength(2);
     // and a reply answers the landed message
-    expect(msgs.some((m: { parent_id: string | null }) => m.parent_id === landed)).toBe(true);
+    expect(
+      msgs.some((m: { parent_id: string | null }) => m.parent_id === landed),
+    ).toBe(true);
   });
 
   test("a wake turn that cannot start requeues the wake and does not spin", async () => {
@@ -362,7 +393,10 @@ describe("steer: wakes (a landed result needs a turn)", () => {
     const { host, events } = hostThat();
     attachHost(SID, host);
     await waitFor(() => events.some((e) => e.type === "done"));
-    const reply = db.allMessages(SID).find((m: { role: string }) => m.role === "assistant") as { parent_id: string } | undefined;
+    const reply = db
+      .allMessages(SID)
+      .find((m: { role: string }) => m.role === "assistant") as
+      { parent_id: string } | undefined;
     expect(reply?.parent_id).toBe(landed);
   });
 });

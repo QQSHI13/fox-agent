@@ -63,13 +63,11 @@ function section(name: string, ...lines: string[]): string {
   return `<${name}>\n${lines.join("\n")}\n</${name}>`;
 }
 
-export function buildSystemPrompt(
-  opts: {
-    tools: ToolDef[];
-    projectInstructions?: string;
-    skills?: readonly SkillInfo[];
-  },
-): string {
+export function buildSystemPrompt(opts: {
+  tools: ToolDef[];
+  projectInstructions?: string;
+  skills?: readonly SkillInfo[];
+}): string {
   const have = toolNames(opts.tools);
   const sections: string[] = [];
 
@@ -83,7 +81,8 @@ export function buildSystemPrompt(
       `Act on the user's intent directly, and verify what you change.`,
   );
 
-  if (opts.projectInstructions) sections.push(section("project_instructions", opts.projectInstructions));
+  if (opts.projectInstructions)
+    sections.push(section("project_instructions", opts.projectInstructions));
 
   // Routing, never content — same mechanism as self_documentation below, and
   // for the same reason: a skill body read on demand costs nothing per turn,
@@ -101,7 +100,6 @@ export function buildSystemPrompt(
     );
   }
 
-
   // Names only, no per-tool restatement: every behavioral contract lives in the
   // tool's own description (exec's "working directory never carries over", pty's
   // "KEEPS its working directory", repl's scratchpad + tools.call bridge), which
@@ -115,7 +113,11 @@ export function buildSystemPrompt(
   ];
   sections.push(section("tools", ...roster));
 
-  if (["read", "write", "edit", "glob", "grep", "exec", "lsp"].some((n) => have.has(n))) {
+  if (
+    ["read", "write", "edit", "glob", "grep", "exec", "lsp"].some((n) =>
+      have.has(n),
+    )
+  ) {
     // Verified, not assumed: every path-taking tool resolves against ctx.cwd
     // (read/write/edit `path`, glob/grep `path`, exec `workdir`, lsp `file`),
     // so a relative path works in all of them — and the absolute one costs
@@ -163,8 +165,14 @@ export function buildSystemPrompt(
 
   const style = [
     `Short, direct answers — markdown renders in the UI.`,
-    ...(have.has("exec") ? [`Verify code changes by running tests/builds via exec.`] : []),
-    ...(have.has("task") ? [`Delegate self-contained subtasks to task to protect this context window.`] : []),
+    ...(have.has("exec")
+      ? [`Verify code changes by running tests/builds via exec.`]
+      : []),
+    ...(have.has("task")
+      ? [
+          `Delegate self-contained subtasks to task to protect this context window.`,
+        ]
+      : []),
   ];
   // `\n`, not " ": the space-joined form rendered as one line, so the heading
   // swallowed its own first sentence — `## Style Short, direct answers — ...` —
@@ -240,13 +248,14 @@ function localClock(): { date: string; tz: string } {
   at.setSeconds(0, 0);
   at.setMinutes(Math.round(at.getMinutes() / 15) * 15, 0, 0);
 
-
   // the offset is read off the ROUNDED instant, so the zone and the printed
   // clock can never disagree across a DST boundary
   const mins = -at.getTimezoneOffset();
   const abs = Math.abs(mins);
   const offset =
-    mins === 0 ? "UTC" : `UTC${mins < 0 ? "-" : "+"}${Math.floor(abs / 60)}${abs % 60 ? `:${p2(abs % 60)}` : ""}`;
+    mins === 0
+      ? "UTC"
+      : `UTC${mins < 0 ? "-" : "+"}${Math.floor(abs / 60)}${abs % 60 ? `:${p2(abs % 60)}` : ""}`;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || offset;
   return {
     date: `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())} ${p2(at.getHours())}:${p2(at.getMinutes())}`,
@@ -317,7 +326,11 @@ export function buildRuntimeHeader(opts: {
   if (have.has("ctx") && opts.budget && opts.budget.reported > 0) {
     const b = opts.budget;
     const pct = Math.round(b.ratio * 100);
-    lines.splice(lines.indexOf(`</runtime>`), 0, `ctx: ${b.reported} (${pct}% of ${b.limit})`);
+    lines.splice(
+      lines.indexOf(`</runtime>`),
+      0,
+      `ctx: ${b.reported} (${pct}% of ${b.limit})`,
+    );
     // The harness no longer compacts on its own: it says how full the window is
     // and, past a threshold, says what to do about it. Both messages name the
     // actual percentage so the agent can see how far past the line it is rather

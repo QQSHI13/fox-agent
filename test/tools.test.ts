@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as F from "../src/tools/files.ts";
 import { execRun } from "../src/tools/exec.ts";
-import { baseRegistry, buildRegistry, defaultRegistry } from "../src/tools/index.ts";
+import {
+  baseRegistry,
+  buildRegistry,
+  defaultRegistry,
+} from "../src/tools/index.ts";
 import { childEnv } from "../src/core/childenv.ts";
 import type { ToolContext } from "../src/core/tool.ts";
 
@@ -61,7 +65,10 @@ describe("read", () => {
   });
 
   test("offset and limit window the file", async () => {
-    write("b.txt", Array.from({ length: 50 }, (_, i) => `line${i + 1}`).join("\n"));
+    write(
+      "b.txt",
+      Array.from({ length: 50 }, (_, i) => `line${i + 1}`).join("\n"),
+    );
     const r = await F.readRun({ path: "b.txt", offset: 10, limit: 3 }, ctx);
     expect(r.output).toContain("line10");
     expect(r.output).toContain("line12");
@@ -73,7 +80,10 @@ describe("read", () => {
   test("an explicit limit is honoured exactly — no silent re-cap at 2000 lines", async () => {
     // `limit` used to be re-capped at 2000 with no notice: `limit: 5000`
     // returned 2000 lines and looked like the complete file
-    write("big.txt", Array.from({ length: 6000 }, (_, i) => `row${i + 1}`).join("\n"));
+    write(
+      "big.txt",
+      Array.from({ length: 6000 }, (_, i) => `row${i + 1}`).join("\n"),
+    );
     const r = await F.readRun({ path: "big.txt", limit: 5000 }, ctx);
     expect(r.ok).toBe(true);
     expect(r.output).toContain("row5000");
@@ -82,7 +92,9 @@ describe("read", () => {
     // an explicit limit is caller-sized: the framework must not re-cap it
     // downstream, and it says how to continue past the window
     expect(r.uncapped).toBe(true);
-    expect(r.output).toContain("6000 lines total; showed through line 5000 — continue with offset: 5001");
+    expect(r.output).toContain(
+      "6000 lines total; showed through line 5000 — continue with offset: 5001",
+    );
   });
 
   test("an offset past the end reports the real line count, not an empty file", async () => {
@@ -116,9 +128,17 @@ describe("read", () => {
     // readCap/toolOutputCap ride on the context now (no module globals), so
     // the wide-file read is bounded by ctx.readCap directly
     const width = "y".repeat(50);
-    write("wide.txt", Array.from({ length: 2000 }, (_, i) => `${String(i + 1).padStart(4)}: ${width}`).join("\n"));
+    write(
+      "wide.txt",
+      Array.from(
+        { length: 2000 },
+        (_, i) => `${String(i + 1).padStart(4)}: ${width}`,
+      ).join("\n"),
+    );
     const r = await F.readRun({ path: "wide.txt" }, ctx);
-    const lastVisible = (r.output.match(/^(\d+): /gm) ?? []).map((m) => parseInt(m)).pop()!;
+    const lastVisible = (r.output.match(/^(\d+): /gm) ?? [])
+      .map((m) => parseInt(m))
+      .pop()!;
     const claimed = Number(/truncated at line (\d+)/.exec(r.output)?.[1]);
     expect(Number.isFinite(claimed)).toBe(true);
     // the note's number is the first line NOT shown, so it is exactly one past
@@ -145,14 +165,23 @@ describe("read", () => {
     // vision but no pdf must refuse it rather than attach a file the endpoint
     // then rejects with an opaque 400.
     const { setConfiguredModels } = await import("../src/providers/models.ts");
-    setConfiguredModels([{ id: "with-pdf", input: ["pdf"] }, { id: "image-only", input: ["image"] }]);
+    setConfiguredModels([
+      { id: "with-pdf", input: ["pdf"] },
+      { id: "image-only", input: ["image"] },
+    ]);
 
-    const yes = await F.readRun({ path: "doc.pdf" }, { ...ctx, providerCfg: { model: "with-pdf" } as any });
+    const yes = await F.readRun(
+      { path: "doc.pdf" },
+      { ...ctx, providerCfg: { model: "with-pdf" } as any },
+    );
     expect(yes.ok).toBe(true);
     expect(yes.media?.[0]?.mimeType).toBe("application/pdf");
     expect(yes.output).toContain("attached as pdf");
 
-    const no = await F.readRun({ path: "doc.pdf" }, { ...ctx, providerCfg: { model: "image-only" } as any });
+    const no = await F.readRun(
+      { path: "doc.pdf" },
+      { ...ctx, providerCfg: { model: "image-only" } as any },
+    );
     expect(no.ok).toBe(false);
     expect(no.output).toContain("does not accept pdf");
 
@@ -162,7 +191,10 @@ describe("read", () => {
 
 describe("write", () => {
   test("creates parent directories", async () => {
-    const r = await F.writeRun({ path: "deep/nested/x.txt", content: "hi" }, ctx);
+    const r = await F.writeRun(
+      { path: "deep/nested/x.txt", content: "hi" },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(await Bun.file(join(dir, "deep/nested/x.txt")).text()).toBe("hi");
   });
@@ -178,7 +210,10 @@ describe("write", () => {
 describe("edit", () => {
   test("replaces a unique string", async () => {
     write("c.ts", "const a = 1;\nconst b = 2;\n");
-    const r = await F.editRun({ path: "c.ts", oldString: "const a = 1;", newString: "const a = 99;" }, ctx);
+    const r = await F.editRun(
+      { path: "c.ts", oldString: "const a = 1;", newString: "const a = 99;" },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(await Bun.file(join(dir, "c.ts")).text()).toContain("const a = 99;");
   });
@@ -186,7 +221,10 @@ describe("edit", () => {
   test("ambiguous match is rejected without touching the file", async () => {
     write("d.ts", "aa\naa\n");
     const before = await Bun.file(join(dir, "d.ts")).text();
-    const r = await F.editRun({ path: "d.ts", edits: [{ oldString: "aa", newString: "y" }] }, ctx);
+    const r = await F.editRun(
+      { path: "d.ts", edits: [{ oldString: "aa", newString: "y" }] },
+      ctx,
+    );
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/matches 2 times/);
     expect(await Bun.file(join(dir, "d.ts")).text()).toBe(before);
@@ -194,7 +232,10 @@ describe("edit", () => {
 
   test("missing match is rejected", async () => {
     write("e.ts", "hello\n");
-    const r = await F.editRun({ path: "e.ts", oldString: "absent", newString: "z" }, ctx);
+    const r = await F.editRun(
+      { path: "e.ts", oldString: "absent", newString: "z" },
+      ctx,
+    );
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/not found/);
   });
@@ -235,12 +276,19 @@ describe("glob", () => {
     // ctx carries searchLimit: 3 from config in place of the 500 fallback
     const withCfg = { ...ctx, searchLimit: 3 } as typeof ctx;
     const byCfg = await F.globRun({ pattern: "cfg/*.ts" }, withCfg);
-    expect(byCfg.output.split("\n").filter((l) => l.endsWith(".ts"))).toHaveLength(3);
+    expect(
+      byCfg.output.split("\n").filter((l) => l.endsWith(".ts")),
+    ).toHaveLength(3);
     expect(byCfg.output).toContain("truncated at 3");
 
     // an explicit limit overrides the configured default
-    const explicit = await F.globRun({ pattern: "cfg/*.ts", limit: 8 }, withCfg);
-    expect(explicit.output.split("\n").filter((l) => l.endsWith(".ts"))).toHaveLength(8);
+    const explicit = await F.globRun(
+      { pattern: "cfg/*.ts", limit: 8 },
+      withCfg,
+    );
+    expect(
+      explicit.output.split("\n").filter((l) => l.endsWith(".ts")),
+    ).toHaveLength(8);
   });
 
   test("config searchHidden includes dotfiles, and off by default keeps them out", async () => {
@@ -249,7 +297,10 @@ describe("glob", () => {
     const off = await F.globRun({ pattern: "*.ts" }, ctx);
     expect(off.output).not.toContain(".dotfile.ts");
 
-    const on = await F.globRun({ pattern: "*.ts" }, { ...ctx, searchHidden: true } as typeof ctx);
+    const on = await F.globRun({ pattern: "*.ts" }, {
+      ...ctx,
+      searchHidden: true,
+    } as typeof ctx);
     expect(on.output).toContain(".dotfile.ts");
   });
 });
@@ -270,10 +321,14 @@ describe("grep", () => {
   test("limit caps matches and reports how many were withheld", async () => {
     write("many.txt", "needle\nneedle\nneedle\nneedle\n");
     const capped = await F.grepRun({ pattern: "needle", limit: 2 }, ctx);
-    expect(capped.output.split("\n").filter((l) => l.includes("needle"))).toHaveLength(2);
+    expect(
+      capped.output.split("\n").filter((l) => l.includes("needle")),
+    ).toHaveLength(2);
     expect(capped.output).toContain("truncated at 2");
     const whole = await F.grepRun({ pattern: "needle", limit: 50 }, ctx);
-    expect(whole.output.split("\n").filter((l) => l.includes("needle"))).toHaveLength(4);
+    expect(
+      whole.output.split("\n").filter((l) => l.includes("needle")),
+    ).toHaveLength(4);
     expect(whole.output).not.toContain("truncated");
   });
 
@@ -285,16 +340,27 @@ describe("grep", () => {
   test("returns every match in one file, not five", async () => {
     const ten = Array.from({ length: 10 }, () => "needle").join("\n");
     write("ten.txt", `${ten}\n`);
-    const r = await F.grepRun({ pattern: "needle", path: "ten.txt", limit: 500 }, ctx);
+    const r = await F.grepRun(
+      { pattern: "needle", path: "ten.txt", limit: 500 },
+      ctx,
+    );
     const hits = r.output.split("\n").filter((l) => l.includes("needle"));
     expect(hits).toHaveLength(10);
     expect(r.output).not.toContain("truncated");
   });
 
   test("a caller limit below the hit count is announced", async () => {
-    write("ten.txt", `${Array.from({ length: 10 }, () => "needle").join("\n")}\n`);
-    const r = await F.grepRun({ pattern: "needle", path: "ten.txt", limit: 3 }, ctx);
-    expect(r.output.split("\n").filter((l) => l.includes("needle"))).toHaveLength(3);
+    write(
+      "ten.txt",
+      `${Array.from({ length: 10 }, () => "needle").join("\n")}\n`,
+    );
+    const r = await F.grepRun(
+      { pattern: "needle", path: "ten.txt", limit: 3 },
+      ctx,
+    );
+    expect(
+      r.output.split("\n").filter((l) => l.includes("needle")),
+    ).toHaveLength(3);
     expect(r.output).toContain("truncated at 3");
   });
 
@@ -353,14 +419,20 @@ describe("exec", () => {
   test("a budget past the 32-bit timer wall does not kill the command instantly", async () => {
     // setTimeout(3e9) fires after 1ms — before the fix this reported a timeout
     // kill and a SIGTERM for a command that had barely started
-    const r = await execRun({ cmd: "sleep 0.3; echo survived", timeout_ms: 3_000_000_000 }, ctx);
+    const r = await execRun(
+      { cmd: "sleep 0.3; echo survived", timeout_ms: 3_000_000_000 },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("survived");
     expect(r.output).not.toMatch(/timeout/);
   });
 
   test("timeout_ms: 0 disables the timeout", async () => {
-    const r = await execRun({ cmd: "sleep 0.3; echo no-timeout", timeout_ms: 0 }, ctx);
+    const r = await execRun(
+      { cmd: "sleep 0.3; echo no-timeout", timeout_ms: 0 },
+      ctx,
+    );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("no-timeout");
   });
@@ -382,7 +454,10 @@ describe("exec", () => {
     const c = { ...ctx, callId: "c1", emit: (ev: any) => events.push(ev) };
     const r = await execRun({ cmd: "echo a; echo b" }, c);
     expect(r.ok).toBe(true);
-    const streamed = events.filter((e) => e.type === "tool_output").map((e) => e.delta).join("");
+    const streamed = events
+      .filter((e) => e.type === "tool_output")
+      .map((e) => e.delta)
+      .join("");
     expect(streamed).toContain("a");
     expect(streamed).toContain("b");
     // ...while the tool result is still the single merged payload
@@ -408,9 +483,24 @@ describe("ctx search and query ops", () => {
     const mine = { ...ctx, sessionId: s.id };
     const run = (ops: any[]) => ctxRun({ ops }, mine);
     const visible = () => projectView(s.id).filter((x) => !x.deleted).length;
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "how do I paginate?", tokens: 5 });
-    const b = appendMessage(s.id, { parent_id: null, role: "assistant", content: "use cursor pagination", tokens: 5 });
-    const c = appendMessage(s.id, { parent_id: null, role: "tool", content: "Error: timeout after 30s\nat fetch (x:1)", tokens: 10 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "how do I paginate?",
+      tokens: 5,
+    });
+    const b = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "use cursor pagination",
+      tokens: 5,
+    });
+    const c = appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "Error: timeout after 30s\nat fetch (x:1)",
+      tokens: 10,
+    });
     return { s, mine, run, visible, a, b, c };
   }
 
@@ -428,7 +518,9 @@ describe("ctx search and query ops", () => {
 
   test("search honors role filter and limit", async () => {
     const { run } = await seeded();
-    const r = await run([{ op: "search", pattern: ".", role: "tool", limit: 1 }]);
+    const r = await run([
+      { op: "search", pattern: ".", role: "tool", limit: 1 },
+    ]);
     expect(r.output).toContain("1 match");
     expect(r.output).toContain("tool Error");
   });
@@ -453,15 +545,26 @@ describe("ctx search and query ops", () => {
     const s = createSession(dir, "m1");
     const mine = { ...ctx, sessionId: s.id };
     for (let i = 0; i < 150; i++) {
-      appendMessage(s.id, { parent_id: null, role: "user", content: `alpha ${i}`, tokens: 2 });
+      appendMessage(s.id, {
+        parent_id: null,
+        role: "user",
+        content: `alpha ${i}`,
+        tokens: 2,
+      });
     }
-    const unconfirmed = await ctxRun({ ops: [{ op: "delete_by_query", pattern: "alpha" }] }, mine);
+    const unconfirmed = await ctxRun(
+      { ops: [{ op: "delete_by_query", pattern: "alpha" }] },
+      mine,
+    );
     expect(unconfirmed.ok).toBe(false);
     expect(unconfirmed.output).toContain("all:true");
     // and nothing was hidden by the refusal
     expect(projectView(s.id).filter((x) => !x.deleted)).toHaveLength(150);
     // with confirmation, ALL 150 go — not the first 100
-    const confirmed = await ctxRun({ ops: [{ op: "delete_by_query", pattern: "alpha", all: true }] }, mine);
+    const confirmed = await ctxRun(
+      { ops: [{ op: "delete_by_query", pattern: "alpha", all: true }] },
+      mine,
+    );
     expect(confirmed.ok).toBe(true);
     expect(projectView(s.id).filter((x) => !x.deleted)).toHaveLength(0);
   });
@@ -475,7 +578,9 @@ describe("ctx search and query ops", () => {
     const all = await run([{ op: "delete_by_query", pattern: "." }]);
     expect(all.ok).toBe(false);
     expect(all.output).toContain("all:true");
-    const confirmed = await run([{ op: "delete_by_query", pattern: ".", all: true }]);
+    const confirmed = await run([
+      { op: "delete_by_query", pattern: ".", all: true },
+    ]);
     expect(confirmed.ok).toBe(true);
   });
 
@@ -489,7 +594,10 @@ describe("ctx search and query ops", () => {
 
   test("query and mutation batch in one call", async () => {
     const { run, c } = await seeded();
-    const r = await run([{ op: "search", pattern: "timeout" }, { op: "delete", ids: [c.seq], summary: "done" }]);
+    const r = await run([
+      { op: "search", pattern: "timeout" },
+      { op: "delete", ids: [c.seq], summary: "done" },
+    ]);
     expect(r.ok).toBe(true);
     expect(r.output).toContain("match");
     expect(r.output).toContain(`hidden: [${c.seq}]`);
@@ -499,7 +607,20 @@ describe("ctx search and query ops", () => {
 describe("registry", () => {
   test("base registry exposes the built-in tools", () => {
     const reg = defaultRegistry();
-    for (const name of ["read", "write", "edit", "glob", "grep", "exec", "pty", "ctx", "todo", "task", "fetch", "repl"]) {
+    for (const name of [
+      "read",
+      "write",
+      "edit",
+      "glob",
+      "grep",
+      "exec",
+      "pty",
+      "ctx",
+      "todo",
+      "task",
+      "fetch",
+      "repl",
+    ]) {
       expect(reg.has(name)).toBe(true);
     }
   });
@@ -519,7 +640,10 @@ describe("registry", () => {
   });
 
   test("exclude drops the named tools", async () => {
-    const { tools } = await buildRegistry({ mcpServers: {} } as any, new Set(["task", "pty", "ctx"]));
+    const { tools } = await buildRegistry(
+      { mcpServers: {} } as any,
+      new Set(["task", "pty", "ctx"]),
+    );
     expect(tools.has("task")).toBe(false);
     expect(tools.has("pty")).toBe(false);
     expect(tools.has("ctx")).toBe(false);
@@ -534,8 +658,11 @@ describe("registry", () => {
     // reaches this same unexcluded path — nothing in fox-agent passes `exclude` at all;
     // it survives only as a facility for an embedder that wants a reduced set.
     const { tools } = await buildRegistry({ mcpServers: {} } as any);
-    for (const name of ["task", "ctx", "pty"]) expect(tools.has(name)).toBe(true);
-    expect([...tools.keys()].sort()).toEqual([...defaultRegistry().keys()].sort());
+    for (const name of ["task", "ctx", "pty"])
+      expect(tools.has(name)).toBe(true);
+    expect([...tools.keys()].sort()).toEqual(
+      [...defaultRegistry().keys()].sort(),
+    );
   });
 });
 
@@ -574,7 +701,8 @@ describe("childEnv", () => {
 
 describe("todo", () => {
   test("result is a markdown task list, no emoji markers", async () => {
-    const { todoRun, renderTodosMd, renderTodos } = await import("../src/plugins/bundled/todo.ts");
+    const { todoRun, renderTodosMd, renderTodos } =
+      await import("../src/plugins/bundled/todo.ts");
     const r = await todoRun(
       {
         todos: [
@@ -591,10 +719,14 @@ describe("todo", () => {
     expect(r.output).toBe("updated");
     // the plain (model-facing) renderer is ASCII too, and lists only OPEN work:
     // the header is re-sent every step, so a finished item is pure cost
-    expect(renderTodos([{ content: "x", status: "in_progress" }])).toBe("[~] x");
+    expect(renderTodos([{ content: "x", status: "in_progress" }])).toBe(
+      "[~] x",
+    );
     expect(renderTodos([{ content: "x", status: "pending" }])).toBe("[ ] x");
     // all-done collapses to one line rather than N lines of finished history
-    expect(renderTodos([{ content: "x", status: "done" }])).toBe("all 1 done — nothing in progress");
+    expect(renderTodos([{ content: "x", status: "done" }])).toBe(
+      "all 1 done — nothing in progress",
+    );
     // mixed: open items, then a count of what is finished
     expect(
       renderTodos([
@@ -609,7 +741,16 @@ describe("todo", () => {
   test("validation still rejects junk", async () => {
     const { todoRun } = await import("../src/plugins/bundled/todo.ts");
     expect((await todoRun({}, ctx)).ok).toBe(false);
-    expect((await todoRun({ todos: [{ content: "", status: "done" }] }, ctx)).ok).toBe(false);
-    expect((await todoRun({ todos: [{ content: "x", status: "paused" as "done" }] }, ctx)).ok).toBe(false);
+    expect(
+      (await todoRun({ todos: [{ content: "", status: "done" }] }, ctx)).ok,
+    ).toBe(false);
+    expect(
+      (
+        await todoRun(
+          { todos: [{ content: "x", status: "paused" as "done" }] },
+          ctx,
+        )
+      ).ok,
+    ).toBe(false);
   });
 });

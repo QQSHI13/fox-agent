@@ -26,7 +26,8 @@ describe("scrollbarGeom", () => {
   });
 
   test("thumb travels to the bottom as scrollTop reaches max", () => {
-    const rows = 200, vh = 20;
+    const rows = 200,
+      vh = 20;
     const top = scrollbarGeom(rows, vh, 0);
     const bottom = scrollbarGeom(rows, vh, rows - vh);
     expect(top.ty).toBe(0);
@@ -43,7 +44,8 @@ describe("scrollbarGeom", () => {
 
 describe("scrollbarScrollTop", () => {
   test("inverse of the paint mapping: press at thumb top scrolls proportionally", () => {
-    const rows = 200, vh = 20;
+    const rows = 200,
+      vh = 20;
     // pressing the last viewport row lands at (or near) max scroll
     const max = scrollbarScrollTop(rows, vh, vh - 1);
     expect(max).toBe(rows - vh);
@@ -61,7 +63,8 @@ describe("scrollbarScrollTop", () => {
   });
 
   test("round trip: geom(scrollTop).ty center maps back near the same offset", () => {
-    const rows = 150, vh = 25;
+    const rows = 150,
+      vh = 25;
     // the scrub maps the PRESS ROW across the full viewport (y/(vh-1)), while
     // the thumb travels only vh - th rows — so a thumb-center press lands
     // within (th/2 rows of travel) * (rows-vh)/(vh-th) of the original offset.

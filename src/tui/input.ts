@@ -58,13 +58,22 @@ export interface InputModule {
   /** Anchored selection range, or null when there is none. */
   inSelRange(anchor: number | null, cur: number): [number, number] | null;
   /** Delete the selection if present; returns true when it did. */
-  deleteInSel(buf: Ch[], cur: number, anchor: number | null): { buf: Ch[]; cur: number; anchor: number | null; did: boolean };
+  deleteInSel(
+    buf: Ch[],
+    cur: number,
+    anchor: number | null,
+  ): { buf: Ch[]; cur: number; anchor: number | null; did: boolean };
   /** Buffer-index range one visual row covers (newline excluded). */
   rowBufRange(layout: InputLayout, v: number): [number, number];
   /** (x, y) in the input dock -> buffer index; null when y is above the dock. */
   inputIndexAt(x: number, y: number, round?: boolean): number | null;
   /** up/down inside a multi-line input, keeping the display column. */
-  moveCaretVertical(dir: -1 | 1, extend: boolean, cur: number, anchor: number | null): { cur: number; anchor: number | null };
+  moveCaretVertical(
+    dir: -1 | 1,
+    extend: boolean,
+    cur: number,
+    anchor: number | null,
+  ): { cur: number; anchor: number | null };
   /** Drop the cached layout (width changed — a stale wrap must not survive). */
   invalidate(): void;
   /** Pure word-aware wrap, kept for reuse and testing. */
@@ -119,15 +128,23 @@ export function createInputModule(deps: InputDeps): InputModule {
   }
 
   /** Map cursor index -> visual row + display-width column. */
-  function caretPos(layout: InputLayout, cur: number): { visRow: number; colW: number } {
+  function caretPos(
+    layout: InputLayout,
+    cur: number,
+  ): { visRow: number; colW: number } {
     // walk the painted text (inputText), not buf: a secret step's bullets are
     // all width 1, and the wrap this maps into was computed on those bullets
     return caretPosForText(layout, cur, inputText());
   }
 
   /** Anchored selection range, or null when there is none. */
-  function inSelRange(anchor: number | null, cur: number): [number, number] | null {
-    return anchor !== null && anchor !== cur ? [Math.min(anchor, cur), Math.max(anchor, cur)] : null;
+  function inSelRange(
+    anchor: number | null,
+    cur: number,
+  ): [number, number] | null {
+    return anchor !== null && anchor !== cur
+      ? [Math.min(anchor, cur), Math.max(anchor, cur)]
+      : null;
   }
 
   /** Delete the selection if present; returns the new buffer/cursor/anchor. */
@@ -157,7 +174,12 @@ export function createInputModule(deps: InputDeps): InputModule {
   }
 
   /** up/down inside a multi-line input, keeping the display column. */
-  function moveCaretVertical(dir: -1 | 1, extend: boolean, cur: number, anchor: number | null) {
+  function moveCaretVertical(
+    dir: -1 | 1,
+    extend: boolean,
+    cur: number,
+    anchor: number | null,
+  ) {
     let na = anchor;
     if (extend && na === null) na = cur;
     if (!extend) na = null;
@@ -177,7 +199,9 @@ export function createInputModule(deps: InputDeps): InputModule {
 
   return {
     rev: () => inputRev,
-    bumpRev: () => { inputRev++; },
+    bumpRev: () => {
+      inputRev++;
+    },
     inputText,
     inputLayout,
     caretPos,
@@ -187,8 +211,14 @@ export function createInputModule(deps: InputDeps): InputModule {
     inputIndexAt,
     moveCaretVertical,
     wrapByWidth: (s, maxCols) =>
-      wrapText(s, maxCols, { lossless: true, exactWidth: true, keepLeadSpaces: true }),
+      wrapText(s, maxCols, {
+        lossless: true,
+        exactWidth: true,
+        keepLeadSpaces: true,
+      }),
     indexAtWidth,
-    invalidate: () => { layoutCache = null; },
+    invalidate: () => {
+      layoutCache = null;
+    },
   };
 }

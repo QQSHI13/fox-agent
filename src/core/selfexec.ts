@@ -29,5 +29,9 @@ export function selfCommand(): { command: string; args: string[] } {
  */
 export function canSelfExec(): boolean {
   const main = Bun.main;
-  return main.startsWith("/$bunfs/") || /(^|[\\/])cli\.ts$/.test(main) || !existsSync(main);
+  return (
+    main.startsWith("/$bunfs/") ||
+    /(^|[\\/])cli\.ts$/.test(main) ||
+    !existsSync(main)
+  );
 }

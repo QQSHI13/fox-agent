@@ -1,7 +1,15 @@
 // stdin byte-stream decoder: CSI keys, ctrl combos, bracketed paste, SGR mouse
 export type Key =
   | { type: "char"; ch: string }
-  | { type: "named"; name: string; ctrl?: boolean; meta?: boolean; shift?: boolean; x?: number; y?: number }
+  | {
+      type: "named";
+      name: string;
+      ctrl?: boolean;
+      meta?: boolean;
+      shift?: boolean;
+      x?: number;
+      y?: number;
+    }
   /**
    * Left button, as three distinct events rather than one.
    *
@@ -18,7 +26,16 @@ export type Key =
    * anchor). Now they decode; the app keeps its current gestures, plugins get
    * the chords.
    */
-  | { type: "mouse"; action: "down" | "drag" | "up"; x: number; y: number; button: 0 | 1 | 2; shift?: boolean; meta?: boolean; ctrl?: boolean }
+  | {
+      type: "mouse";
+      action: "down" | "drag" | "up";
+      x: number;
+      y: number;
+      button: 0 | 1 | 2;
+      shift?: boolean;
+      meta?: boolean;
+      ctrl?: boolean;
+    }
   | { type: "paste"; text: string };
 
 const CSI = new Map<string, string>([
@@ -89,7 +106,11 @@ const SS3 = new Map<string, string>([
 ]);
 
 /** xterm pads the SGR button code with modifier bits: shift=4, alt=8, ctrl=16. */
-function mouseMods(btn: number): { shift?: boolean; meta?: boolean; ctrl?: boolean } {
+function mouseMods(btn: number): {
+  shift?: boolean;
+  meta?: boolean;
+  ctrl?: boolean;
+} {
   const out: { shift?: boolean; meta?: boolean; ctrl?: boolean } = {};
   if (btn & 4) out.shift = true;
   if (btn & 8) out.meta = true;
@@ -112,7 +133,9 @@ function mouseMods(btn: number): { shift?: boolean; meta?: boolean; ctrl?: boole
  * bits 0-1 carry wheel information here; the modifier bits above are masked off
  * by the caller's `mouseMods`.
  */
-function wheelName(btn: number): "wheelup" | "wheeldown" | "wheelleft" | "wheelright" {
+function wheelName(
+  btn: number,
+): "wheelup" | "wheeldown" | "wheelleft" | "wheelright" {
   const vertical = !(btn & 2);
   const forward = (btn & 1) === 1;
   if (vertical) return forward ? "wheeldown" : "wheelup";
@@ -130,7 +153,12 @@ function wheelName(btn: number): "wheelup" | "wheeldown" | "wheelleft" | "wheelr
  * the bug `wheelName` fixed.
  */
 export function isWheel(name: string | undefined): boolean {
-  return name === "wheelup" || name === "wheeldown" || name === "wheelleft" || name === "wheelright";
+  return (
+    name === "wheelup" ||
+    name === "wheeldown" ||
+    name === "wheelleft" ||
+    name === "wheelright"
+  );
 }
 
 /**
@@ -146,7 +174,11 @@ export function chordOf(k: Key): string | null {
   if (k.type !== "named") return null;
   // modifiers in a fixed order, so "shift+ctrl+up" and "ctrl+shift+up" are the
   // same claim rather than two entries that half-work
-  const mods = [k.ctrl ? "ctrl" : "", k.meta ? "alt" : "", k.shift ? "shift" : ""].filter(Boolean);
+  const mods = [
+    k.ctrl ? "ctrl" : "",
+    k.meta ? "alt" : "",
+    k.shift ? "shift" : "",
+  ].filter(Boolean);
   return [...mods, k.name].join("+");
 }
 
@@ -164,10 +196,13 @@ export function normalizeChord(claim: string): string {
   if (!parts.length) return "";
   const mods = new Set(parts.slice(0, -1));
   const base = parts[parts.length - 1];
-  const ordered = [mods.has("ctrl") ? "ctrl" : "", mods.has("alt") || mods.has("meta") ? "alt" : "", mods.has("shift") ? "shift" : ""].filter(Boolean);
+  const ordered = [
+    mods.has("ctrl") ? "ctrl" : "",
+    mods.has("alt") || mods.has("meta") ? "alt" : "",
+    mods.has("shift") ? "shift" : "",
+  ].filter(Boolean);
   return [...ordered, base].join("+");
 }
-
 
 /**
  * xterm encodes modifiers as a second CSI parameter, 1 + a bitmask:
@@ -175,7 +210,11 @@ export function normalizeChord(claim: string): string {
  * is ESC [ 1 ; 4 A. Without decoding this, ctrl+left arrives looking exactly
  * like a bare left.
  */
-function modsOf(param: string | undefined): { ctrl?: boolean; meta?: boolean; shift?: boolean } {
+function modsOf(param: string | undefined): {
+  ctrl?: boolean;
+  meta?: boolean;
+  shift?: boolean;
+} {
   // colon subparams (kitty: `CSI 97:1;5u` carries an event type after the
   // code point) — the modifier lives in the first subparam
   const n = Number(param?.split(":")[0]);
@@ -298,8 +337,10 @@ export function createDecoder(emit: (k: Key) => void) {
 
   function emitChar(c: string) {
     const code = c.codePointAt(0)!;
-    if (code === 13 || code === 10) return void emit({ type: "named", name: "return" });
-    if (code === 127 || code === 8) return void emit({ type: "named", name: "backspace" });
+    if (code === 13 || code === 10)
+      return void emit({ type: "named", name: "return" });
+    if (code === 127 || code === 8)
+      return void emit({ type: "named", name: "backspace" });
     if (code === 9) return void emit({ type: "named", name: "tab" });
     if (code < 27) {
       // ctrl+<letter> arrives as byte 64+letter (a=1 … z=26): emit the BARE
@@ -308,7 +349,11 @@ export function createDecoder(emit: (k: Key) => void) {
       // change. A lookup table used to live here; it mislabeled ctrl+n as
       // "t" (14 is n) and left every unlisted chord as "ctrl-x", which the
       // app never matched.
-      return void emit({ type: "named", name: String.fromCharCode(96 + code), ctrl: true });
+      return void emit({
+        type: "named",
+        name: String.fromCharCode(96 + code),
+        ctrl: true,
+      });
     }
     if (code >= 32) emit({ type: "char", ch: c });
   }
@@ -356,7 +401,11 @@ export function createDecoder(emit: (k: Key) => void) {
         buf = buf.slice(6);
         return true;
       }
-      if (pEnd > 5) emit({ type: "paste", text: buf.slice(6, pEnd).replace(/\r\n?/g, "\n") });
+      if (pEnd > 5)
+        emit({
+          type: "paste",
+          text: buf.slice(6, pEnd).replace(/\r\n?/g, "\n"),
+        });
       buf = buf.slice(pEnd + 6);
       return true;
     }
@@ -403,9 +452,33 @@ export function createDecoder(emit: (k: Key) => void) {
         if (mm[4] === "m") return true;
         emit({ type: "named", name: wheelName(btn), x, y, ...mods });
         return true;
-      } else if (mm[4] === "m") emit({ type: "mouse", action: "up", x, y, button: (btn & 3) as 0 | 1 | 2, ...mods });
-      else if (btn & 32) emit({ type: "mouse", action: "drag", x, y, button: (btn & 3) as 0 | 1 | 2, ...mods });
-      else emit({ type: "mouse", action: "down", x, y, button: (btn & 3) as 0 | 1 | 2, ...mods });
+      } else if (mm[4] === "m")
+        emit({
+          type: "mouse",
+          action: "up",
+          x,
+          y,
+          button: (btn & 3) as 0 | 1 | 2,
+          ...mods,
+        });
+      else if (btn & 32)
+        emit({
+          type: "mouse",
+          action: "drag",
+          x,
+          y,
+          button: (btn & 3) as 0 | 1 | 2,
+          ...mods,
+        });
+      else
+        emit({
+          type: "mouse",
+          action: "down",
+          x,
+          y,
+          button: (btn & 3) as 0 | 1 | 2,
+          ...mods,
+        });
       return true;
     }
 
@@ -425,9 +498,32 @@ export function createDecoder(emit: (k: Key) => void) {
       buf = buf.slice(6);
       if (cb >= 0 && cx >= 0 && cy >= 0) {
         const mods = mouseMods(cb);
-        if (cb & 64) emit({ type: "named", name: wheelName(cb), x: cx - 1, y: cy - 1, ...mods });
-        else if (cb & 32) emit({ type: "mouse", action: "drag", x: cx - 1, y: cy - 1, button: (cb & 3) as 0 | 1 | 2, ...mods });
-        else emit({ type: "mouse", action: "down", x: cx - 1, y: cy - 1, button: (cb & 3) as 0 | 1 | 2, ...mods });
+        if (cb & 64)
+          emit({
+            type: "named",
+            name: wheelName(cb),
+            x: cx - 1,
+            y: cy - 1,
+            ...mods,
+          });
+        else if (cb & 32)
+          emit({
+            type: "mouse",
+            action: "drag",
+            x: cx - 1,
+            y: cy - 1,
+            button: (cb & 3) as 0 | 1 | 2,
+            ...mods,
+          });
+        else
+          emit({
+            type: "mouse",
+            action: "down",
+            x: cx - 1,
+            y: cy - 1,
+            button: (cb & 3) as 0 | 1 | 2,
+            ...mods,
+          });
       }
       return true;
     }
@@ -453,7 +549,13 @@ export function createDecoder(emit: (k: Key) => void) {
       if (moreComing()) return false;
     }
     // string-type escapes carry no keys and must not reach emitChar
-    if (buf[1] === "]" || buf[1] === "P" || buf[1] === "_" || buf[1] === "X" || buf[1] === "^") {
+    if (
+      buf[1] === "]" ||
+      buf[1] === "P" ||
+      buf[1] === "_" ||
+      buf[1] === "X" ||
+      buf[1] === "^"
+    ) {
       return consumeString();
     }
     if (buf[1] !== "[") {
@@ -471,7 +573,11 @@ export function createDecoder(emit: (k: Key) => void) {
           // rxvt encodes ctrl+arrows as SS3 lowercase a-d
           const rxvt = "abcd".indexOf(s3);
           if (rxvt >= 0) {
-            emit({ type: "named", name: ["up", "down", "right", "left"][rxvt], ctrl: true });
+            emit({
+              type: "named",
+              name: ["up", "down", "right", "left"][rxvt],
+              ctrl: true,
+            });
             buf = buf.slice(3);
             return true;
           }
@@ -528,12 +634,21 @@ export function createDecoder(emit: (k: Key) => void) {
      * ctrl/meta. Shared by both protocol handlers — they differ only in WHERE
      * the code point sits in the parameter list, not in what it means.
      */
-    function emitCodepoint(cp: number, mu: { ctrl?: boolean; meta?: boolean; shift?: boolean }): void {
-      if (cp === 127 || cp === 8) emit({ type: "named", name: "backspace", ...mu });
+    function emitCodepoint(
+      cp: number,
+      mu: { ctrl?: boolean; meta?: boolean; shift?: boolean },
+    ): void {
+      if (cp === 127 || cp === 8)
+        emit({ type: "named", name: "backspace", ...mu });
       else if (cp === 13) emit({ type: "named", name: "return", ...mu });
       else if (cp === 9) emit({ type: "named", name: "tab", ...mu });
       else if (cp === 27) emit({ type: "named", name: "escape", ...mu });
-      else if (mu.ctrl || mu.meta) emit({ type: "named", name: String.fromCodePoint(cp).toLowerCase(), ...mu });
+      else if (mu.ctrl || mu.meta)
+        emit({
+          type: "named",
+          name: String.fromCodePoint(cp).toLowerCase(),
+          ...mu,
+        });
       else emit({ type: "char", ch: String.fromCodePoint(cp) });
     }
 
@@ -560,7 +675,8 @@ export function createDecoder(emit: (k: Key) => void) {
     // for a modified key the lookup key is the final char (arrows) or
     // "<n>~" (tilde keys); the raw seq only matches when unmodified
     const tilde = m[2] === "~" ? `${params[0]}~` : undefined;
-    const name = CSI.get(seq) ?? (tilde ? CSI.get(tilde) : undefined) ?? CSI.get(m[2]);
+    const name =
+      CSI.get(seq) ?? (tilde ? CSI.get(tilde) : undefined) ?? CSI.get(m[2]);
     if (name) emit({ type: "named", name, ...mods });
     return true;
   }

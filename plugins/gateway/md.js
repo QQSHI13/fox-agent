@@ -41,7 +41,8 @@
     // Anything with a scheme must be http(s) or mailto. This rejects
     // javascript:, data:, vbscript:, file: - the set that turns a transcript
     // line into an XSS or a local-file probe.
-    if (/^[a-z][a-z0-9+.-]*:/i.test(h)) return /^(https?|mailto):/i.test(h) ? h : "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(h))
+      return /^(https?|mailto):/i.test(h) ? h : "";
     return h; // relative / anchor
   }
 
@@ -49,7 +50,15 @@
     var h = safeUrl(href.replace(/&amp;/g, "&"));
     if (!h) return text;
     var t = title ? ' title="' + title + '"' : "";
-    return '<a href="' + esc(h) + '"' + t + ' rel="noopener noreferrer nofollow" target="_blank">' + text + "</a>";
+    return (
+      '<a href="' +
+      esc(h) +
+      '"' +
+      t +
+      ' rel="noopener noreferrer nofollow" target="_blank">' +
+      text +
+      "</a>"
+    );
   }
 
   /**
@@ -72,9 +81,12 @@
     });
 
     // links [text](url "title")
-    s = s.replace(/\[([^\]\n]*)\]\(\s*([^()\s]+)(?:\s+&quot;([^&]*)&quot;)?\s*\)/g, function (m, text, href, title) {
-      return keep(link(href, text, title));
-    });
+    s = s.replace(
+      /\[([^\]\n]*)\]\(\s*([^()\s]+)(?:\s+&quot;([^&]*)&quot;)?\s*\)/g,
+      function (m, text, href, title) {
+        return keep(link(href, text, title));
+      },
+    );
 
     // autolinks <https://...>
     s = s.replace(/&lt;((?:https?:\/\/)[^\s&]+)&gt;/g, function (m, href) {
@@ -84,7 +96,10 @@
     // bold, then italic, then strike. Underscore emphasis needs a non-word
     // boundary so MAX_BG_TASKS_PER_SESSION is not mangled.
     s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/(^|[^\w_])__(?=\S)([\s\S]*?\S)__(?![\w_])/g, "$1<strong>$2</strong>");
+    s = s.replace(
+      /(^|[^\w_])__(?=\S)([\s\S]*?\S)__(?![\w_])/g,
+      "$1<strong>$2</strong>",
+    );
     s = s.replace(/(^|[^\w*])\*(?=\S)([^*]*?\S)\*(?![\w*])/g, "$1<em>$2</em>");
     s = s.replace(/(^|[^\w_])_(?=\S)([^_]*?\S)_(?![\w_])/g, "$1<em>$2</em>");
     s = s.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>");
@@ -108,7 +123,14 @@
     return /^\s*$/.test(l);
   };
   var startsBlock = function (l) {
-    return FENCE.test(l) || HEAD.test(l) || HR.test(l) || QUOTE.test(l) || UL.test(l) || OL.test(l);
+    return (
+      FENCE.test(l) ||
+      HEAD.test(l) ||
+      HR.test(l) ||
+      QUOTE.test(l) ||
+      UL.test(l) ||
+      OL.test(l)
+    );
   };
 
   function dedent(lines) {
@@ -173,7 +195,11 @@
         i++;
         while (i < n) {
           var close = lines[i].match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
-          if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
+          if (
+            close &&
+            close[1][0] === fence[0] &&
+            close[1].length >= fence.length
+          ) {
             i++;
             break;
           }
@@ -207,7 +233,15 @@
       // blockquote: one level at a time; recursion handles nesting
       if (QUOTE.test(line)) {
         var q = [];
-        while (i < n && (QUOTE.test(lines[i]) || (q.length && !blank(lines[i]) && !startsBlock(lines[i]) && !TABLE_SEP.test(lines[i]) && lines[i][0] === ">"))) {
+        while (
+          i < n &&
+          (QUOTE.test(lines[i]) ||
+            (q.length &&
+              !blank(lines[i]) &&
+              !startsBlock(lines[i]) &&
+              !TABLE_SEP.test(lines[i]) &&
+              lines[i][0] === ">"))
+        ) {
           var mq = lines[i].match(QUOTE);
           q.push(mq ? mq[1] : lines[i]);
           i++;
@@ -217,13 +251,24 @@
       }
 
       // table: a header row followed by a separator row
-      if (line.indexOf("|") >= 0 && i + 1 < n && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].indexOf("|") >= 0) {
+      if (
+        line.indexOf("|") >= 0 &&
+        i + 1 < n &&
+        TABLE_SEP.test(lines[i + 1]) &&
+        lines[i + 1].indexOf("|") >= 0
+      ) {
         var head = splitRow(line);
         var seps = splitRow(lines[i + 1]);
         var aligns = seps.map(function (s) {
           var left = s.startsWith(":");
           var right = s.endsWith(":");
-          return left && right ? "center" : right ? "right" : left ? "left" : "";
+          return left && right
+            ? "center"
+            : right
+              ? "right"
+              : left
+                ? "left"
+                : "";
         });
         var rows = [];
         i += 2;
@@ -237,9 +282,11 @@
         };
         var html =
           "<table><thead><tr>" +
-          head.map(function (c, idx) {
-            return cell("th", c, idx);
-          }).join("") +
+          head
+            .map(function (c, idx) {
+              return cell("th", c, idx);
+            })
+            .join("") +
           "</tr></thead><tbody>" +
           rows
             .map(function (r) {
@@ -321,21 +368,44 @@
               first = task[2];
             }
             var inner;
-            if (rest.length && rest.some(startsBlock)) inner = inline(first) + "\n" + blocks(rest).join("\n");
+            if (rest.length && rest.some(startsBlock))
+              inner = inline(first) + "\n" + blocks(rest).join("\n");
             else inner = inline([first].concat(rest).join("\n"));
-            return '<li' + (task ? ' class="task"' : "") + ">" + lead + inner + "</li>";
+            return (
+              "<li" +
+              (task ? ' class="task"' : "") +
+              ">" +
+              lead +
+              inner +
+              "</li>"
+            );
           })
           .join("\n");
-        out.push(ordered ? "<ol>\n" + listHtml + "\n</ol>" : "<ul>\n" + listHtml + "\n</ul>");
+        out.push(
+          ordered
+            ? "<ol>\n" + listHtml + "\n</ol>"
+            : "<ul>\n" + listHtml + "\n</ul>",
+        );
         continue;
       }
 
       // paragraph: up to a blank line or the start of another block
       var para = [line];
       i++;
-      while (i < n && !blank(lines[i]) && !startsBlock(lines[i]) && !TABLE_SEP.test(lines[i])) {
+      while (
+        i < n &&
+        !blank(lines[i]) &&
+        !startsBlock(lines[i]) &&
+        !TABLE_SEP.test(lines[i])
+      ) {
         // a table header followed by its separator ends the paragraph
-        if (lines[i].indexOf("|") >= 0 && i + 1 < n && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].indexOf("|") >= 0) break;
+        if (
+          lines[i].indexOf("|") >= 0 &&
+          i + 1 < n &&
+          TABLE_SEP.test(lines[i + 1]) &&
+          lines[i + 1].indexOf("|") >= 0
+        )
+          break;
         para.push(lines[i]);
         i++;
       }
@@ -347,7 +417,11 @@
   /** Render markdown to an HTML string. Never throws on malformed input. */
   function render(src) {
     try {
-      return blocks(String(src == null ? "" : src).replace(/\r\n?/g, "\n").split("\n")).join("\n");
+      return blocks(
+        String(src == null ? "" : src)
+          .replace(/\r\n?/g, "\n")
+          .split("\n"),
+      ).join("\n");
     } catch (e) {
       // A renderer bug must not blank a transcript: show the source instead.
       return "<pre>" + esc(src) + "</pre>";

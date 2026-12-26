@@ -26,13 +26,13 @@ anchors reliable.
 An attached image rides to the provider as base64, which is 4/3 of the file's
 size, inside a JSON request body. A long session that accumulates screenshots
 can therefore overrun the endpoint's body cap (typically 64 MiB) and every
-later turn fails with `HTTP 413` — even though the *token* budget still reads
+later turn fails with `HTTP 413` — even though the _token_ budget still reads
 comfortable, because media is billed at a flat estimate rather than by size.
 
 So the request copy is re-encoded before it is sent:
 
 - **PNG → WebP lossless.** Pixel-exact, and measured 0.60x on real screenshots.
-  It is deliberately *not* resized: Lanczos resampling invents colours and an
+  It is deliberately _not_ resized: Lanczos resampling invents colours and an
   exact-matching codec then pays for them, so resizing can make a lossless file
   bigger. Vision models downscale past 1568 px on their own side anyway.
 - **JPEG → WebP q90**, long edge capped at 1568 px. A JPEG cannot go lossless:
@@ -100,7 +100,7 @@ analyze in time: the edit still succeeded, and is reported as such. When no
 language server applies, fox-agent falls back to its own bracket-balance check.
 Turn it off with `diagnostics = false` or `FOX_AGENT_DIAGNOSTICS=0`.
 
-Two traps, both of which fail *silently*:
+Two traps, both of which fail _silently_:
 
 - `typescript-language-server` refuses to start unless `typescript` resolves from
   the project root (`npm i -D typescript`).

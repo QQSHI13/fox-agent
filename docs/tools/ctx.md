@@ -17,22 +17,24 @@ fear.
 
 ## Operations
 
-| Op | Arguments | Effect |
-|---|---|---|
-| `search` | `pattern` (regex), `role`, `limit` | Find nodes by pattern; returns **snippets**, not whole bodies. When `limit` cuts the listing, the result says how many were withheld |
-| `delete` | `ids`, `summary` | Hide nodes from the view; a `summary` leaves a one-line note in their place |
-| `delete_by_query` | `pattern`, `role`, `all` | Hide every node matching a pattern. Matches **all** visible nodes (never a truncated first-N), and requires `all: true` when the pattern matches everything visible |
-| `replace` | `id`, `content` | Rewrite one node's text |
-| `restore` | `ids` | Un-hide nodes |
+| Op                | Arguments                          | Effect                                                                                                                                                              |
+| ----------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`          | `pattern` (regex), `role`, `limit` | Find nodes by pattern; returns **snippets**, not whole bodies. When `limit` cuts the listing, the result says how many were withheld                                |
+| `delete`          | `ids`, `summary`                   | Hide nodes from the view; a `summary` leaves a one-line note in their place                                                                                         |
+| `delete_by_query` | `pattern`, `role`, `all`           | Hide every node matching a pattern. Matches **all** visible nodes (never a truncated first-N), and requires `all: true` when the pattern matches everything visible |
+| `replace`         | `id`, `content`                    | Rewrite one node's text                                                                                                                                             |
+| `restore`         | `ids`                              | Un-hide nodes                                                                                                                                                       |
 
 Multiple ops batch into one call:
 
 ```jsonc
-{ "ops": [
+{
+  "ops": [
     { "op": "search", "pattern": "error", "role": "tool" },
-    { "op": "delete", "ids": [12, 19], "summary": "ran build; fixed 2 errors" }
+    { "op": "delete", "ids": [12, 19], "summary": "ran build; fixed 2 errors" },
   ],
-  "reason": "the output I need is below" }
+  "reason": "the output I need is below",
+}
 ```
 
 ## Why search, not read
@@ -50,7 +52,7 @@ couldn't see, so it was removed.
 The harness never summarizes behind the agent's back. A background summary pass
 destroys the distinction between the file that mattered and the three that did
 not, spends an LLM call nobody asked for, and hides things the agent was still
-using. The interesting case is *before* the window is full: the agent has just
+using. The interesting case is _before_ the window is full: the agent has just
 read four files to answer one question, and three of them are dead weight.
 
 So the agent does it, continuously. The harness keeps only two rails, both

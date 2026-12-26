@@ -9,12 +9,16 @@ import { tmpdir } from "node:os";
 // A plugin command now receives provider/chat/config in its context. /cost reads
 // none of them, so a minimal stub satisfies the type without a live provider.
 const stubProvider = { baseUrl: "", apiKey: "", model: "m" };
-const stubChat: import("../src/providers/types.ts").ChatFn = async function* () {};
+const stubChat: import("../src/providers/types.ts").ChatFn =
+  async function* () {};
 
 let home = "";
 
 beforeEach(() => {
-  home = join(tmpdir(), `fox-cost-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  home = join(
+    tmpdir(),
+    `fox-cost-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
   mkdirSync(join(home, "sessions"), { recursive: true });
   process.env.FOX_AGENT_HOME = home;
   // BOTH: loadConfig reads the global config from FOX_AGENT_CONFIG when set,
@@ -34,7 +38,13 @@ beforeEach(() => {
           env: ["X"],
           format: "openai-compatible",
           models: [
-            { id: "priced-1", name: "Priced", context: 1000, output: 100, cost: { input: 1, output: 2, cache_read: 0.1 } },
+            {
+              id: "priced-1",
+              name: "Priced",
+              context: 1000,
+              output: 100,
+              cost: { input: 1, output: 2, cache_read: 0.1 },
+            },
             { id: "free-1", name: "Free", context: 1000, output: 100 },
           ],
         },
@@ -63,7 +73,12 @@ describe("bundled:cost", () => {
   test("rateFor reads the catalog; unpriced models get null, never a guess", async () => {
     await awaitCatalog();
     const { rateFor } = await import("../src/plugins/bundled/cost.ts");
-    expect(rateFor("priced-1")).toEqual({ input: 1, output: 2, cacheRead: 0.1, cacheWrite: undefined });
+    expect(rateFor("priced-1")).toEqual({
+      input: 1,
+      output: 2,
+      cacheRead: 0.1,
+      cacheWrite: undefined,
+    });
     expect(rateFor("free-1")).toBeNull();
     expect(rateFor("never-heard-of")).toBeNull();
   });
@@ -88,7 +103,12 @@ describe("bundled:cost", () => {
     expect(cost.sessionCost(s.id, "free-1")).toBeNull();
     const plugin = cost.default;
     const cmd = plugin.commands!.find((c) => c.name === "/cost")!;
-    const res = cmd.run("free-1", { sessionId: s.id, cwd: home, provider: stubProvider, chat: stubChat });
+    const res = cmd.run("free-1", {
+      sessionId: s.id,
+      cwd: home,
+      provider: stubProvider,
+      chat: stubChat,
+    });
     expect(res.output).toContain("no catalog rate");
     expect(res.output).toContain("tokens this session");
   });
@@ -102,7 +122,12 @@ describe("bundled:cost", () => {
     const cmd = cost.default.commands!.find((c) => c.name === "/cost")!;
     // arg-less: no turn has run, so the model is unknown — but an explicit
     // arg prices it
-    const res2 = cmd.run("priced-1", { sessionId: s.id, cwd: home, provider: stubProvider, chat: stubChat });
+    const res2 = cmd.run("priced-1", {
+      sessionId: s.id,
+      cwd: home,
+      provider: stubProvider,
+      chat: stubChat,
+    });
     expect(res2.output).toContain("$1/Mtok");
     // 0.5M in x $1 + 0.25M out x $2 = $1.00
     expect(res2.output).toContain("$1.00");
@@ -130,7 +155,8 @@ describe("bundled:cost", () => {
   });
 
   test("registry merges the plugin and disabledPlugins drops its segment", async () => {
-    const { bundledPlugins, bundledDisabled } = await import("../src/plugins/bundled.ts");
+    const { bundledPlugins, bundledDisabled } =
+      await import("../src/plugins/bundled.ts");
     expect(bundledPlugins().map((p) => p.name)).toContain("bundled:cost");
     expect(bundledDisabled("bundled:cost", ["cost"])).toBe(true);
   });

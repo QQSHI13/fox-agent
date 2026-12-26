@@ -29,7 +29,7 @@ docs/         this site, plus agent/ (docs embedded into the binary for the agen
 ## One event contract
 
 `src/core/events.ts` is the single vocabulary of what a turn emits. The TUI, ACP,
-and the CLI all *map from* it — add a field there, then map it in each sink,
+and the CLI all _map from_ it — add a field there, then map it in each sink,
 rather than inventing a side channel.
 
 That is why a feature added for the TUI shows up in `fox json` and over ACP without

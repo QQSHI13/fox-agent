@@ -10,7 +10,13 @@
  * Usage: bun scripts/perf/layout.ts [iterations]
  */
 
-import { computeFrame, type CountCache, type CountEntry, type FrameInput, type Row } from "../../src/tui/layout.ts";
+import {
+  computeFrame,
+  type CountCache,
+  type CountEntry,
+  type FrameInput,
+  type Row,
+} from "../../src/tui/layout.ts";
 
 const ITEMS = 20_000;
 const ITERATIONS = Math.max(10, Number(process.argv[2] ?? 40) || 40);
@@ -21,10 +27,16 @@ interface PerfItem {
   k: number;
 }
 
-const items: PerfItem[] = Array.from({ length: ITEMS }, (_, k) => ({ kind: k % 5 === 0 ? "user" : "md", k }));
+const items: PerfItem[] = Array.from({ length: ITEMS }, (_, k) => ({
+  kind: k % 5 === 0 ? "user" : "md",
+  k,
+}));
 const body: Row[] = [{ segs: [{ t: "first" }] }, { segs: [{ t: "second" }] }];
 
-function input(countCache: CountCache, overrides: Partial<FrameInput> = {}): FrameInput {
+function input(
+  countCache: CountCache,
+  overrides: Partial<FrameInput> = {},
+): FrameInput {
   return {
     W: 120,
     H: 40,
@@ -52,7 +64,10 @@ function median(samples: number[]): number {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 }
 
-function measure(label: string, fn: (i: number) => void): { label: string; medianMs: number } {
+function measure(
+  label: string,
+  fn: (i: number) => void,
+): { label: string; medianMs: number } {
   for (let i = 0; i < WARMUP; i++) fn(i);
   const samples: number[] = [];
   for (let i = 0; i < ITERATIONS; i++) {
@@ -84,7 +99,9 @@ computeFrame(warm);
 const middleScroll = Math.floor(computeFrame(warm).total / 2);
 
 const streaming = measure("cache_hit_stream", (i) => {
-  computeFrame(input(countCache, { streamText: `${"stream ".repeat(80)}${i}` }));
+  computeFrame(
+    input(countCache, { streamText: `${"stream ".repeat(80)}${i}` }),
+  );
 });
 
 const middle = measure("cache_hit_middle_scroll", () => {
@@ -92,7 +109,9 @@ const middle = measure("cache_hit_middle_scroll", () => {
 });
 
 const bottom = measure("cache_hit_bottom_stick", () => {
-  computeFrame(input(countCache, { scrollTop: Number.MAX_SAFE_INTEGER, stick: true }));
+  computeFrame(
+    input(countCache, { scrollTop: Number.MAX_SAFE_INTEGER, stick: true }),
+  );
 });
 
 // ---- per-frame row allocation ----------------
@@ -104,7 +123,10 @@ const bottom = measure("cache_hit_bottom_stick", () => {
 // realistic number of rows to copy.
 const ALLOC_ROWS = 6;
 const ALLOC_H = 60;
-const allocItems: PerfItem[] = Array.from({ length: ITEMS }, (_, k) => ({ kind: k % 5 === 0 ? "user" : "md", k }));
+const allocItems: PerfItem[] = Array.from({ length: ITEMS }, (_, k) => ({
+  kind: k % 5 === 0 ? "user" : "md",
+  k,
+}));
 const rowCache = new Map<number, Row[]>();
 function allocRows(k: number): Row[] {
   let rows = rowCache.get(k);
@@ -125,7 +147,12 @@ const allocOverrides: Partial<FrameInput> = {
 };
 // warm the count cache at both widths before timing either shape
 const allocScroll = Math.floor(
-  computeFrame(input(allocCountCache, { ...allocOverrides, renderItem: (it) => allocRows(it.k) })).total / 2,
+  computeFrame(
+    input(allocCountCache, {
+      ...allocOverrides,
+      renderItem: (it) => allocRows(it.k),
+    }),
+  ).total / 2,
 );
 const cloneInput = input(allocCountCache, {
   ...allocOverrides,
@@ -139,10 +166,22 @@ const sliceInput = input(allocCountCache, {
   scrollTop: allocScroll,
   stick: false,
 });
-const cloneRows = measure("cache_hit_rows_clone", () => computeFrame(cloneInput));
-const sliceRows = measure("cache_hit_rows_slice", () => computeFrame(sliceInput));
+const cloneRows = measure("cache_hit_rows_clone", () =>
+  computeFrame(cloneInput),
+);
+const sliceRows = measure("cache_hit_rows_slice", () =>
+  computeFrame(sliceInput),
+);
 
 console.log(`items=${ITEMS} iterations=${ITERATIONS}`);
-for (const r of [cold, recount, streaming, middle, bottom, cloneRows, sliceRows]) {
+for (const r of [
+  cold,
+  recount,
+  streaming,
+  middle,
+  bottom,
+  cloneRows,
+  sliceRows,
+]) {
   console.log(`${r.label} median_ms=${r.medianMs.toFixed(3)}`);
 }

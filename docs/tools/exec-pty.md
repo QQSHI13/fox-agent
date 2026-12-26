@@ -52,13 +52,13 @@ and the hook together.
 
 ## Which one
 
-| You want | Tool |
-|---|---|
-| A one-shot command, or a script's output | `exec` |
-| Building, testing, git, package managers | `exec` |
-| A server you will query later | `pty` |
-| A REPL you will keep typing into | `pty` |
-| A `cd` that persists across calls | `pty` |
+| You want                                       | Tool   |
+| ---------------------------------------------- | ------ |
+| A one-shot command, or a script's output       | `exec` |
+| Building, testing, git, package managers       | `exec` |
+| A server you will query later                  | `pty`  |
+| A REPL you will keep typing into               | `pty`  |
+| A `cd` that persists across calls              | `pty`  |
 | JavaScript with persistent variables, no shell | `repl` |
 
 ## Environment

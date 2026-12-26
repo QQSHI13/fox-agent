@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { createDecoder, chordOf, normalizeChord, type Key } from "../src/tui/keys.ts";
+import {
+  createDecoder,
+  chordOf,
+  normalizeChord,
+  type Key,
+} from "../src/tui/keys.ts";
 
 function feedKeys(input: string): Key[] {
   const out: Key[] = [];
@@ -34,7 +39,9 @@ describe("key decoder", () => {
   test("a release is reported wherever the button comes up, button code and all", () => {
     // xterm sends the button code on release too; ?1002h drags carry code+32.
     // A release must be an `up` regardless of which code it names.
-    expect(feedKeys("\x1b[<32;4;2m")).toEqual([{ type: "mouse", action: "up", x: 3, y: 1, button: 0 }]);
+    expect(feedKeys("\x1b[<32;4;2m")).toEqual([
+      { type: "mouse", action: "up", x: 3, y: 1, button: 0 },
+    ]);
   });
 
   test("a wheel release scrolls nothing — the notch already scrolled on press", () => {
@@ -42,7 +49,11 @@ describe("key decoder", () => {
     // every scroll (measured: one notch moved a menu two rows)
     const out: Key[] = [];
     const dec = createDecoder((k) => out.push(k));
-    dec.feed(new TextEncoder().encode("\x1b[<64;10;5M\x1b[<64;10;5m\x1b[<65;3;2M\x1b[<65;3;2m"));
+    dec.feed(
+      new TextEncoder().encode(
+        "\x1b[<64;10;5M\x1b[<64;10;5m\x1b[<65;3;2M\x1b[<65;3;2m",
+      ),
+    );
     expect(out).toEqual([
       { type: "named", name: "wheelup", x: 9, y: 4 },
       { type: "named", name: "wheeldown", x: 2, y: 1 },
@@ -89,27 +100,36 @@ describe("key decoder", () => {
   });
 
   test("a horizontal wheel release scrolls nothing, same as the vertical one", () => {
-    expect(feedKeys("\x1b[<66;10;5M\x1b[<66;10;5m\x1b[<67;3;2M\x1b[<67;3;2m")).toEqual([
+    expect(
+      feedKeys("\x1b[<66;10;5M\x1b[<66;10;5m\x1b[<67;3;2M\x1b[<67;3;2m"),
+    ).toEqual([
       { type: "named", name: "wheelleft", x: 9, y: 4 },
       { type: "named", name: "wheelright", x: 2, y: 1 },
     ]);
   });
 
-
   test("plain keys still decode alongside mouse", () => {
     const ks = feedKeys("h\x1b[<64;1;1M\x1b[A");
-    expect(ks.map((k) => (k.type === "char" ? k.ch : k.type === "named" ? k.name : k.type))).toEqual([
-      "h",
-      "wheelup",
-      "up",
-    ]);
+    expect(
+      ks.map((k) =>
+        k.type === "char" ? k.ch : k.type === "named" ? k.name : k.type,
+      ),
+    ).toEqual(["h", "wheelup", "up"]);
   });
 
   test("CSI modifier params decode ctrl/alt/shift", () => {
-    expect(feedKeys("\x1b[1;5C")).toEqual([{ type: "named", name: "right", ctrl: true }]);
-    expect(feedKeys("\x1b[1;3D")).toEqual([{ type: "named", name: "left", meta: true }]);
-    expect(feedKeys("\x1b[1;2A")).toEqual([{ type: "named", name: "up", shift: true }]);
-    expect(feedKeys("\x1b[1;6B")).toEqual([{ type: "named", name: "down", shift: true, ctrl: true }]);
+    expect(feedKeys("\x1b[1;5C")).toEqual([
+      { type: "named", name: "right", ctrl: true },
+    ]);
+    expect(feedKeys("\x1b[1;3D")).toEqual([
+      { type: "named", name: "left", meta: true },
+    ]);
+    expect(feedKeys("\x1b[1;2A")).toEqual([
+      { type: "named", name: "up", shift: true },
+    ]);
+    expect(feedKeys("\x1b[1;6B")).toEqual([
+      { type: "named", name: "down", shift: true, ctrl: true },
+    ]);
   });
 
   test("unmodified keys carry no modifier flags", () => {
@@ -120,12 +140,18 @@ describe("key decoder", () => {
 
   test("modified tilde keys keep their identity", () => {
     // ctrl+delete is ESC [ 3 ; 5 ~ — the "3" must still map to `delete`
-    expect(feedKeys("\x1b[3;5~")).toEqual([{ type: "named", name: "delete", ctrl: true }]);
-    expect(feedKeys("\x1b[6;2~")).toEqual([{ type: "named", name: "pagedown", shift: true }]);
+    expect(feedKeys("\x1b[3;5~")).toEqual([
+      { type: "named", name: "delete", ctrl: true },
+    ]);
+    expect(feedKeys("\x1b[6;2~")).toEqual([
+      { type: "named", name: "pagedown", shift: true },
+    ]);
   });
 
   test("ctrl letters and shift+tab", () => {
-    expect(feedKeys("\x03")).toEqual([{ type: "named", name: "c", ctrl: true }]);
+    expect(feedKeys("\x03")).toEqual([
+      { type: "named", name: "c", ctrl: true },
+    ]);
     expect(feedKeys("\x1b[Z")).toEqual([{ type: "named", name: "shifttab" }]);
     expect(feedKeys("\t")).toEqual([{ type: "named", name: "tab" }]);
   });
@@ -168,7 +194,11 @@ describe("key decoder", () => {
     await Bun.sleep(30);
     dec.feed(new TextEncoder().encode("z"));
     await Bun.sleep(30);
-    expect(out.map((k) => (k.type === "named" ? k.name : k.type === "char" ? k.ch : k.type))).toEqual(["z"]);
+    expect(
+      out.map((k) =>
+        k.type === "named" ? k.name : k.type === "char" ? k.ch : k.type,
+      ),
+    ).toEqual(["z"]);
   });
 });
 
@@ -212,13 +242,21 @@ describe("key decoder: terminal noise must never eat keystrokes", () => {
 
   for (const [seq, desc] of NOISE) {
     test(`${desc} is dropped, and the backspace behind it survives`, async () => {
-      expect(await feedBursts([seq, "\x7f"])).toEqual([{ type: "named", name: "backspace" }]);
+      expect(await feedBursts([seq, "\x7f"])).toEqual([
+        { type: "named", name: "backspace" },
+      ]);
     });
   }
 
   test("the wedge is gone: input keeps working for the whole session after a bad report", async () => {
     // the exact sequence that killed the keyboard: one report, then ordinary use
-    const ks = await feedBursts(["\x1b[?1000;1$y", "\x7f", "hi", "\r", "\x1b[A"]);
+    const ks = await feedBursts([
+      "\x1b[?1000;1$y",
+      "\x7f",
+      "hi",
+      "\r",
+      "\x1b[A",
+    ]);
     expect(ks).toEqual([
       { type: "named", name: "backspace" },
       { type: "char", ch: "h" },
@@ -233,7 +271,9 @@ describe("key decoder: terminal noise must never eat keystrokes", () => {
     // terminal happened to send; all of them must land
     const ks = await feedBursts(["\x1b[?1000;1$y" + "\x7f".repeat(8)]);
     expect(ks).toHaveLength(8);
-    expect(new Set(ks.map((k) => (k.type === "named" ? k.name : k.type)))).toEqual(new Set(["backspace"]));
+    expect(
+      new Set(ks.map((k) => (k.type === "named" ? k.name : k.type))),
+    ).toEqual(new Set(["backspace"]));
   });
 
   test("an OSC reply does not type its own payload into the input", async () => {
@@ -244,7 +284,9 @@ describe("key decoder: terminal noise must never eat keystrokes", () => {
 
   test("a lone Esc emits without waiting for the next keypress", async () => {
     // esc is interrupt: it may not sit in the buffer until the user types again
-    expect(await feedBursts(["\x1b"])).toEqual([{ type: "named", name: "escape" }]);
+    expect(await feedBursts(["\x1b"])).toEqual([
+      { type: "named", name: "escape" },
+    ]);
   });
 
   test("alt+key still beats the lone-Esc path when they arrive together", async () => {
@@ -266,12 +308,11 @@ describe("key decoder: terminal noise must never eat keystrokes", () => {
     await Bun.sleep(500); // past the grace period
     dec.feed(new TextEncoder().encode("\x7f"));
     await Bun.sleep(40);
-    expect(out.map((k) => (k.type === "named" ? k.name : k.type === "char" ? k.ch : k.type))).toEqual([
-      "a",
-      "b",
-      "c",
-      "backspace",
-    ]);
+    expect(
+      out.map((k) =>
+        k.type === "named" ? k.name : k.type === "char" ? k.ch : k.type,
+      ),
+    ).toEqual(["a", "b", "c", "backspace"]);
   });
 });
 
@@ -289,10 +330,26 @@ describe("key decoder: terminal noise must never eat keystrokes", () => {
 describe("backspace arrives in every keyboard dialect", () => {
   const DIALECTS: [string, string, Key][] = [
     ["\x7f", "DEL, the usual encoding", { type: "named", name: "backspace" }],
-    ["\x08", "BS (0x08), sent by some terminals", { type: "named", name: "backspace" }],
-    ["\x1b[127u", "kitty keyboard protocol, CSI-u", { type: "named", name: "backspace" }],
-    ["\x1b[27;5;127~", "xterm modifyOtherKeys=2, ctrl held", { type: "named", name: "backspace", ctrl: true }],
-    ["\x1b\x7f", "alt+backspace, the delete-word chord", { type: "named", name: "backspace", meta: true }],
+    [
+      "\x08",
+      "BS (0x08), sent by some terminals",
+      { type: "named", name: "backspace" },
+    ],
+    [
+      "\x1b[127u",
+      "kitty keyboard protocol, CSI-u",
+      { type: "named", name: "backspace" },
+    ],
+    [
+      "\x1b[27;5;127~",
+      "xterm modifyOtherKeys=2, ctrl held",
+      { type: "named", name: "backspace", ctrl: true },
+    ],
+    [
+      "\x1b\x7f",
+      "alt+backspace, the delete-word chord",
+      { type: "named", name: "backspace", meta: true },
+    ],
   ];
 
   for (const [seq, desc, want] of DIALECTS) {
@@ -306,12 +363,16 @@ describe("backspace arrives in every keyboard dialect", () => {
     // two keys erased the whole line the user was editing
     const ks = feedKeys("\x1b\x7f");
     expect(ks).toHaveLength(1);
-    expect(ks.map((k) => (k.type === "named" ? k.name : k.type))).not.toContain("escape");
+    expect(ks.map((k) => (k.type === "named" ? k.name : k.type))).not.toContain(
+      "escape",
+    );
   });
 
   test("kitty-protocol ctrl and plain letters stay distinguishable", () => {
     expect(feedKeys("\x1b[97u")).toEqual([{ type: "char", ch: "a" }]);
-    expect(feedKeys("\x1b[97;5u")).toEqual([{ type: "named", name: "a", ctrl: true }]);
+    expect(feedKeys("\x1b[97;5u")).toEqual([
+      { type: "named", name: "a", ctrl: true },
+    ]);
     expect(feedKeys("\x1b[13u")).toEqual([{ type: "named", name: "return" }]);
   });
 
@@ -354,14 +415,34 @@ describe("one glyph is one key, whatever its byte length", () => {
     // shift adds 4, alt 8, ctrl 16 to the SGR button code; the old decoder
     // matched only bare 0/32, so modifier+click produced NOTHING — no press,
     // no drag anchor, no release
-    expect(feedKeys("\x1b[<4;5;6M")).toEqual([{ type: "mouse", action: "down", x: 4, y: 5, button: 0, shift: true }]);
-    expect(feedKeys("\x1b[<16;5;6M")).toEqual([{ type: "mouse", action: "down", x: 4, y: 5, button: 0, ctrl: true }]);
-    expect(feedKeys("\x1b[<8;5;6M")).toEqual([{ type: "mouse", action: "down", x: 4, y: 5, button: 0, meta: true }]);
+    expect(feedKeys("\x1b[<4;5;6M")).toEqual([
+      { type: "mouse", action: "down", x: 4, y: 5, button: 0, shift: true },
+    ]);
+    expect(feedKeys("\x1b[<16;5;6M")).toEqual([
+      { type: "mouse", action: "down", x: 4, y: 5, button: 0, ctrl: true },
+    ]);
+    expect(feedKeys("\x1b[<8;5;6M")).toEqual([
+      { type: "mouse", action: "down", x: 4, y: 5, button: 0, meta: true },
+    ]);
     // middle (1) and right (2) buttons now name themselves
-    expect(feedKeys("\x1b[<1;5;6M")).toEqual([{ type: "mouse", action: "down", x: 4, y: 5, button: 1 }]);
-    expect(feedKeys("\x1b[<2;5;6M")).toEqual([{ type: "mouse", action: "down", x: 4, y: 5, button: 2 }]);
+    expect(feedKeys("\x1b[<1;5;6M")).toEqual([
+      { type: "mouse", action: "down", x: 4, y: 5, button: 1 },
+    ]);
+    expect(feedKeys("\x1b[<2;5;6M")).toEqual([
+      { type: "mouse", action: "down", x: 4, y: 5, button: 2 },
+    ]);
     // a modified release keeps its identity too (20 = shift 4 + ctrl 16)
-    expect(feedKeys("\x1b[<20;5;6m")).toEqual([{ type: "mouse", action: "up", x: 4, y: 5, button: 0, shift: true, ctrl: true }]);
+    expect(feedKeys("\x1b[<20;5;6m")).toEqual([
+      {
+        type: "mouse",
+        action: "up",
+        x: 4,
+        y: 5,
+        button: 0,
+        shift: true,
+        ctrl: true,
+      },
+    ]);
   });
 
   test("right-button drag and release decode (button 2, motion bit)", () => {
@@ -376,11 +457,19 @@ describe("one glyph is one key, whatever its byte length", () => {
 
   test("X10 mouse fallback (no SGR) decodes presses", () => {
     // ESC [ M cb cx cy, each byte +32: 0x20=0. Press at (4,6) = bytes 0x20,0x25,0x27
-    expect(feedKeys("\x1b[M %'")).toEqual([{ type: "mouse", action: "down", x: 4, y: 6, button: 0 }]);
+    expect(feedKeys("\x1b[M %'")).toEqual([
+      { type: "mouse", action: "down", x: 4, y: 6, button: 0 },
+    ]);
     // drag (motion bit 32 => cb byte 0x40) and wheel (bit 64 => 0x60/0x61)
-    expect(feedKeys("\x1b[M@%'")).toEqual([{ type: "mouse", action: "drag", x: 4, y: 6, button: 0 }]);
-    expect(feedKeys("\x1b[M`%'")).toEqual([{ type: "named", name: "wheelup", x: 4, y: 6 }]);
-    expect(feedKeys("\x1b[Ma%'")).toEqual([{ type: "named", name: "wheeldown", x: 4, y: 6 }]);
+    expect(feedKeys("\x1b[M@%'")).toEqual([
+      { type: "mouse", action: "drag", x: 4, y: 6, button: 0 },
+    ]);
+    expect(feedKeys("\x1b[M`%'")).toEqual([
+      { type: "named", name: "wheelup", x: 4, y: 6 },
+    ]);
+    expect(feedKeys("\x1b[Ma%'")).toEqual([
+      { type: "named", name: "wheeldown", x: 4, y: 6 },
+    ]);
   });
 
   test("function keys decode in both CSI-tilde and SS3 dialects", () => {
@@ -397,8 +486,12 @@ describe("one glyph is one key, whatever its byte length", () => {
   });
 
   test("rxvt ctrl+arrow (SS3 lowercase) decodes", () => {
-    expect(feedKeys("\x1bOa")).toEqual([{ type: "named", name: "up", ctrl: true }]);
-    expect(feedKeys("\x1bOd")).toEqual([{ type: "named", name: "left", ctrl: true }]);
+    expect(feedKeys("\x1bOa")).toEqual([
+      { type: "named", name: "up", ctrl: true },
+    ]);
+    expect(feedKeys("\x1bOd")).toEqual([
+      { type: "named", name: "left", ctrl: true },
+    ]);
   });
 
   test("a CSI cursor-position report is not mistaken for an SS3 key", () => {
@@ -433,12 +526,16 @@ describe("key chords", () => {
 
   test("modifier order does not matter, and case is ignored", () => {
     expect(normalizeChord("Ctrl+G")).toBe(normalizeChord("ctrl+g"));
-    expect(normalizeChord("shift+ctrl+up")).toBe(normalizeChord("ctrl+shift+up"));
+    expect(normalizeChord("shift+ctrl+up")).toBe(
+      normalizeChord("ctrl+shift+up"),
+    );
     expect(normalizeChord("Alt+Meta+x")).toBe("alt+x");
   });
 
   test("paste and mouse are not chords — a plugin must not swallow a drag", () => {
     expect(chordOf({ type: "paste", text: "x" })).toBeNull();
-    expect(chordOf({ type: "mouse", action: "down", x: 0, y: 0, button: 0 })).toBeNull();
+    expect(
+      chordOf({ type: "mouse", action: "down", x: 0, y: 0, button: 0 }),
+    ).toBeNull();
   });
 });

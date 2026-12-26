@@ -34,7 +34,8 @@ async function twoSessions() {
 
 describe("shortResumeArg", () => {
   test("resolves round-trip through resolveSessionArg", async () => {
-    const { shortResumeArg, resolveSessionArg } = await import("../src/commands.ts");
+    const { shortResumeArg, resolveSessionArg } =
+      await import("../src/commands.ts");
     const { a, b } = await twoSessions();
 
     for (const s of [a, b]) {
@@ -46,7 +47,8 @@ describe("shortResumeArg", () => {
   });
 
   test("is stable across list churn — adding sessions does not change an older prefix's meaning", async () => {
-    const { shortResumeArg, resolveSessionArg } = await import("../src/commands.ts");
+    const { shortResumeArg, resolveSessionArg } =
+      await import("../src/commands.ts");
     const { createSession } = await import("../src/store/db.ts");
     const { a } = await twoSessions();
     const short = shortResumeArg(a.id, 50);
@@ -58,7 +60,8 @@ describe("shortResumeArg", () => {
   });
 
   test("prefixes are distinct between sessions with near-identical searchable text", async () => {
-    const { shortResumeArg, resolveSessionArg } = await import("../src/commands.ts");
+    const { shortResumeArg, resolveSessionArg } =
+      await import("../src/commands.ts");
     const { createSession } = await import("../src/store/db.ts");
     // same cwd + model on purpose: only the ids can tell these apart
     const a = createSession("/w/same", "m1");
@@ -70,7 +73,8 @@ describe("shortResumeArg", () => {
   });
 
   test("a colliding title extends the prefix instead of resolving wrong", async () => {
-    const { shortResumeArg, resolveSessionArg } = await import("../src/commands.ts");
+    const { shortResumeArg, resolveSessionArg } =
+      await import("../src/commands.ts");
     const { createSession, setRefTitle } = await import("../src/store/db.ts");
     const { a } = await twoSessions();
     const short = shortResumeArg(a.id, 50);
@@ -84,7 +88,8 @@ describe("shortResumeArg", () => {
   });
 
   test("prefix is unique against every other session's searchable text", async () => {
-    const { shortResumeArg, resolveSessionArg } = await import("../src/commands.ts");
+    const { shortResumeArg, resolveSessionArg } =
+      await import("../src/commands.ts");
     const { createSession } = await import("../src/store/db.ts");
     // created back-to-back: ids share a timestamp head of varying length, so
     // the selector is whatever prefix first diverges — 6, 7, more — but it

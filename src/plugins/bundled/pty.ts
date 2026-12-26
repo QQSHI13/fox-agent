@@ -9,7 +9,17 @@
 // never drift, while this shell starts in the session directory and then keeps
 // whatever cwd it has been walked to. That persistence is the whole point —
 // `cd build && make` has to still be in build/ on the next call.
-import { openSync, readSync, fstatSync, closeSync, readFileSync, statSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
+import {
+  openSync,
+  readSync,
+  fstatSync,
+  closeSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+  realpathSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ToolDef } from "../../providers/types.ts";
 import type { ToolContext, ToolResult, PtyState } from "../../core/tool.ts";
@@ -31,7 +41,11 @@ export const ptyDef: ToolDef = {
         description:
           'Keystrokes, sent literally — every character is typed exactly as given, nothing stripped, nothing added. A "\\n" presses Enter (in a shell that runs the line; multi-line input runs line by line). Without a newline the text just sits at the prompt. "^c" alone = ctrl+c. Omit to just drain.',
       },
-      quiet_ms: { type: "number", description: "Return once output is silent for this long (default 400, max 5000)" },
+      quiet_ms: {
+        type: "number",
+        description:
+          "Return once output is silent for this long (default 400, max 5000)",
+      },
     },
   },
 };
@@ -49,7 +63,11 @@ function tmuxPath(): string | null {
 }
 
 async function tmux(...argv: string[]): Promise<{ code: number; out: string }> {
-  const proc = Bun.spawn(["tmux", ...argv], { stdout: "pipe", stderr: "pipe", env: childEnv() });
+  const proc = Bun.spawn(["tmux", ...argv], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: childEnv(),
+  });
   const out = await new Response(proc.stdout).text();
   const err = await new Response(proc.stderr).text();
   const code = await proc.exited;
@@ -111,7 +129,11 @@ function ownerPid(name: string): number | null {
  */
 async function sweepStalePtys(keep: string): Promise<void> {
   if (!tmuxPath()) return;
-  const { code, out } = await tmux("list-sessions", "-F", "#{session_name}").catch(() => ({ code: 1, out: "" }));
+  const { code, out } = await tmux(
+    "list-sessions",
+    "-F",
+    "#{session_name}",
+  ).catch(() => ({ code: 1, out: "" }));
   if (code !== 0) return;
   for (const line of out.split("\n")) {
     const name = line.trim();
@@ -124,7 +146,13 @@ async function sweepStalePtys(keep: string): Promise<void> {
 
 /** Where tmux says the pane actually is, or null if it won't say. */
 async function panePath(name: string): Promise<string | null> {
-  const { code, out } = await tmux("display-message", "-p", "-t", paneTarget(name), "#{pane_current_path}");
+  const { code, out } = await tmux(
+    "display-message",
+    "-p",
+    "-t",
+    paneTarget(name),
+    "#{pane_current_path}",
+  );
   const p = out.trim();
   return code === 0 && p ? p : null;
 }
@@ -153,7 +181,18 @@ async function spawnSession(sessionId: string, cwd: string): Promise<PtyState> {
   await tmux("kill-session", "-t", sessionTarget(name)).catch(() => {});
   // -c is what pins the starting directory. Without it tmux inherits the *client's*
   // cwd (fox-agent's own process.cwd()), which is not necessarily the session's dir.
-  const { code, out } = await tmux("new-session", "-d", "-s", name, "-c", cwd, "-x", "220", "-y", "50");
+  const { code, out } = await tmux(
+    "new-session",
+    "-d",
+    "-s",
+    name,
+    "-c",
+    cwd,
+    "-x",
+    "220",
+    "-y",
+    "50",
+  );
   if (code !== 0) throw new Error(`tmux new-session failed: ${out}`);
   // pty owns this directory. It used to rely on the store having created it as a
   // side effect, so pty in a fresh FOX_AGENT_HOME logged into a nonexistent path and
@@ -166,10 +205,18 @@ async function spawnSession(sessionId: string, cwd: string): Promise<PtyState> {
   try {
     writeFileSync(logPath, "");
   } catch (e) {
-    throw new PtyUnavailable(`pty unavailable: cannot write the output log ${logPath}: ${(e as Error).message}`);
+    throw new PtyUnavailable(
+      `pty unavailable: cannot write the output log ${logPath}: ${(e as Error).message}`,
+    );
   }
   // logPath goes through a shell; FOX_AGENT_HOME is user-supplied so quote properly
-  await tmux("pipe-pane", "-o", "-t", paneTarget(name), `cat >> '${logPath.replace(/'/g, `'\\''`)}'`);
+  await tmux(
+    "pipe-pane",
+    "-o",
+    "-t",
+    paneTarget(name),
+    `cat >> '${logPath.replace(/'/g, `'\\''`)}'`,
+  );
   // start the byte cursor past the shell's own startup noise (prompt, terminal
   // integration escapes) so the first drain returns the command's output, not a
   // banner the model has to read around
@@ -222,7 +269,9 @@ async function waitForShell(name: string, logPath: string): Promise<number> {
       return fileSize(logPath);
     }
   }
-  throw new PtyUnavailable(`pty unavailable: the shell in ${name} did not answer a readiness probe`);
+  throw new PtyUnavailable(
+    `pty unavailable: the shell in ${name} did not answer a readiness probe`,
+  );
 }
 
 /**
@@ -233,15 +282,18 @@ async function waitForShell(name: string, logPath: string): Promise<number> {
  * let the model keep believing its earlier `cd`, exports and running processes
  * were still in place, so the caller reports the loss.
  */
-export async function ensurePty(ctx: ToolContext): Promise<{ pty: PtyState; lost: boolean }> {
-  if (!tmuxPath()) throw new PtyUnavailable("pty unavailable: tmux is not installed");
+export async function ensurePty(
+  ctx: ToolContext,
+): Promise<{ pty: PtyState; lost: boolean }> {
+  if (!tmuxPath())
+    throw new PtyUnavailable("pty unavailable: tmux is not installed");
 
-  if (ctx.pty && (await hasSession(ctx.pty.session))) return { pty: ctx.pty, lost: false };
+  if (ctx.pty && (await hasSession(ctx.pty.session)))
+    return { pty: ctx.pty, lost: false };
   const lost = !!ctx.pty;
   ctx.pty = await spawnSession(ctx.sessionId, ctx.cwd);
   return { pty: ctx.pty, lost };
 }
-
 
 function fileSize(path: string): number {
   try {
@@ -285,7 +337,11 @@ export function partialTailBytes(buf: Buffer): number {
 }
 
 /** Exported for tests: the drain step that must not lose a character. */
-export function readRange(path: string, from: number, cap = 30_000): { text: string; end: number } {
+export function readRange(
+  path: string,
+  from: number,
+  cap = 30_000,
+): { text: string; end: number } {
   let fd: number;
   try {
     fd = openSync(path, "r");
@@ -336,7 +392,10 @@ async function waitForQuiet(logPath: string, quietMs: number): Promise<void> {
  */
 let ptyChain: Promise<unknown> = Promise.resolve();
 
-export function drivePty(args: { keys?: string; quiet_ms?: number }, ctx: ToolContext): Promise<ToolResult> {
+export function drivePty(
+  args: { keys?: string; quiet_ms?: number },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const run = ptyChain.then(() => drivePtyInner(args, ctx));
   ptyChain = run.then(
     () => {},
@@ -355,7 +414,10 @@ export function joinPtyChain(): Promise<unknown> {
   return ptyChain;
 }
 
-async function drivePtyInner(args: { keys?: string; quiet_ms?: number }, ctx: ToolContext): Promise<ToolResult> {
+async function drivePtyInner(
+  args: { keys?: string; quiet_ms?: number },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   let pty: PtyState;
   let lost: boolean;
   try {
@@ -375,14 +437,22 @@ async function drivePtyInner(args: { keys?: string; quiet_ms?: number }, ctx: To
       // accept-line), so multi-line input simply runs line by line.
       await tmux("send-keys", "-t", paneTarget(pty.session), "-l", args.keys);
     }
-    await waitForQuiet(pty.logPath, Math.min(5_000, Math.max(200, args.quiet_ms ?? 400)));
+    await waitForQuiet(
+      pty.logPath,
+      Math.min(5_000, Math.max(200, args.quiet_ms ?? 400)),
+    );
   }
 
-  const { text, end } = readRange(pty.logPath, pty.cursor, ctx.toolOutputCap ?? 30_000);
+  const { text, end } = readRange(
+    pty.logPath,
+    pty.cursor,
+    ctx.toolOutputCap ?? 30_000,
+  );
   pty.cursor = end;
   const fresh = text.replace(/\r/g, "").trimEnd();
   const cap = ctx.toolOutputCap ?? 30_000;
-  const body = fresh.length > cap ? `…\n${fresh.slice(-cap)}` : fresh || "(no new output)";
+  const body =
+    fresh.length > cap ? `…\n${fresh.slice(-cap)}` : fresh || "(no new output)";
   // tell the model plainly that its shell is not the one it was using, rather
   // than handing back a pristine prompt that looks like nothing happened
   let note = lost
@@ -405,7 +475,11 @@ async function drivePtyInner(args: { keys?: string; quiet_ms?: number }, ctx: To
   return ok(note + body);
 }
 
-export async function cleanupPty(ctxOrSession: ToolContext | string): Promise<void> {
-  const session = typeof ctxOrSession === "string" ? ctxOrSession : ctxOrSession.pty?.session;
-  if (session && tmuxPath()) await tmux("kill-session", "-t", sessionTarget(session)).catch(() => {});
+export async function cleanupPty(
+  ctxOrSession: ToolContext | string,
+): Promise<void> {
+  const session =
+    typeof ctxOrSession === "string" ? ctxOrSession : ctxOrSession.pty?.session;
+  if (session && tmuxPath())
+    await tmux("kill-session", "-t", sessionTarget(session)).catch(() => {});
 }

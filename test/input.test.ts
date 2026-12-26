@@ -7,7 +7,12 @@ function inputFor(text: string, width = 20): InputModule {
     isSecret: () => false,
     width: () => width,
     markDirty: () => {},
-    dockGeom: () => ({ layout: mod.inputLayout(), firstShown: 0, inputTop: 0, shownCount: 8 }),
+    dockGeom: () => ({
+      layout: mod.inputLayout(),
+      firstShown: 0,
+      inputTop: 0,
+      shownCount: 8,
+    }),
   });
   return mod;
 }

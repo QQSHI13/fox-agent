@@ -2,9 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { toModelMessages } from "../src/providers/convert.ts";
 import type { ChatMessage, MediaPart } from "../src/providers/types.ts";
 
-const PNG: MediaPart = { mimeType: "image/png", data: "iVBORw0KGgo=", filename: "shot.png" };
-const MP3: MediaPart = { mimeType: "audio/mpeg", data: "SGVsbG8=", filename: "clip.mp3" };
-const MP4: MediaPart = { mimeType: "video/mp4", data: "AAAA", filename: "vid.mp4" };
+const PNG: MediaPart = {
+  mimeType: "image/png",
+  data: "iVBORw0KGgo=",
+  filename: "shot.png",
+};
+const MP3: MediaPart = {
+  mimeType: "audio/mpeg",
+  data: "SGVsbG8=",
+  filename: "clip.mp3",
+};
+const MP4: MediaPart = {
+  mimeType: "video/mp4",
+  data: "AAAA",
+  filename: "vid.mp4",
+};
 
 function toolMsg(media: MediaPart[]): ChatMessage {
   return {
@@ -17,7 +29,11 @@ function toolMsg(media: MediaPart[]): ChatMessage {
 
 const withAssistant = (tool: ChatMessage): ChatMessage[] => [
   { role: "user", content: "look" },
-  { role: "assistant", content: "", tool_calls: [{ id: "call_1", name: "read", arguments: "{}" }] },
+  {
+    role: "assistant",
+    content: "",
+    tool_calls: [{ id: "call_1", name: "read", arguments: "{}" }],
+  },
   tool,
 ];
 
@@ -28,7 +44,10 @@ describe("media routing: user-fallback (openai-compatible / openai-responses)", 
     const tool = out[2] as any;
     expect(tool.role).toBe("tool");
     // the tool-result output is plain text — NO base64 rides in it
-    expect(tool.content[0].output).toEqual({ type: "text", value: "shot taken" });
+    expect(tool.content[0].output).toEqual({
+      type: "text",
+      value: "shot taken",
+    });
     const user = out[3] as any;
     expect(user.role).toBe("user");
     expect(user.content[0].type).toBe("text");
@@ -53,7 +72,10 @@ describe("media routing: user-fallback (openai-compatible / openai-responses)", 
   });
 
   test("audio and video route the same way", () => {
-    const out = toModelMessages(withAssistant(toolMsg([MP3, MP4])), "user-fallback");
+    const out = toModelMessages(
+      withAssistant(toolMsg([MP3, MP4])),
+      "user-fallback",
+    );
     const user = out[3] as any;
     expect(user.content[1].mediaType).toBe("audio/mpeg");
     expect(user.content[2].mediaType).toBe("video/mp4");
@@ -91,7 +113,13 @@ describe("media routing: user-fallback (openai-compatible / openai-responses)", 
     ];
     const out = toModelMessages(msgs, "user-fallback");
     // order: user(look), assistant, tool, user(attachments), user(now what?)
-    expect(out.map((m) => m.role)).toEqual(["user", "assistant", "tool", "user", "user"]);
+    expect(out.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "user",
+      "user",
+    ]);
     expect(((out[3] as any).content[0] as any).text).toContain("attachment");
   });
 

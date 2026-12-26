@@ -52,9 +52,9 @@ A source checkout refuses `fox upgrade` — there the upgrade path is
 Only a provider endpoint is required. Everything below is optional, and each
 feature that needs one says so plainly rather than failing obscurely:
 
-| Tool | Needed for | Missing means |
-|---|---|---|
-| `tmux` | the `pty` tool | `pty` reports itself unavailable |
-| `ripgrep` (`rg`) | faster `grep` | falls back to a built-in walker |
-| a language server | post-edit diagnostics, the `lsp` tool | falls back to a bracket-balance check |
-| `node` / `npx` | MCP servers you configure that way | that server fails to start, with a warning |
+| Tool              | Needed for                            | Missing means                              |
+| ----------------- | ------------------------------------- | ------------------------------------------ |
+| `tmux`            | the `pty` tool                        | `pty` reports itself unavailable           |
+| `ripgrep` (`rg`)  | faster `grep`                         | falls back to a built-in walker            |
+| a language server | post-edit diagnostics, the `lsp` tool | falls back to a bracket-balance check      |
+| `node` / `npx`    | MCP servers you configure that way    | that server fails to start, with a warning |

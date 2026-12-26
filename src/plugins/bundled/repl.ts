@@ -22,26 +22,56 @@
  * "done" while it can still steer), hence the ctx.backgroundStarted/Ended pair.
  */
 import vm from "node:vm";
-import { safeDelay, setLongTimeout, type LongTimeout } from "../../core/timers.ts";
+import {
+  safeDelay,
+  setLongTimeout,
+  type LongTimeout,
+} from "../../core/timers.ts";
 import type { ToolDef } from "../../providers/types.ts";
 import type { ToolContext, ToolResult } from "../../core/tool.ts";
 import { fail, ok, validateArgs } from "../../core/tool.ts";
 
-
 export const replDef: ToolDef = {
   name: "repl",
   description:
-    "In-process JavaScript environment (no shell, no subprocess — works in the compiled binary with no bun on PATH). Full environment: `process`, timers, `fetch`, and dynamic `import()` all work. State persists across calls in this session: assign once (`rows = ...`), reuse for twenty turns. `return` (or a trailing expression) becomes the result; `console.log` lines are captured alongside it. Reach your tools from code as `await tools.call(name, args)` (shell included: `await tools.call(\"exec\", {cmd})`); `tools.list()` and `tools.search(\"...\")` discover them. Direct tool calls bypass the turn loop's beforeTool/afterTool hooks. There is NO default timeout: an eval runs as long as it needs, so pass `timeout_ms` when you want a bound (omit it, or 0, for none). `background: true` runs the eval detached and returns a job id immediately — it notifies you on completion, so you do NOT need to poll; poll with `job` only when the user asks for status or when everything else is finished and you are waiting on this one; stop it with `signal:\"kill\"`. This is the only tool that can be explicitly backgrounded — every other tool runs to completion on its own.",
+    'In-process JavaScript environment (no shell, no subprocess — works in the compiled binary with no bun on PATH). Full environment: `process`, timers, `fetch`, and dynamic `import()` all work. State persists across calls in this session: assign once (`rows = ...`), reuse for twenty turns. `return` (or a trailing expression) becomes the result; `console.log` lines are captured alongside it. Reach your tools from code as `await tools.call(name, args)` (shell included: `await tools.call("exec", {cmd})`); `tools.list()` and `tools.search("...")` discover them. Direct tool calls bypass the turn loop\'s beforeTool/afterTool hooks. There is NO default timeout: an eval runs as long as it needs, so pass `timeout_ms` when you want a bound (omit it, or 0, for none). `background: true` runs the eval detached and returns a job id immediately — it notifies you on completion, so you do NOT need to poll; poll with `job` only when the user asks for status or when everything else is finished and you are waiting on this one; stop it with `signal:"kill"`. This is the only tool that can be explicitly backgrounded — every other tool runs to completion on its own.',
   parameters: {
     type: "object",
     properties: {
-      code: { type: "string", description: "JavaScript to evaluate: a bare expression (or await) completes to its value; multi-statement blocks need an explicit return. Not needed when polling or killing a job." },
-      reset: { type: "boolean", description: "Drop the session's scratchpad state before evaluating" },
-      timeout_ms: { type: "number", description: "Optional bound in milliseconds; there is NO default — omit it (or pass 0) to run for as long as the eval needs, with no upper bound. vm cannot preempt a running eval, so an omitted bound on a hung eval blocks the call until the turn is interrupted (foreground only — background jobs always run until they exit or you kill them)" },
-      label: { type: "string", description: "A short label for a background job (shown in poll output). Defaults to the first line of code." },
-      background: { type: "boolean", description: "Run the eval detached: returns a job id immediately. The eval keeps running while you move on; you are notified when it finishes." },
-      job: { type: "string", description: "Poll a background job: returns console output produced since your last poll plus its status (running/finished/exit). Omit code. AVOID polling: a background job notifies you on completion anyway, so polling mid-work just burns steps and leaks a restart of the same work into your context. Poll only when the user asks for status, or when you have finished and reported everything else and are waiting on this job alone." },
-      signal: { type: "string", enum: ["kill"], description: "With job: terminate that background job. Omit code." },
+      code: {
+        type: "string",
+        description:
+          "JavaScript to evaluate: a bare expression (or await) completes to its value; multi-statement blocks need an explicit return. Not needed when polling or killing a job.",
+      },
+      reset: {
+        type: "boolean",
+        description: "Drop the session's scratchpad state before evaluating",
+      },
+      timeout_ms: {
+        type: "number",
+        description:
+          "Optional bound in milliseconds; there is NO default — omit it (or pass 0) to run for as long as the eval needs, with no upper bound. vm cannot preempt a running eval, so an omitted bound on a hung eval blocks the call until the turn is interrupted (foreground only — background jobs always run until they exit or you kill them)",
+      },
+      label: {
+        type: "string",
+        description:
+          "A short label for a background job (shown in poll output). Defaults to the first line of code.",
+      },
+      background: {
+        type: "boolean",
+        description:
+          "Run the eval detached: returns a job id immediately. The eval keeps running while you move on; you are notified when it finishes.",
+      },
+      job: {
+        type: "string",
+        description:
+          "Poll a background job: returns console output produced since your last poll plus its status (running/finished/exit). Omit code. AVOID polling: a background job notifies you on completion anyway, so polling mid-work just burns steps and leaks a restart of the same work into your context. Poll only when the user asks for status, or when you have finished and reported everything else and are waiting on this job alone.",
+      },
+      signal: {
+        type: "string",
+        enum: ["kill"],
+        description: "With job: terminate that background job. Omit code.",
+      },
     },
     required: [],
   },
@@ -232,14 +262,18 @@ function readJobLogTail(job: ReplJob): string {
   const fresh = job.log.slice(job.logCursor);
   job.logCursor = job.log.length;
   const note =
-    job.lostLines > 0 ? `… (${job.lostLines} earlier line(s) dropped — a job keeps the last ${MAX_JOB_LOG_LINES})` : "";
+    job.lostLines > 0
+      ? `… (${job.lostLines} earlier line(s) dropped — a job keeps the last ${MAX_JOB_LOG_LINES})`
+      : "";
   job.lostLines = 0;
   return (note ? [note, ...fresh] : fresh).join("\n");
 }
 
 /** Append to a job's log, keeping it bounded in both lines and line length. */
 function pushJobLine(job: ReplJob, raw: string): void {
-  job.log.push(raw.length > MAX_JOB_LOG_LINE ? `${raw.slice(0, MAX_JOB_LOG_LINE)} …` : raw);
+  job.log.push(
+    raw.length > MAX_JOB_LOG_LINE ? `${raw.slice(0, MAX_JOB_LOG_LINE)} …` : raw,
+  );
   const over = job.log.length - MAX_JOB_LOG_LINES;
   if (over <= 0) return;
   job.log.splice(0, over);
@@ -268,7 +302,13 @@ function pushJobLine(job: ReplJob, raw: string): void {
  * `tools` was re-assigned by every call, so a job parked on an await would wake
  * up holding a later call's signal.
  */
-function evalInContext(state: ReplSession, code: string, timeout: number, consoleObj: Record<string, unknown>, toolsObj: Record<string, unknown>): Promise<unknown> {
+function evalInContext(
+  state: ReplSession,
+  code: string,
+  timeout: number,
+  consoleObj: Record<string, unknown>,
+  toolsObj: Record<string, unknown>,
+): Promise<unknown> {
   // timeout 0 = no bound at all: vm's sync `timeout` is omitted (it means
   // "infinite" when 0, but leaving it out is explicit) and the hang timer is
   // never armed. vm's own `timeout` is a plain setTimeout value, so it shares
@@ -295,7 +335,15 @@ function evalInContext(state: ReplSession, code: string, timeout: number, consol
       if (timeout <= 0) return; // timeout_ms: 0 — never race, never reject
       // setLongTimeout, not setTimeout: the agent may legitimately pass a budget
       // above the 32-bit wall, and a plain setTimeout would fire it after 1ms
-      timer = setLongTimeout(() => rej(new Error(`eval exceeded timeout_ms (${timeout}ms) — likely a hung await; the eval keeps running detached and cannot be killed`)), timeout);
+      timer = setLongTimeout(
+        () =>
+          rej(
+            new Error(
+              `eval exceeded timeout_ms (${timeout}ms) — likely a hung await; the eval keeps running detached and cannot be killed`,
+            ),
+          ),
+        timeout,
+      );
       timer.unref();
     });
     // The argument is evaluated synchronously by runInContext, so the binding
@@ -306,7 +354,11 @@ function evalInContext(state: ReplSession, code: string, timeout: number, consol
     sandbox.__fox_repl_console = consoleObj;
     sandbox.__fox_repl_tools = toolsObj;
     try {
-      ran = vm.runInContext(`(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`, state.context, runOptions);
+      ran = vm.runInContext(
+        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`,
+        state.context,
+        runOptions,
+      );
     } catch (e) {
       // a SYNCHRONOUS infinite loop (or a parse error) throws straight out of
       // runInContext — clear the timer there too, or it fires later into a
@@ -353,10 +405,19 @@ function capJobResult(s: string): string {
 }
 
 export async function replRun(
-  args: { code?: string; reset?: boolean; timeout_ms?: number; label?: string; background?: boolean; job?: string; signal?: string },
+  args: {
+    code?: string;
+    reset?: boolean;
+    timeout_ms?: number;
+    label?: string;
+    background?: boolean;
+    job?: string;
+    signal?: string;
+  },
   ctx: ToolContext,
 ): Promise<ToolResult> {
-  if (!ctx.tools) return fail("error: repl has no tool registry in this context");
+  if (!ctx.tools)
+    return fail("error: repl has no tool registry in this context");
   const sessionId = ctx.sessionId;
 
   // ---- poll / kill a background job (no code) ----
@@ -364,7 +425,10 @@ export async function replRun(
     const job = sessionJobs(sessionId).get(args.job);
     if (!job) return fail(`error: no job ${args.job} in this session`);
     if (args.signal === "kill") {
-      if (job.done) return ok(`job ${job.id} already ${job.ok ? "finished" : "failed"} — nothing to kill`);
+      if (job.done)
+        return ok(
+          `job ${job.id} already ${job.ok ? "finished" : "failed"} — nothing to kill`,
+        );
       job.killed = true;
       job.ac.abort();
       reapJob(sessionId, job.id);
@@ -376,7 +440,9 @@ export async function replRun(
     const secs = Math.floor((Date.now() - job.startedAt) / 1000);
     const fresh = readJobLogTail(job);
     if (!job.done) {
-      return ok(`job ${job.id} (${job.label}) running (${secs}s)\n${fresh.trimEnd() || "(no new output)"}`);
+      return ok(
+        `job ${job.id} (${job.label}) running (${secs}s)\n${fresh.trimEnd() || "(no new output)"}`,
+      );
     }
     // first read of a settled job starts the reap grace window
     if (job.readAt === undefined) {
@@ -387,11 +453,15 @@ export async function replRun(
     const rest = fresh.trimEnd() || job.result;
     return (job.ok ? ok : fail)(`${head}\n${rest || "(no output)"}`);
   }
-  if (args.signal !== undefined) return fail("error: signal needs a job to act on");
+  if (args.signal !== undefined)
+    return fail("error: signal needs a job to act on");
 
-  if (typeof args.code !== "string" || !args.code.trim()) return fail("error: repl needs code (or a job to poll)");
+  if (typeof args.code !== "string" || !args.code.trim())
+    return fail("error: repl needs code (or a job to poll)");
   if ((depths.get(sessionId) ?? 0) >= MAX_REPL_DEPTH) {
-    return fail(`error: repl nesting too deep (>${MAX_REPL_DEPTH}) — compute directly instead`);
+    return fail(
+      `error: repl nesting too deep (>${MAX_REPL_DEPTH}) — compute directly instead`,
+    );
   }
   if (args.reset) cleanupRepl(sessionId);
   // NO TIMEOUT BY DEFAULT (0 = unbounded). A silent default deadline was the
@@ -406,7 +476,10 @@ export async function replRun(
   // trade — the old 30s default fired on legitimate work far more often than it
   // rescued anyone, and a user can always interrupt.
   const rawTimeout = args.timeout_ms ?? 0;
-  if (!Number.isFinite(rawTimeout) || rawTimeout < 0) return fail("error: timeout_ms must be a non-negative number (0 = no timeout)");
+  if (!Number.isFinite(rawTimeout) || rawTimeout < 0)
+    return fail(
+      "error: timeout_ms must be a non-negative number (0 = no timeout)",
+    );
   const timeout = rawTimeout === 0 ? 0 : Math.max(1, Math.floor(rawTimeout));
   const state = sessionState(sessionId);
 
@@ -426,17 +499,29 @@ export async function replRun(
    * eval takes the turn's, exactly as the caller asked.
    */
   const makeBridge = (signal: AbortSignal | undefined) => ({
-    list: () => [...tools.values()].map((t) => ({ name: t.def.name, description: t.def.description })),
+    list: () =>
+      [...tools.values()].map((t) => ({
+        name: t.def.name,
+        description: t.def.description,
+      })),
     search: (q: unknown) => {
       const needle = String(q ?? "").toLowerCase();
       return [...tools.values()]
-        .filter((t) => !needle || t.def.name.toLowerCase().includes(needle) || t.def.description.toLowerCase().includes(needle))
+        .filter(
+          (t) =>
+            !needle ||
+            t.def.name.toLowerCase().includes(needle) ||
+            t.def.description.toLowerCase().includes(needle),
+        )
         .map((t) => ({ name: t.def.name, description: t.def.description }));
     },
     call: async (name: unknown, callArgs: unknown) => {
       const tool = tools.get(String(name));
       if (!tool) throw new Error(`unknown tool ${String(name)}`);
-      if (callArgs !== undefined && (typeof callArgs !== "object" || callArgs === null)) {
+      if (
+        callArgs !== undefined &&
+        (typeof callArgs !== "object" || callArgs === null)
+      ) {
         throw new Error(`tool args must be a JSON object`);
       }
       const cargs = (callArgs ?? {}) as Record<string, unknown>;
@@ -446,13 +531,21 @@ export async function replRun(
       const schemaErr = validateArgs(tool.def.name, tool.def, cargs);
       if (schemaErr) throw new Error(schemaErr);
       // nested repl calls count against the same depth budget
-      const child = tool.def.name === "repl" ? { depth: (depths.get(sessionId) ?? 0) + 1 } : null;
+      const child =
+        tool.def.name === "repl"
+          ? { depth: (depths.get(sessionId) ?? 0) + 1 }
+          : null;
       if (child) depths.set(sessionId, child.depth);
       try {
         // direct invocation: validated like a step's call, but outside the
         // turn loop, so no live streaming and no beforeTool/afterTool hooks.
         // `signal` is the bridge's own — see makeBridge.
-        const r = await tool.run(cargs as Record<string, unknown>, { ...ctx, signal, emit: undefined, callId: undefined });
+        const r = await tool.run(cargs as Record<string, unknown>, {
+          ...ctx,
+          signal,
+          emit: undefined,
+          callId: undefined,
+        });
         const result = typeof r === "string" ? { ok: true, output: r } : r;
         if (!result.ok) throw new Error(result.output.slice(0, 500));
         return result.output;
@@ -468,11 +561,21 @@ export async function replRun(
   // replaces it with that eval's own bridge before running anything.
   sandbox.tools = makeBridge(undefined);
   /** A line-collecting console whose output goes to exactly one eval's sink. */
-  const makeConsole = (sink: (line: string) => void): Record<string, unknown> => {
-    const capture = () => (...a: unknown[]) => {
-      sink(a.map((x) => (typeof x === "string" ? x : fmt(x))).join(" "));
+  const makeConsole = (
+    sink: (line: string) => void,
+  ): Record<string, unknown> => {
+    const capture =
+      () =>
+      (...a: unknown[]) => {
+        sink(a.map((x) => (typeof x === "string" ? x : fmt(x))).join(" "));
+      };
+    return {
+      log: capture(),
+      info: capture(),
+      warn: capture(),
+      error: capture(),
+      debug: capture(),
     };
-    return { log: capture(), info: capture(), warn: capture(), error: capture(), debug: capture() };
   };
   // The eval wrapper below shadows this with its own binding; the global is the
   // fallback for code that reaches `globalThis.console` explicitly. Each branch
@@ -482,13 +585,24 @@ export async function replRun(
   // ---- background: run the eval detached, return the job id ----
   if (args.background) {
     if (liveJobCount(sessionId) >= MAX_JOBS_PER_SESSION) {
-      return fail(`error: too many live jobs in this session (${liveJobCount(sessionId)}/${MAX_JOBS_PER_SESSION}) — poll or kill one before starting more`);
+      return fail(
+        `error: too many live jobs in this session (${liveJobCount(sessionId)}/${MAX_JOBS_PER_SESSION}) — poll or kill one before starting more`,
+      );
     }
     const label = (args.label ?? args.code.split("\n")[0]).slice(0, 60);
     const id = `r${++jobSeq}`;
     const ac = new AbortController();
     const job: ReplJob = {
-      id, label, startedAt: Date.now(), done: false, ok: false, result: "", log: [], logCursor: 0, lostLines: 0, ac,
+      id,
+      label,
+      startedAt: Date.now(),
+      done: false,
+      ok: false,
+      result: "",
+      log: [],
+      logCursor: 0,
+      lostLines: 0,
+      ac,
       // Capture the session-scoped steer/background closures from the live
       // context. A background job outlives the tool call, so the closures must
       // travel with the job — the .then/.catch callbacks cannot reach back to
@@ -532,12 +646,18 @@ export async function replRun(
       .catch((e) => {
         job.done = true;
         job.ok = false;
-        job.result = capJobResult(job.killed ? "killed by request" : `error: ${(e as Error).message ?? e}`);
+        job.result = capJobResult(
+          job.killed
+            ? "killed by request"
+            : `error: ${(e as Error).message ?? e}`,
+        );
         notifyDone(sessionId, job);
         scheduleReap(sessionId, job);
         endBackground(sessionId, job);
       });
-    return ok(`job ${id} started (${label}) — poll with repl({job:"${id}"}), stop with repl({job:"${id}", signal:"kill"})`);
+    return ok(
+      `job ${id} started (${label}) — poll with repl({job:"${id}"}), stop with repl({job:"${id}", signal:"kill"})`,
+    );
   }
 
   // ---- foreground eval ----
@@ -576,9 +696,17 @@ export async function replRun(
   const fgTools = makeBridge(ctx.signal);
   sandbox.tools = fgTools;
   try {
-    const value = await evalInContext(state, args.code, timeout, evalConsole, fgTools);
+    const value = await evalInContext(
+      state,
+      args.code,
+      timeout,
+      evalConsole,
+      fgTools,
+    );
     flushLines();
-    const body = [lines.join("\n"), fmt(value)].filter(Boolean).join("\n").trimEnd() || "(no output)";
+    const body =
+      [lines.join("\n"), fmt(value)].filter(Boolean).join("\n").trimEnd() ||
+      "(no output)";
     // Full output returned; the turn loop stores it whole and applies the
     // presentation cap as a revertible view op (ctx restore brings it back).
     return ok(body);
@@ -586,6 +714,8 @@ export async function replRun(
     flushLines();
     const msg = (e as Error).message ?? String(e);
     const stack = (e as Error).stack?.split("\n").slice(0, 4).join("\n");
-    return fail(`error: ${msg}${stack && !msg.includes("\n") ? `\n${stack}` : ""}`);
+    return fail(
+      `error: ${msg}${stack && !msg.includes("\n") ? `\n${stack}` : ""}`,
+    );
   }
 }

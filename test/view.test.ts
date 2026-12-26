@@ -23,14 +23,27 @@ afterEach(() => {
 
 describe("view projection", () => {
   test("delete op hides node; restore (undo) brings it back", async () => {
-    const { createSession, appendMessage, appendOps, undoLastOp } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, undoLastOp } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
 
     const s = createSession("/tmp", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "hello", tokens: 2 });
-    const b = appendMessage(s.id, { parent_id: null, role: "assistant", content: "world", tokens: 2 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "hello",
+      tokens: 2,
+    });
+    const b = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "world",
+      tokens: 2,
+    });
 
-    appendOps(s.id, [{ kind: "delete", ids: [a.seq], summary: "greeting noted" }]);
+    appendOps(s.id, [
+      { kind: "delete", ids: [a.seq], summary: "greeting noted" },
+    ]);
     let view = projectView(s.id);
     expect(view.find((n) => n.msg.seq === a.seq)!.deleted).toBe(true);
     expect(view.find((n) => n.msg.seq === b.seq)!.deleted).toBe(false);
@@ -44,13 +57,25 @@ describe("view projection", () => {
   });
 
   test("/undo unwinds a STACK of edits and /redo replays them (not a two-state toggle)", async () => {
-    const { createSession, appendMessage, applyViewOps, undoOp, redoOp } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, applyViewOps, undoOp, redoOp } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
-    const deleted = (id: string, seq: number) => projectView(id).find((n) => n.msg.seq === seq)!.deleted;
+    const deleted = (id: string, seq: number) =>
+      projectView(id).find((n) => n.msg.seq === seq)!.deleted;
 
     const s = createSession("/tmp", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 2 });
-    const b = appendMessage(s.id, { parent_id: null, role: "user", content: "two", tokens: 2 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "one",
+      tokens: 2,
+    });
+    const b = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "two",
+      tokens: 2,
+    });
 
     // two separate edits, newest last
     applyViewOps(s.id, [{ kind: "delete", ids: [a.seq] }], "delete a");
@@ -83,11 +108,17 @@ describe("view projection", () => {
   });
 
   test("replace op rewrites view content only", async () => {
-    const { createSession, appendMessage, appendOps, getMessage } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, getMessage } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
 
     const s = createSession("/tmp", "m1");
-    const m = appendMessage(s.id, { parent_id: null, role: "user", content: "original", tokens: 3 });
+    const m = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "original",
+      tokens: 3,
+    });
     appendOps(s.id, [{ kind: "replace", id: m.seq, content: "rewritten" }]);
     const n = projectView(s.id).find((x) => x.msg.seq === m.seq)!;
     expect(n.content).toBe("rewritten");
@@ -95,11 +126,17 @@ describe("view projection", () => {
   });
 
   test("pairing invariant: hiding an assistant hides its tool results", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
 
     const s = createSession("/tmp", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "run it", tokens: 4 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "run it",
+      tokens: 4,
+    });
     const calls = [{ id: "c1", name: "exec", arguments: "{}" }];
     const asst = appendMessage(s.id, {
       parent_id: null,
@@ -108,10 +145,18 @@ describe("view projection", () => {
       tool_calls: JSON.stringify(calls),
       tokens: 4,
     });
-    appendMessage(s.id, { parent_id: asst.id, role: "tool", content: "exit 0", tool_call_id: "c1", tokens: 2 });
+    appendMessage(s.id, {
+      parent_id: asst.id,
+      role: "tool",
+      content: "exit 0",
+      tool_call_id: "c1",
+      tokens: 2,
+    });
 
     // hide the whole span like ctx would
-    appendOps(s.id, [{ kind: "delete", ids: [asst.seq], summary: "ran exec ok" }]);
+    appendOps(s.id, [
+      { kind: "delete", ids: [asst.seq], summary: "ran exec ok" },
+    ]);
     const view = projectView(s.id);
     const toolNode = view.find((n) => n.msg.role === "tool")!;
     expect(toolNode.deleted).toBe(true); // orphan repair
@@ -119,14 +164,32 @@ describe("view projection", () => {
   });
 
   test("restore does not resurrect orphans whose parent is still hidden", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
 
     const s = createSession("/tmp", "m1");
     const calls = [{ id: "c1", name: "read", arguments: "{}" }];
-    const asst = appendMessage(s.id, { parent_id: null, role: "assistant", content: "", tool_calls: JSON.stringify(calls), tokens: 2 });
-    appendMessage(s.id, { parent_id: asst.id, role: "tool", content: "data", tool_call_id: "c1", tokens: 2 });
-    const user = appendMessage(s.id, { parent_id: null, role: "user", content: "next", tokens: 2 });
+    const asst = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "",
+      tool_calls: JSON.stringify(calls),
+      tokens: 2,
+    });
+    appendMessage(s.id, {
+      parent_id: asst.id,
+      role: "tool",
+      content: "data",
+      tool_call_id: "c1",
+      tokens: 2,
+    });
+    const user = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "next",
+      tokens: 2,
+    });
 
     // delete [asst, user] then restore only user — orphan must stay hidden
     appendOps(s.id, [
@@ -139,7 +202,8 @@ describe("view projection", () => {
   });
 
   test("renderContext drops unpaired tool_calls from kept assistants", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = createSession("/tmp", "m1");
@@ -147,8 +211,20 @@ describe("view projection", () => {
       { id: "keep", name: "read", arguments: "{}" },
       { id: "drop", name: "exec", arguments: "{}" },
     ];
-    const asst = appendMessage(s.id, { parent_id: null, role: "assistant", content: "", tool_calls: JSON.stringify(calls), tokens: 6 });
-    appendMessage(s.id, { parent_id: asst.id, role: "tool", content: "file data", tool_call_id: "keep", tokens: 2 });
+    const asst = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "",
+      tool_calls: JSON.stringify(calls),
+      tokens: 6,
+    });
+    appendMessage(s.id, {
+      parent_id: asst.id,
+      role: "tool",
+      content: "file data",
+      tool_call_id: "keep",
+      tokens: 2,
+    });
 
     appendOps(s.id, [{ kind: "delete", ids: [asst.seq + 1] }]); // hide the 'keep' result
     let msgs = renderContext(s.id, "sys");
@@ -166,16 +242,31 @@ describe("view projection", () => {
 
 describe("render roles", () => {
   test("a compaction summary is the assistant's voice, not the user's", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = createSession("/tmp", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "old question", tokens: 2 });
-    appendMessage(s.id, { parent_id: null, role: "user", content: "new question", tokens: 2 });
-    appendOps(s.id, [{ kind: "delete", ids: [a.seq], summary: "SUMMARY: we discussed X" }]);
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "old question",
+      tokens: 2,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "new question",
+      tokens: 2,
+    });
+    appendOps(s.id, [
+      { kind: "delete", ids: [a.seq], summary: "SUMMARY: we discussed X" },
+    ]);
 
     const msgs = renderContext(s.id, "SYS");
-    const note = msgs.find((m) => m.content.includes("SUMMARY: we discussed X"))!;
+    const note = msgs.find((m) =>
+      m.content.includes("SUMMARY: we discussed X"),
+    )!;
     expect(note).toBeTruthy();
     // the summary is the model's own recap of its own conversation. Rendering it
     // as `user` made the harness speak in the user's voice: the model cannot
@@ -184,17 +275,25 @@ describe("render roles", () => {
     expect(note.role).toBe("assistant");
     expect(note.content).toContain(`(ctx: [${a.seq}] summarized away)`);
     // and it must not be mistaken for a real turn
-    expect(msgs.filter((m) => m.role === "user").map((m) => m.content)).toEqual([`[2] new question`]);
+    expect(msgs.filter((m) => m.role === "user").map((m) => m.content)).toEqual(
+      [`[2] new question`],
+    );
   });
 
   test("a summary never lands between an assistant's tool call and its result", async () => {
     // that pairing is a hard API requirement, so a note wedged in the middle is
     // a rejected request rather than a cosmetic problem
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = createSession("/tmp", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "run it", tokens: 2 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "run it",
+      tokens: 2,
+    });
     const asst = appendMessage(s.id, {
       parent_id: null,
       role: "assistant",
@@ -202,10 +301,23 @@ describe("render roles", () => {
       tokens: 1,
       tool_calls: JSON.stringify([{ id: "c1", name: "exec", arguments: "{}" }]),
     });
-    const junk = appendMessage(s.id, { parent_id: null, role: "user", content: "noise", tokens: 1 });
-    appendMessage(s.id, { parent_id: null, role: "tool", tool_call_id: "c1", content: "output", tokens: 2 });
+    const junk = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "noise",
+      tokens: 1,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      tool_call_id: "c1",
+      content: "output",
+      tokens: 2,
+    });
     // the hidden span sits immediately before the tool result
-    appendOps(s.id, [{ kind: "delete", ids: [junk.seq], summary: "dropped the noise" }]);
+    appendOps(s.id, [
+      { kind: "delete", ids: [junk.seq], summary: "dropped the noise" },
+    ]);
 
     const msgs = renderContext(s.id, "SYS");
     const roles = msgs.map((m) => m.role);
@@ -214,18 +326,36 @@ describe("render roles", () => {
     // whatever else happens, the message right after the call is its result
     expect(msgs[call + 1].role).toBe("tool");
     // and the summary was not dropped on the floor to achieve that
-    expect(msgs.some((m) => m.content.includes("dropped the noise"))).toBe(true);
+    expect(msgs.some((m) => m.content.includes("dropped the noise"))).toBe(
+      true,
+    );
     expect(asst.seq).toBeGreaterThan(0);
   });
 
   test("consecutive hidden spans collapse into one note, not one per row", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = createSession("/tmp", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 1 });
-    const b = appendMessage(s.id, { parent_id: null, role: "assistant", content: "two", tokens: 1 });
-    appendMessage(s.id, { parent_id: null, role: "user", content: "live", tokens: 1 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "one",
+      tokens: 1,
+    });
+    const b = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "two",
+      tokens: 1,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "live",
+      tokens: 1,
+    });
     appendOps(s.id, [
       { kind: "delete", ids: [a.seq], summary: "first recap" },
       { kind: "delete", ids: [b.seq], summary: "second recap" },
@@ -240,10 +370,15 @@ describe("render roles", () => {
   });
 
   test("stripEchoedMarkers removes only a leading echo", async () => {
-    const { renderContext, stripEchoedMarkers } = await import("../src/context/render.ts");
+    const { renderContext, stripEchoedMarkers } =
+      await import("../src/context/render.ts");
 
-    expect(stripEchoedMarkers("[m12] sure, doing that")).toBe("sure, doing that"); // old dialect
-    expect(stripEchoedMarkers("[12] sure, doing that")).toBe("sure, doing that"); // current
+    expect(stripEchoedMarkers("[m12] sure, doing that")).toBe(
+      "sure, doing that",
+    ); // old dialect
+    expect(stripEchoedMarkers("[12] sure, doing that")).toBe(
+      "sure, doing that",
+    ); // current
     expect(stripEchoedMarkers("  [m3] [m4] ok")).toBe("ok");
     expect(stripEchoedMarkers("  [3] [4] ok")).toBe("ok");
     expect(stripEchoedMarkers("plain reply")).toBe("plain reply");
@@ -254,28 +389,59 @@ describe("render roles", () => {
     // stored text — even a pre-fix poisoned row — is shown as stored
     const { createSession, appendMessage } = await import("../src/store/db.ts");
     const s = createSession("/tmp", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "hi", tokens: 1 });
-    const a = appendMessage(s.id, { parent_id: null, role: "assistant", content: "[m1] hello there", tokens: 2 });
-    const rendered = renderContext(s.id, "SYS").find((m) => m.role === "assistant")!;
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "hi",
+      tokens: 1,
+    });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "[m1] hello there",
+      tokens: 2,
+    });
+    const rendered = renderContext(s.id, "SYS").find(
+      (m) => m.role === "assistant",
+    )!;
     expect(rendered.content).toBe(`[${a.seq}] [m1] hello there`);
   });
 
   test("markers: false renders no [mN] anywhere, summaries included", async () => {
-    const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps } =
+      await import("../src/store/db.ts");
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = createSession("/tmp", "m1");
-    const old = appendMessage(s.id, { parent_id: null, role: "user", content: "old", tokens: 1 });
-    appendMessage(s.id, { parent_id: null, role: "assistant", content: "answer", tokens: 1 });
+    const old = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "old",
+      tokens: 1,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "answer",
+      tokens: 1,
+    });
     appendOps(s.id, [{ kind: "delete", ids: [old.seq], summary: "recap" }]);
 
     const msgs = renderContext(s.id, "SYS", { markers: false });
     for (const m of msgs.slice(1)) expect(m.content).not.toMatch(/\[m?\d+\]/);
-    expect(msgs.find((m) => m.role === "assistant" && m.content === "answer")).toBeTruthy();
-    expect(msgs.some((m) => m.content.includes("(ctx: summarized away) recap"))).toBe(true);
+    expect(
+      msgs.find((m) => m.role === "assistant" && m.content === "answer"),
+    ).toBeTruthy();
+    expect(
+      msgs.some((m) => m.content.includes("(ctx: summarized away) recap")),
+    ).toBe(true);
     // flipping the flag re-renders (the memo key includes it), no stale cache
     const withMarkers = renderContext(s.id, "SYS", { markers: true });
-    expect(withMarkers.find((m) => m.role === "assistant" && !m.content.includes("recap"))!.content).toMatch(/^\[\d+\] answer$/);
+    expect(
+      withMarkers.find(
+        (m) => m.role === "assistant" && !m.content.includes("recap"),
+      )!.content,
+    ).toMatch(/^\[\d+\] answer$/);
   });
 });
 
@@ -284,11 +450,25 @@ describe("renderContext node memo", () => {
     const db = await import("../src/store/db.ts");
     const { renderContext } = await import("../src/context/render.ts");
     const s = db.createSession("/tmp", "m1");
-    const a = db.appendMessage(s.id, { parent_id: null, role: "user", content: "hello", tokens: 2 });
-    const b = db.appendMessage(s.id, { parent_id: a.id, role: "assistant", content: "world", tokens: 2 });
+    const a = db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "hello",
+      tokens: 2,
+    });
+    const b = db.appendMessage(s.id, {
+      parent_id: a.id,
+      role: "assistant",
+      content: "world",
+      tokens: 2,
+    });
 
     const first = renderContext(s.id, "sys");
-    expect(first.map((m) => m.content)).toEqual(["sys", `[${a.seq}] hello`, `[${b.seq}] world`]);
+    expect(first.map((m) => m.content)).toEqual([
+      "sys",
+      `[${a.seq}] hello`,
+      `[${b.seq}] world`,
+    ]);
 
     // a replace op rewrites the view content; the memo must not serve the old text
     db.appendOps(s.id, [{ kind: "replace", id: b.seq, content: "WORLD" }]);
@@ -296,7 +476,9 @@ describe("renderContext node memo", () => {
     expect(second[2].content).toBe(`[${b.seq}] WORLD`);
 
     // a delete-with-summary hides the node and emits the summary note instead
-    db.appendOps(s.id, [{ kind: "delete", ids: [b.seq], summary: "greeting done" }]);
+    db.appendOps(s.id, [
+      { kind: "delete", ids: [b.seq], summary: "greeting done" },
+    ]);
     const third = renderContext(s.id, "sys");
     expect(third).toHaveLength(3); // system + user + summary
     expect(third[2].role).toBe("assistant");
@@ -317,26 +499,51 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = db.createSession("/tmp", "m1");
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "start the audits", tokens: 4 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "start the audits",
+      tokens: 4,
+    });
     db.appendMessage(s.id, {
       parent_id: null,
       role: "assistant",
       content: "",
-      tool_calls: JSON.stringify([{ id: "c1", name: "repl", arguments: '{"code":"poll"}' }]),
+      tool_calls: JSON.stringify([
+        { id: "c1", name: "repl", arguments: '{"code":"poll"}' },
+      ]),
       tokens: 4,
     });
     // the abort persisted the parked steer and a system note...
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "continue", tokens: 1 });
-    db.appendMessage(s.id, { parent_id: null, role: "system", content: "provider error", tokens: 2 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "continue",
+      tokens: 1,
+    });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "system",
+      content: "provider error",
+      tokens: 2,
+    });
     // ...and the detached tool appended its result here, minutes later
-    db.appendMessage(s.id, { parent_id: null, role: "tool", content: "job r1 FAILED", tool_call_id: "c1", tokens: 3 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "job r1 FAILED",
+      tool_call_id: "c1",
+      tokens: 3,
+    });
 
     const msgs = renderContext(s.id, "SYS");
     // no call, no orphan result: neither half may reach the provider
     expect(msgs.some((m) => m.tool_calls?.length)).toBe(false);
     expect(msgs.some((m) => m.role === "tool")).toBe(false);
     // the steer is still there — dropping it would lose the user's message
-    expect(msgs.some((m) => m.role === "user" && m.content.includes("continue"))).toBe(true);
+    expect(
+      msgs.some((m) => m.role === "user" && m.content.includes("continue")),
+    ).toBe(true);
 
     // the invariant the provider checks, asserted directly: every call is
     // answered by the immediately-following message
@@ -353,7 +560,12 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = db.createSession("/tmp", "m1");
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "go", tokens: 1 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "go",
+      tokens: 1,
+    });
     const asst = db.appendMessage(s.id, {
       parent_id: null,
       role: "assistant",
@@ -364,13 +576,29 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
       ]),
       tokens: 4,
     });
-    db.appendMessage(s.id, { parent_id: asst.id, role: "tool", content: "file body", tool_call_id: "c1", tokens: 3 });
-    db.appendMessage(s.id, { parent_id: asst.id, role: "tool", content: "matches", tool_call_id: "c2", tokens: 3 });
+    db.appendMessage(s.id, {
+      parent_id: asst.id,
+      role: "tool",
+      content: "file body",
+      tool_call_id: "c1",
+      tokens: 3,
+    });
+    db.appendMessage(s.id, {
+      parent_id: asst.id,
+      role: "tool",
+      content: "matches",
+      tool_call_id: "c2",
+      tokens: 3,
+    });
 
     const msgs = renderContext(s.id, "SYS");
     const call = msgs.find((m) => m.tool_calls?.length)!;
     expect(call.tool_calls!.map((c) => c.id)).toEqual(["c1", "c2"]);
-    expect(msgs.filter((m) => m.role === "tool").map((m) => m.content.replace(/^\[\d+\] /, ""))).toEqual(["file body", "matches"]);
+    expect(
+      msgs
+        .filter((m) => m.role === "tool")
+        .map((m) => m.content.replace(/^\[\d+\] /, "")),
+    ).toEqual(["file body", "matches"]);
   });
 
   test("only the SPLIT pair is dropped; other steps' pairs survive", async () => {
@@ -378,29 +606,59 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
     const { renderContext } = await import("../src/context/render.ts");
 
     const s = db.createSession("/tmp", "m1");
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "go", tokens: 1 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "go",
+      tokens: 1,
+    });
     const ok = db.appendMessage(s.id, {
       parent_id: null,
       role: "assistant",
       content: "",
-      tool_calls: JSON.stringify([{ id: "good", name: "read", arguments: "{}" }]),
+      tool_calls: JSON.stringify([
+        { id: "good", name: "read", arguments: "{}" },
+      ]),
       tokens: 2,
     });
-    db.appendMessage(s.id, { parent_id: ok.id, role: "tool", content: "fine", tool_call_id: "good", tokens: 2 });
+    db.appendMessage(s.id, {
+      parent_id: ok.id,
+      role: "tool",
+      content: "fine",
+      tool_call_id: "good",
+      tokens: 2,
+    });
     db.appendMessage(s.id, {
       parent_id: null,
       role: "assistant",
       content: "",
-      tool_calls: JSON.stringify([{ id: "split", name: "repl", arguments: "{}" }]),
+      tool_calls: JSON.stringify([
+        { id: "split", name: "repl", arguments: "{}" },
+      ]),
       tokens: 2,
     });
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "steer", tokens: 1 });
-    db.appendMessage(s.id, { parent_id: null, role: "tool", content: "late", tool_call_id: "split", tokens: 2 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "steer",
+      tokens: 1,
+    });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "late",
+      tool_call_id: "split",
+      tokens: 2,
+    });
 
     const msgs = renderContext(s.id, "SYS");
     const kept = msgs.flatMap((m) => m.tool_calls ?? []).map((c) => c.id);
     expect(kept).toEqual(["good"]);
-    expect(msgs.filter((m) => m.role === "tool").map((m) => m.content.replace(/^\[\d+\] /, ""))).toEqual(["fine"]);
+    expect(
+      msgs
+        .filter((m) => m.role === "tool")
+        .map((m) => m.content.replace(/^\[\d+\] /, "")),
+    ).toEqual(["fine"]);
   });
 
   test("a delete op that removes the split repairs the wire (ctx restore brings it back)", async () => {
@@ -409,7 +667,12 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
     const { projectView } = await import("../src/context/view.ts");
 
     const s = db.createSession("/tmp", "m1");
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "go", tokens: 1 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "go",
+      tokens: 1,
+    });
     db.appendMessage(s.id, {
       parent_id: null,
       role: "assistant",
@@ -417,12 +680,25 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
       tool_calls: JSON.stringify([{ id: "c1", name: "repl", arguments: "{}" }]),
       tokens: 2,
     });
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "steer", tokens: 1 });
-    const late = db.appendMessage(s.id, { parent_id: null, role: "tool", content: "late", tool_call_id: "c1", tokens: 2 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "steer",
+      tokens: 1,
+    });
+    const late = db.appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "late",
+      tool_call_id: "c1",
+      tokens: 2,
+    });
 
     // the manual workaround QQ had to do by hand: hide the late result
     db.appendOps(s.id, [{ kind: "delete", ids: [late.seq] }]);
-    expect(renderContext(s.id, "SYS").some((m) => m.tool_calls?.length)).toBe(false);
+    expect(renderContext(s.id, "SYS").some((m) => m.tool_calls?.length)).toBe(
+      false,
+    );
 
     // and the ORIGINAL manual repair still works if the user does it their way
     db.appendOps(s.id, [{ kind: "restore", ids: [late.seq] }]);
@@ -430,6 +706,10 @@ describe("wire pairing (the 'Tool result is missing' rejection)", () => {
     // restoring does not make the split adjacent — it stays off the wire
     expect(msgs.some((m) => m.tool_calls?.length)).toBe(false);
     // but nothing was destroyed on disk
-    expect(projectView(s.id).some((n) => n.msg.role === "tool" && n.content === "late")).toBe(true);
+    expect(
+      projectView(s.id).some(
+        (n) => n.msg.role === "tool" && n.content === "late",
+      ),
+    ).toBe(true);
   });
 });

@@ -1,6 +1,12 @@
 import type { ChatMessage } from "../providers/types.ts";
 import { estimateTokens } from "../providers/models.ts";
-import { projectView, parseToolCalls, pairedCallIds, viewStamp, type ViewNode } from "./view.ts";
+import {
+  projectView,
+  parseToolCalls,
+  pairedCallIds,
+  viewStamp,
+  type ViewNode,
+} from "./view.ts";
 
 function marker(seq: number, role?: string): string {
   return role === "system" ? `[s${seq}]` : `[${seq}]`;
@@ -73,7 +79,8 @@ function evictRendered(): void {
   // amortized per entry, but doing it on every single insert turns a long
   // replay into a per-node bookkeeping cost
   if (renderedNodes.size <= RENDER_CACHE_MAX) return;
-  const drop = renderedNodes.size - RENDER_CACHE_MAX + Math.floor(RENDER_CACHE_MAX * 0.1);
+  const drop =
+    renderedNodes.size - RENDER_CACHE_MAX + Math.floor(RENDER_CACHE_MAX * 0.1);
   let n = 0;
   for (const k of renderedNodes.keys()) {
     if (n++ >= drop) break;
@@ -96,13 +103,31 @@ export function dropRenderCache(): void {
   historyCache = null;
 }
 
-function renderNode(n: ViewNode, callsKey: string, pairedKey: string, visibleToolIds: Set<string>, markers: boolean): RenderedNode {
+function renderNode(
+  n: ViewNode,
+  callsKey: string,
+  pairedKey: string,
+  visibleToolIds: Set<string>,
+  markers: boolean,
+): RenderedNode {
   const m = n.msg;
   const tag = markers ? `${marker(m.seq, m.role)} ` : "";
-  const base = { content: n.content, deleted: n.deleted, summary: n.summary, callsKey, pairedKey, markers };
+  const base = {
+    content: n.content,
+    deleted: n.deleted,
+    summary: n.summary,
+    callsKey,
+    pairedKey,
+    markers,
+  };
 
   if (n.deleted) {
-    return { ...base, note: n.summary ? `(ctx: ${markers ? `${marker(m.seq, m.role)} ` : ""}summarized away) ${n.summary}` : undefined };
+    return {
+      ...base,
+      note: n.summary
+        ? `(ctx: ${markers ? `${marker(m.seq, m.role)} ` : ""}summarized away) ${n.summary}`
+        : undefined,
+    };
   }
   if (m.role === "user") {
     return { ...base, msg: { role: "user", content: `${tag}${n.content}` } };
@@ -127,7 +152,11 @@ function renderNode(n: ViewNode, callsKey: string, pairedKey: string, visibleToo
     // pairedCallIds. Rendering it would be an orphan tool message, which is as
     // malformed as the call it was meant to answer.
     if (!visibleToolIds.has(m.tool_call_id!)) return base;
-    const msg: ChatMessage = { role: "tool", tool_call_id: m.tool_call_id!, content: `${tag}${n.content}` };
+    const msg: ChatMessage = {
+      role: "tool",
+      tool_call_id: m.tool_call_id!,
+      content: `${tag}${n.content}`,
+    };
     if (m.media) {
       try {
         msg.media = JSON.parse(m.media);
@@ -163,7 +192,10 @@ export function renderContext(
   const hKey = `${sessionId}:${viewStamp(sessionId)}:${markers ? 1 : 0}`;
   const cached = historyCache?.key === hKey ? historyCache.out : null;
   if (cached) {
-    const out: ChatMessage[] = [{ role: "system", content: systemPrompt }, ...cached];
+    const out: ChatMessage[] = [
+      { role: "system", content: systemPrompt },
+      ...cached,
+    ];
     if (opts.trailing) out.push({ role: "user", content: opts.trailing });
     return out;
   }
@@ -176,7 +208,13 @@ export function renderContext(
   const paired = pairedCallIds(view);
   const visibleToolIds = new Set(
     view
-      .filter((n) => !n.deleted && n.msg.role === "tool" && n.msg.tool_call_id && paired.has(n.msg.tool_call_id))
+      .filter(
+        (n) =>
+          !n.deleted &&
+          n.msg.role === "tool" &&
+          n.msg.tool_call_id &&
+          paired.has(n.msg.tool_call_id),
+      )
       .map((n) => n.msg.tool_call_id!),
   );
 
@@ -218,9 +256,22 @@ export function renderContext(
             .map((c) => c.id)
             .join(",")
         : "";
-    const pairedKey = m.role === "tool" && m.tool_call_id ? (visibleToolIds.has(m.tool_call_id) ? "1" : "0") : "";
+    const pairedKey =
+      m.role === "tool" && m.tool_call_id
+        ? visibleToolIds.has(m.tool_call_id)
+          ? "1"
+          : "0"
+        : "";
     let r = renderedNodes.get(m.id);
-    if (r && r.content === n.content && r.deleted === n.deleted && r.summary === n.summary && r.callsKey === callsKey && r.pairedKey === pairedKey && r.markers === markers) {
+    if (
+      r &&
+      r.content === n.content &&
+      r.deleted === n.deleted &&
+      r.summary === n.summary &&
+      r.callsKey === callsKey &&
+      r.pairedKey === pairedKey &&
+      r.markers === markers
+    ) {
       // refresh recency so eviction walks genuinely-cold entries first
       renderedNodes.delete(m.id);
       renderedNodes.set(m.id, r);
@@ -282,14 +333,20 @@ export function viewTokenEstimate(nodes: ViewNode[]): number {
  * evicted session can never collide with a live node — same contract as
  * `callCache`. Ids are never reused, so eviction is memory management only.
  */
-const tokenEstimates = new Map<string, { content: string; media: boolean; calls: string; tokens: number }>();
+const tokenEstimates = new Map<
+  string,
+  { content: string; media: boolean; calls: string; tokens: number }
+>();
 const TOKEN_ESTIMATE_MAX = 50_000;
 
 /** Drop the oldest batch once over the cap. Same sawtooth-avoiding rule as
  *  `evictRendered`: a full clear would empty the map the very next node reads. */
 function evictTokenEstimates(): void {
   if (tokenEstimates.size <= TOKEN_ESTIMATE_MAX) return;
-  const drop = tokenEstimates.size - TOKEN_ESTIMATE_MAX + Math.floor(TOKEN_ESTIMATE_MAX * 0.1);
+  const drop =
+    tokenEstimates.size -
+    TOKEN_ESTIMATE_MAX +
+    Math.floor(TOKEN_ESTIMATE_MAX * 0.1);
   let n = 0;
   for (const k of tokenEstimates.keys()) {
     if (n++ >= drop) break;
@@ -303,7 +360,12 @@ export function nodeTokenEstimate(n: ViewNode): number {
   const media = !!n.msg.media;
   const calls = n.msg.role === "assistant" ? (n.msg.tool_calls ?? "") : "";
   const hit = tokenEstimates.get(n.msg.id);
-  if (hit && hit.content === n.content && hit.media === media && hit.calls === calls) {
+  if (
+    hit &&
+    hit.content === n.content &&
+    hit.media === media &&
+    hit.calls === calls
+  ) {
     // LRU touch: the eviction above walks insertion order, so a hit has to move
     // behind everything it outranks or a live tail gets dropped for cold history
     tokenEstimates.delete(n.msg.id);
@@ -316,7 +378,12 @@ export function nodeTokenEstimate(n: ViewNode): number {
   if (n.msg.role === "assistant" && n.msg.tool_calls) {
     for (const c of parseToolCalls(n.msg)) total += estimateTokens(c.arguments);
   }
-  tokenEstimates.set(n.msg.id, { content: n.content, media, calls, tokens: total });
+  tokenEstimates.set(n.msg.id, {
+    content: n.content,
+    media,
+    calls,
+    tokens: total,
+  });
   evictTokenEstimates();
   return total;
 }

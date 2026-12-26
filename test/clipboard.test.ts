@@ -50,8 +50,12 @@ describe("WSL detection", () => {
     // kernel string is detected, independent of the host the suite runs on.
     for (const k of Object.keys(REAL)) delete process.env[k];
     resetWslCache();
-    expect(isWSL(process.env, "Linux version 5.15.90.1-microsoft-standard-WSL2")).toBe(true);
-    expect(isWSL(process.env, "Linux version 4.4.0-19041-Microsoft")).toBe(true); // WSL1
+    expect(
+      isWSL(process.env, "Linux version 5.15.90.1-microsoft-standard-WSL2"),
+    ).toBe(true);
+    expect(isWSL(process.env, "Linux version 4.4.0-19041-Microsoft")).toBe(
+      true,
+    ); // WSL1
   });
 });
 

@@ -59,7 +59,11 @@ const outfile = resolve(root, arg("outfile") ?? "bin/fox");
 // A variable, not an object literal: `trim` is a 1.5 flag this repo's pinned
 // bun-types (1.4.4) does not declare yet, and excess-property checking only
 // fires on fresh literals.
-const compileOptions: { outfile: string; trim: boolean; target?: Bun.Build.CompileTarget } = {
+const compileOptions: {
+  outfile: string;
+  trim: boolean;
+  target?: Bun.Build.CompileTarget;
+} = {
   outfile,
   trim: true,
   // omitted = host platform; the value is a Bun.Build.CompileTarget

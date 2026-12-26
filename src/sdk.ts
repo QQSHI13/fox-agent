@@ -1,6 +1,16 @@
 // Library entry: embed fox-agent in other tools or scripts.
 //   import { createAgent } from "fox-agent/sdk";
-import { createSession, getSession, listSessions, forkSession, pinSession, unpinSession, applyViewOps, undoOp, redoOp } from "./store/db.ts";
+import {
+  createSession,
+  getSession,
+  listSessions,
+  forkSession,
+  pinSession,
+  unpinSession,
+  applyViewOps,
+  undoOp,
+  redoOp,
+} from "./store/db.ts";
 import { projectView, visibleNodes } from "./context/view.ts";
 import { loadConfig, resolveProfile, type Config } from "./core/config.ts";
 import { errMsg } from "./core/errors.ts";
@@ -44,16 +54,30 @@ export type {
   GatewayMethodContext,
   GatewayContribution,
 } from "./plugins/types.ts";
-export type { Config, McpServerConfig, ExternalAgentConfig } from "./core/config.ts";
+export type {
+  Config,
+  McpServerConfig,
+  ExternalAgentConfig,
+} from "./core/config.ts";
 export type { TurnOptions } from "./loop/turn.ts";
 export type { SessionRow } from "./store/db.ts";
 export type { ViewNode } from "./context/view.ts";
 export { definePlugin } from "./plugins/manifest.ts";
-export type { PluginContributions, PluginManifest, PluginPermission } from "./plugins/manifest.ts";
+export type {
+  PluginContributions,
+  PluginManifest,
+  PluginPermission,
+} from "./plugins/manifest.ts";
 export type { Tool, ToolContext, ToolResult } from "./core/tool.ts";
 export { ok, fail } from "./core/tool.ts";
 export type { UiBridge, UiStep } from "./core/ui.ts";
-export type { ChatFn, ChatMessage, ProviderConfig, StreamEvent, ToolDef } from "./providers/types.ts";
+export type {
+  ChatFn,
+  ChatMessage,
+  ProviderConfig,
+  StreamEvent,
+  ToolDef,
+} from "./providers/types.ts";
 /**
  * The context-surgery primitives, exported so a plugin writes the same ops the
  * `ctx` tool does. `beforeContext` hands these back to change what the model
@@ -120,7 +144,11 @@ export type { RepaintRegion } from "./plugins/load.ts";
 export interface AgentRunResult {
   text: string;
   reason: string;
-  usage: { prompt_tokens: number; completion_tokens: number; cached_tokens?: number } | null;
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    cached_tokens?: number;
+  } | null;
 }
 
 export interface RunTurnOptions {
@@ -139,7 +167,10 @@ export interface RunTurnOptions {
   turn?: TurnOptions;
 }
 
-async function consumeTurn(events: AsyncGenerator<AgentEvent>, onEvent?: (ev: AgentEvent) => void): Promise<AgentRunResult> {
+async function consumeTurn(
+  events: AsyncGenerator<AgentEvent>,
+  onEvent?: (ev: AgentEvent) => void,
+): Promise<AgentRunResult> {
   let text = "";
   let reason = "";
   let usage: AgentRunResult["usage"] = null;
@@ -147,7 +178,11 @@ async function consumeTurn(events: AsyncGenerator<AgentEvent>, onEvent?: (ev: Ag
     onEvent?.(ev);
     if (ev.type === "text") text += ev.delta;
     else if (ev.type === "usage")
-      usage = { prompt_tokens: ev.prompt_tokens, completion_tokens: ev.completion_tokens, cached_tokens: ev.cached_tokens ?? 0 };
+      usage = {
+        prompt_tokens: ev.prompt_tokens,
+        completion_tokens: ev.completion_tokens,
+        cached_tokens: ev.cached_tokens ?? 0,
+      };
     else if (ev.type === "done") reason = ev.reason;
   }
   return { text: text.trim(), reason, usage };
@@ -160,7 +195,11 @@ async function consumeTurn(events: AsyncGenerator<AgentEvent>, onEvent?: (ev: Ag
  * turn in another session. The session DB handle is pinned for the turn's
  * lifetime so a concurrent open of another session cannot evict it mid-append.
  */
-export async function runTurnOn(sessionId: string, prompt: string, opts: RunTurnOptions = {}): Promise<AgentRunResult> {
+export async function runTurnOn(
+  sessionId: string,
+  prompt: string,
+  opts: RunTurnOptions = {},
+): Promise<AgentRunResult> {
   const session = getSession(sessionId);
   if (!session) throw new Error(`no such session: ${sessionId}`);
   const config = opts.config ?? loadConfig({ cwd: session.cwd });
@@ -190,7 +229,8 @@ export async function runTurnOn(sessionId: string, prompt: string, opts: RunTurn
         compactWarnAt: turn.compactWarnAt ?? config.compactWarnAt,
         compactCtxOnlyAt: turn.compactCtxOnlyAt ?? config.compactCtxOnlyAt,
         quiet: turn.quiet,
-        projectInstructions: turn.projectInstructions ?? config.projectInstructions,
+        projectInstructions:
+          turn.projectInstructions ?? config.projectInstructions,
         config,
         chat: turn.chat ?? resolveChat,
         registryOverride: turn.registryOverride,
@@ -209,21 +249,33 @@ export interface FoxAgent {
   config: Config;
   provider: ProviderConfig;
   /** Run one prompt to completion. Events stream via onEvent. */
-  run(prompt: string, opts?: { signal?: AbortSignal; onEvent?: (ev: AgentEvent) => void; turn?: TurnOptions }): Promise<AgentRunResult>;
+  run(
+    prompt: string,
+    opts?: {
+      signal?: AbortSignal;
+      onEvent?: (ev: AgentEvent) => void;
+      turn?: TurnOptions;
+    },
+  ): Promise<AgentRunResult>;
   close(): Promise<void>;
 }
 
-export async function createAgent(opts: {
-  cwd?: string;
-  model?: string;
-  baseUrl?: string;
-  apiKey?: string;
-  provider?: ProviderConfig["provider"];
-  maxSteps?: number;
-} = {}): Promise<FoxAgent> {
+export async function createAgent(
+  opts: {
+    cwd?: string;
+    model?: string;
+    baseUrl?: string;
+    apiKey?: string;
+    provider?: ProviderConfig["provider"];
+    maxSteps?: number;
+  } = {},
+): Promise<FoxAgent> {
   const cwd = opts.cwd ?? process.cwd();
   const config = loadConfig({ cwd, ...opts });
-  if (!config.apiKey) throw new Error("fox-agent: no API key (set FOX_AGENT_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)");
+  if (!config.apiKey)
+    throw new Error(
+      "fox-agent: no API key (set FOX_AGENT_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)",
+    );
 
   const resolved = resolveProfile(config);
   setActiveEndpoint(resolved.baseUrl);
@@ -245,7 +297,13 @@ export async function createAgent(opts: {
     config,
     provider,
     run(prompt, runOpts = {}) {
-      return runTurnOn(sessionId, prompt, { provider, config, signal: runOpts.signal, onEvent: runOpts.onEvent, turn: runOpts.turn });
+      return runTurnOn(sessionId, prompt, {
+        provider,
+        config,
+        signal: runOpts.signal,
+        onEvent: runOpts.onEvent,
+        turn: runOpts.turn,
+      });
     },
     async close() {
       try {

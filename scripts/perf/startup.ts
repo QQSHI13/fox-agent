@@ -43,7 +43,10 @@ for (let c = 0; c < COLLECTIONS; c++) {
   for (let s = 0; s < SKILLS_PER_COLLECTION; s++) {
     const sub = join(dir, `skill-${c}-${s}`);
     mkdirSync(sub, { recursive: true });
-    writeFileSync(join(sub, "SKILL.md"), skillFile(`skill-${c}-${s}`, `synthetic skill ${c}/${s}`));
+    writeFileSync(
+      join(sub, "SKILL.md"),
+      skillFile(`skill-${c}-${s}`, `synthetic skill ${c}/${s}`),
+    );
   }
   // a reference folder with no SKILL.md must be skipped without warning
   mkdirSync(join(dir, "references"), { recursive: true });
@@ -52,7 +55,10 @@ for (let c = 0; c < COLLECTIONS; c++) {
 // one directory that IS a single skill, exercising the other accepted layout
 const singleSkill = join(skillsRoot, "solo");
 mkdirSync(singleSkill, { recursive: true });
-writeFileSync(join(singleSkill, "SKILL.md"), skillFile("solo", "single skill layout"));
+writeFileSync(
+  join(singleSkill, "SKILL.md"),
+  skillFile("solo", "single skill layout"),
+);
 skillDirs.push(singleSkill);
 
 const pluginPaths: string[] = [];
@@ -62,7 +68,13 @@ for (let p = 0; p < PLUGINS; p++) {
   writeFileSync(entry, `export default { name: ${JSON.stringify(id)} };\n`);
   writeFileSync(
     join(pluginDir, `${id}.plugin.json`),
-    JSON.stringify({ id, version: "1.0.0", entry: `${id}.ts`, permissions: [], contributes: {} }),
+    JSON.stringify({
+      id,
+      version: "1.0.0",
+      entry: `${id}.ts`,
+      permissions: [],
+      contributes: {},
+    }),
   );
   pluginPaths.push(entry);
 }

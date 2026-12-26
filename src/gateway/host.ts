@@ -11,7 +11,14 @@
  * This is the plugin/host boundary in one place: everything a plugin can reach
  * is listed in `FoxHostApi` below.
  */
-import { listSessions, getSession, allMessagesLite, createSession, sessionUsage, lastPromptTokens } from "../store/db.ts";
+import {
+  listSessions,
+  getSession,
+  allMessagesLite,
+  createSession,
+  sessionUsage,
+  lastPromptTokens,
+} from "../store/db.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { resolveChat } from "../providers/index.ts";
 import { VERSION } from "../core/version.ts";
@@ -30,8 +37,20 @@ export interface FoxHostApi {
   provider: ProviderConfig;
   /** the session store */
   sessions: {
-    list(limit?: number): { id: string; title: string | null; cwd: string; model: string; updated_at: number }[];
-    get(id: string): { id: string; title: string | null; cwd: string; model: string; updated_at: number } | null;
+    list(limit?: number): {
+      id: string;
+      title: string | null;
+      cwd: string;
+      model: string;
+      updated_at: number;
+    }[];
+    get(id: string): {
+      id: string;
+      title: string | null;
+      cwd: string;
+      model: string;
+      updated_at: number;
+    } | null;
     /**
      * The transcript, with the tool metadata a replaying front end needs.
      *
@@ -45,7 +64,13 @@ export interface FoxHostApi {
      * Still a projection, not `SELECT *`: `media` (base64 blobs) and `tokens`
      * stay out, since no front end displays them on replay.
      */
-    messages(id: string): { role: string; content: string; seq: number; tool_calls?: string | null; tool_call_id?: string | null }[];
+    messages(id: string): {
+      role: string;
+      content: string;
+      seq: number;
+      tool_calls?: string | null;
+      tool_call_id?: string | null;
+    }[];
     create(cwd?: string): { id: string };
     /**
      * Token accounting for one session, for a status bar that tells the truth.
@@ -67,7 +92,11 @@ export interface FoxHostApi {
     };
   };
   /** run one turn, yielding the same events the TUI renders */
-  turn(sessionId: string, prompt: string, signal?: AbortSignal): AsyncGenerator<AgentEvent>;
+  turn(
+    sessionId: string,
+    prompt: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AgentEvent>;
   /**
    * The slash-command surface — the SAME commands the TUI offers (/model,
    * /sessions, /delete, /prune, /undo, /ops, /todo, /usage, /view, …). A plugin
@@ -75,9 +104,18 @@ export interface FoxHostApi {
    */
   commands: {
     /** the command list, for hints and autocomplete */
-    list(): { name: string; desc: string; usage?: string; arg?: boolean; mutates?: boolean }[];
+    list(): {
+      name: string;
+      desc: string;
+      usage?: string;
+      arg?: boolean;
+      mutates?: boolean;
+    }[];
     /** run one against a session; returns what the TUI would show */
-    run(sessionId: string, input: string): Promise<{ output?: string; newSessionId?: string; handled: boolean }>;
+    run(
+      sessionId: string,
+      input: string,
+    ): Promise<{ output?: string; newSessionId?: string; handled: boolean }>;
   };
   /** the chat function the host would use (so a plugin can talk to the model) */
   chat: typeof resolveChat;
@@ -113,7 +151,10 @@ let live: { config: Config; provider: ProviderConfig } | undefined;
  * Swap the live config/provider the published host API reads from. Called by
  * the app after `/reload` has applied a new config, when the API is installed.
  */
-export function updateHostApiConfig(config: Config, provider: ProviderConfig): void {
+export function updateHostApiConfig(
+  config: Config,
+  provider: ProviderConfig,
+): void {
   live = { config, provider };
 }
 
@@ -121,7 +162,10 @@ export function updateHostApiConfig(config: Config, provider: ProviderConfig): v
  * Publish the host API. Called once by the CLI before any plugin can run, so
  * an on-disk plugin has the same access a bundled one gets.
  */
-export function installHostApi(config: Config, provider: ProviderConfig): FoxHostApi {
+export function installHostApi(
+  config: Config,
+  provider: ProviderConfig,
+): FoxHostApi {
   live = { config, provider };
   const api: FoxHostApi = {
     version: VERSION,
@@ -133,10 +177,24 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
     },
     sessions: {
       list: (limit = 100) =>
-        listSessions(limit).map((s) => ({ id: s.id, title: s.title, cwd: s.cwd, model: s.model, updated_at: s.updated_at })),
+        listSessions(limit).map((s) => ({
+          id: s.id,
+          title: s.title,
+          cwd: s.cwd,
+          model: s.model,
+          updated_at: s.updated_at,
+        })),
       get: (id) => {
         const s = getSession(id);
-        return s ? { id: s.id, title: s.title, cwd: s.cwd, model: s.model, updated_at: s.updated_at } : null;
+        return s
+          ? {
+              id: s.id,
+              title: s.title,
+              cwd: s.cwd,
+              model: s.model,
+              updated_at: s.updated_at,
+            }
+          : null;
       },
       messages: (id) =>
         getSession(id)
@@ -153,14 +211,24 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
         return { id: s.id };
       },
       usage: (id) => {
-        if (!getSession(id)) return { prompt: 0, completion: 0, cached: 0, last: 0, window: 0, trigger: 0 };
+        if (!getSession(id))
+          return {
+            prompt: 0,
+            completion: 0,
+            cached: 0,
+            last: 0,
+            window: 0,
+            trigger: 0,
+          };
         const { config, provider } = live!;
         const u = sessionUsage(id);
         return {
           ...u,
           last: lastPromptTokens(id),
           window: modelBudget(provider.model).contextWindow,
-          trigger: Math.floor(modelBudget(provider.model).contextWindow * config.compactWarnAt),
+          trigger: Math.floor(
+            modelBudget(provider.model).contextWindow * config.compactWarnAt,
+          ),
         };
       },
     },
@@ -178,7 +246,14 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
       });
     },
     commands: {
-      list: () => COMMANDS.map((c) => ({ name: c.name, desc: c.desc, usage: c.usage, arg: c.arg, mutates: c.mutates })),
+      list: () =>
+        COMMANDS.map((c) => ({
+          name: c.name,
+          desc: c.desc,
+          usage: c.usage,
+          arg: c.arg,
+          mutates: c.mutates,
+        })),
       run: async (sessionId, input) => {
         // The TUI's OWN command runner, against a state scoped to this session.
         // A plugin (the gateway) therefore gets /model, /sessions, /delete,
@@ -198,7 +273,11 @@ export function installHostApi(config: Config, provider: ProviderConfig): FoxHos
         };
         const res = runSlashCommand(input, state);
         if (!res) return { handled: false };
-        return { handled: true, output: res.output, newSessionId: res.newSessionId };
+        return {
+          handled: true,
+          output: res.output,
+          newSessionId: res.newSessionId,
+        };
       },
     },
     chat: resolveChat,

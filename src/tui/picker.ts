@@ -88,7 +88,13 @@ export class Picker {
 
   constructor(
     rows: PickerRow[],
-    readonly opts: { title: string; allowNew?: boolean; allowDelete?: boolean; allowFork?: boolean; allowAll?: boolean } = { title: "" },
+    readonly opts: {
+      title: string;
+      allowNew?: boolean;
+      allowDelete?: boolean;
+      allowFork?: boolean;
+      allowAll?: boolean;
+    } = { title: "" },
   ) {
     this.rows = rows;
   }
@@ -147,7 +153,10 @@ export class Picker {
       // do; only clamp so it stays in range
       if (at >= 0) this.sel = at;
     }
-    this.sel = Math.max(0, Math.min(this.sel, Math.max(0, this.visible().length - 1)));
+    this.sel = Math.max(
+      0,
+      Math.min(this.sel, Math.max(0, this.visible().length - 1)),
+    );
   }
 
   /**
@@ -260,7 +269,11 @@ export class Picker {
           if (row && !row.current) {
             // never `cells[0]`: that is the list position, so the prompt for an
             // unrecoverable action read "delete  2?" — and a filter edit renumbers it
-            this.confirming = { action: "delete", id: row.id, label: row.label ?? row.id };
+            this.confirming = {
+              action: "delete",
+              id: row.id,
+              label: row.label ?? row.id,
+            };
           }
         }
         return null;
@@ -291,7 +304,11 @@ export class Picker {
    * Scrolling is computed here rather than stored so it cannot get out of step
    * with a selection that moved for some other reason (a filter edit, a delete).
    */
-  window(height: number): { rows: PickerRow[]; offset: number; selRow: number } {
+  window(height: number): {
+    rows: PickerRow[];
+    offset: number;
+    selRow: number;
+  } {
     const vis = this.visible();
     const h = Math.max(1, height);
     const sel = this.selectedIndex();
@@ -299,13 +316,19 @@ export class Picker {
     if (vis.length > h) {
       offset = Math.max(0, Math.min(sel - Math.floor(h / 2), vis.length - h));
     }
-    return { rows: vis.slice(offset, offset + h), offset, selRow: sel - offset };
+    return {
+      rows: vis.slice(offset, offset + h),
+      offset,
+      selRow: sel - offset,
+    };
   }
 
   /** The one-line footer: either the key legend or the confirm prompt. */
   footer(): string {
-    if (this.entering) return "type your answer · enter confirm · esc back to list";
-    if (this.confirming) return `delete ${this.confirming.label}? this cannot be undone — y / n`;
+    if (this.entering)
+      return "type your answer · enter confirm · esc back to list";
+    if (this.confirming)
+      return `delete ${this.confirming.label}? this cannot be undone — y / n`;
     const keys = ["↑↓ move", "enter open"];
     if (this.opts.allowFork) keys.push("^f fork");
     if (this.opts.allowDelete) keys.push("^x delete");

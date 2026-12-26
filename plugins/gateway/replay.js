@@ -85,14 +85,25 @@
         var list = parseCalls(m.tool_calls);
         if (list) {
           list.forEach(function (c) {
-            if (c.id) calls.set(String(c.id), { name: c.name, args: argText(c.arguments) });
+            if (c.id)
+              calls.set(String(c.id), {
+                name: c.name,
+                args: argText(c.arguments),
+              });
           });
         }
-        out.push({ kind: "message", role: "assistant", content: m.content || "", seq: m.seq });
+        out.push({
+          kind: "message",
+          role: "assistant",
+          content: m.content || "",
+          seq: m.seq,
+        });
         return;
       }
       if (m.role === "tool") {
-        var hit = m.tool_call_id ? calls.get(String(m.tool_call_id)) : undefined;
+        var hit = m.tool_call_id
+          ? calls.get(String(m.tool_call_id))
+          : undefined;
         out.push({
           kind: "tool",
           name: hit ? hit.name : "tool",
@@ -103,7 +114,12 @@
         });
         return;
       }
-      out.push({ kind: "message", role: m.role, content: m.content || "", seq: m.seq });
+      out.push({
+        kind: "message",
+        role: m.role,
+        content: m.content || "",
+        seq: m.seq,
+      });
     });
     return out;
   }

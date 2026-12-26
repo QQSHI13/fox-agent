@@ -118,7 +118,8 @@ const FALLBACK_THEME = {
   toolBg: "#2a2530",
 } as const;
 
-const sig = (name: string, args: unknown): string => `${name}:${JSON.stringify(args ?? null)}`;
+const sig = (name: string, args: unknown): string =>
+  `${name}:${JSON.stringify(args ?? null)}`;
 
 /** `1_050_000` → `1.1M`, so a wide window fits in a narrow column. */
 function tok(n: number): string {
@@ -145,7 +146,20 @@ function dur(ms: number | undefined): string {
  * Only the tail matters, so this stops once it has enough.
  */
 function seedFromHistory(sessionId: string): ToolEvent[] {
-  const host = (globalThis as { foxHost?: { sessions: { messages(id: string): { role: string; content: string; tool_calls?: string | null; tool_call_id?: string | null }[] } } }).foxHost;
+  const host = (
+    globalThis as {
+      foxHost?: {
+        sessions: {
+          messages(id: string): {
+            role: string;
+            content: string;
+            tool_calls?: string | null;
+            tool_call_id?: string | null;
+          }[];
+        };
+      };
+    }
+  ).foxHost;
   if (!host) return []; // headless / no host API: nothing to seed from
   let rows;
   try {
@@ -159,9 +173,14 @@ function seedFromHistory(sessionId: string): ToolEvent[] {
   for (const r of rows) {
     if (r.role !== "assistant" || !r.tool_calls) continue;
     try {
-      const calls = JSON.parse(r.tool_calls) as { id?: unknown; name?: unknown }[];
+      const calls = JSON.parse(r.tool_calls) as {
+        id?: unknown;
+        name?: unknown;
+      }[];
       if (!Array.isArray(calls)) continue;
-      for (const c of calls) if (typeof c?.id === "string" && typeof c?.name === "string") names.set(c.id, c.name);
+      for (const c of calls)
+        if (typeof c?.id === "string" && typeof c?.name === "string")
+          names.set(c.id, c.name);
     } catch {
       // a corrupt row loses its labels, not the panel
     }
@@ -190,8 +209,18 @@ const plugin: FoxPlugin = {
       const next = c.budget;
       // identity changes every step; compare the rounded ratio and stay quiet
       // when the number did not actually move
-      if (prev && Math.round(prev.ratio * 100) === Math.round(next.ratio * 100) && prev.stage === next.stage) return;
-      budget({ ratio: next.ratio, reported: next.reported, limit: next.limit, stage: next.stage });
+      if (
+        prev &&
+        Math.round(prev.ratio * 100) === Math.round(next.ratio * 100) &&
+        prev.stage === next.stage
+      )
+        return;
+      budget({
+        ratio: next.ratio,
+        reported: next.reported,
+        limit: next.limit,
+        stage: next.stage,
+      });
     },
 
     beforeTool(c) {
@@ -203,11 +232,17 @@ const plugin: FoxPlugin = {
       const key = sig(c.name, c.args);
       const t0 = started.get(key);
       started.delete(key);
-      const ev: ToolEvent = { name: c.name, ok: c.ok, ms: t0 ? Date.now() - t0 : 0 };
+      const ev: ToolEvent = {
+        name: c.name,
+        ok: c.ok,
+        ms: t0 ? Date.now() - t0 : 0,
+      };
       // a NEW array, never a mutate: the write is what notifies, and identity is
       // what a signal compares by default
       const next = [...events.peek(), ev];
-      events(next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next);
+      events(
+        next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next,
+      );
     },
   },
 
@@ -308,8 +343,12 @@ const plugin: FoxPlugin = {
         const bg = t.panelBg ?? t.toolBg;
 
         const row = (y: number) => p.fillRow(y, x0, right, { bg });
-        const at = (x: number, y: number, s: string, style: { fg?: string; bold?: boolean }) =>
-          p.text(x, y, s, { bg, fg: style.fg ?? t.fg, bold: style.bold });
+        const at = (
+          x: number,
+          y: number,
+          s: string,
+          style: { fg?: string; bold?: boolean },
+        ) => p.text(x, y, s, { bg, fg: style.fg ?? t.fg, bold: style.bold });
 
         for (let y = y0; y <= bottom; y++) row(y);
 
@@ -323,13 +362,25 @@ const plugin: FoxPlugin = {
         if (b) {
           const pct = Math.round(b.ratio * 100);
           const bw = Math.max(6, inner - 14);
-          const colour = b.stage === "ctxOnly" ? t.error : b.stage === "warn" ? t.tool : t.ok;
+          const colour =
+            b.stage === "ctxOnly"
+              ? t.error
+              : b.stage === "warn"
+                ? t.tool
+                : t.ok;
           at(x0 + 1, y0 + line, "ctx", { fg: t.hint });
           at(x0 + 5, y0 + line, bar(b.ratio, bw), { fg: colour });
-          at(x0 + 6 + bw, y0 + line, `${String(pct).padStart(3)}%`, { fg: colour });
+          at(x0 + 6 + bw, y0 + line, `${String(pct).padStart(3)}%`, {
+            fg: colour,
+          });
           line++;
           if (showFigures) {
-            at(x0 + 5, y0 + line, `${tok(b.reported)} / ${tok(b.limit)}${b.stage !== "none" ? `  ${b.stage}` : ""}`, { fg: t.hint });
+            at(
+              x0 + 5,
+              y0 + line,
+              `${tok(b.reported)} / ${tok(b.limit)}${b.stage !== "none" ? `  ${b.stage}` : ""}`,
+              { fg: t.hint },
+            );
             line++;
           }
         } else {
@@ -347,7 +398,9 @@ const plugin: FoxPlugin = {
         if (!list.length) {
           at(x0 + 1, y0 + line, "no tool calls yet", { fg: t.hint });
         } else {
-          const shown = list.slice(Math.max(0, list.length - Math.min(room, MAX_SHOWN)));
+          const shown = list.slice(
+            Math.max(0, list.length - Math.min(room, MAX_SHOWN)),
+          );
           for (let i = 0; i < shown.length && i < room; i++) {
             const ev = shown[i];
             const y = y0 + line + i;
@@ -355,7 +408,10 @@ const plugin: FoxPlugin = {
             // truncated rather than wrapped: one tool per row keeps the column
             // readable, and a long MCP name must not push the timing off the edge
             const nameW = Math.max(8, inner - 12);
-            const name = ev.name.length > nameW ? `${ev.name.slice(0, nameW - 1)}…` : ev.name;
+            const name =
+              ev.name.length > nameW
+                ? `${ev.name.slice(0, nameW - 1)}…`
+                : ev.name;
             at(x0 + 3, y, name, { fg: ev.ok ? t.fg : t.error });
             const d = dur(ev.ms);
             at(right - 1 - d.length, y, d, { fg: t.hint });

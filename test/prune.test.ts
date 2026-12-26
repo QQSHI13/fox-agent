@@ -28,13 +28,35 @@ afterEach(() => {
 
 /** A session compacted the way the loop does it: a delete op carrying a summary. */
 async function compactedSession(bodyKb = 4) {
-  const { createSession, appendMessage, appendOps } = await import("../src/store/db.ts");
+  const { createSession, appendMessage, appendOps } =
+    await import("../src/store/db.ts");
   const s = createSession("/w", "m1");
   const body = "x".repeat(bodyKb * 1024);
-  const a = appendMessage(s.id, { parent_id: null, role: "user", content: `old question ${body}`, tokens: 100 });
-  const b = appendMessage(s.id, { parent_id: null, role: "assistant", content: `old answer ${body}`, tokens: 100 });
-  const c = appendMessage(s.id, { parent_id: null, role: "user", content: "recent question", tokens: 3 });
-  appendOps(s.id, [{ kind: "delete", ids: [a.seq, b.seq], summary: "SUMMARY: discussed X, decided Y" }]);
+  const a = appendMessage(s.id, {
+    parent_id: null,
+    role: "user",
+    content: `old question ${body}`,
+    tokens: 100,
+  });
+  const b = appendMessage(s.id, {
+    parent_id: null,
+    role: "assistant",
+    content: `old answer ${body}`,
+    tokens: 100,
+  });
+  const c = appendMessage(s.id, {
+    parent_id: null,
+    role: "user",
+    content: "recent question",
+    tokens: 3,
+  });
+  appendOps(s.id, [
+    {
+      kind: "delete",
+      ids: [a.seq, b.seq],
+      summary: "SUMMARY: discussed X, decided Y",
+    },
+  ]);
   return { s, seqs: { a: a.seq, b: b.seq, c: c.seq } };
 }
 
@@ -94,7 +116,9 @@ describe("prune preserves the rendered prompt", () => {
     // nothing left to do: no rows to delete, and the anchor is already blank
     expect(second.applied).toBe(false);
     expect(second.messages).toBe(0);
-    expect(JSON.stringify(renderContext(s.id, "SYS"))).toBe(JSON.stringify(once));
+    expect(JSON.stringify(renderContext(s.id, "SYS"))).toBe(
+      JSON.stringify(once),
+    );
   });
 
   test("ops are never deleted, so projection still replays", async () => {
@@ -115,10 +139,16 @@ describe("prune preserves the rendered prompt", () => {
 
 describe("prune edge cases", () => {
   test("a session with nothing hidden is a no-op", async () => {
-    const { createSession, appendMessage, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, allMessages } =
+      await import("../src/store/db.ts");
     const { pruneSession } = await import("../src/store/prune.ts");
     const s = createSession("/w", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "hello", tokens: 2 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "hello",
+      tokens: 2,
+    });
 
     const r = pruneSession(s.id);
     expect(r.applied).toBe(false);
@@ -127,12 +157,28 @@ describe("prune edge cases", () => {
   });
 
   test("a delete op with no summary drops every row in the span", async () => {
-    const { createSession, appendMessage, appendOps, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, allMessages } =
+      await import("../src/store/db.ts");
     const { pruneSession } = await import("../src/store/prune.ts");
     const s = createSession("/w", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "junk one", tokens: 2 });
-    const b = appendMessage(s.id, { parent_id: null, role: "user", content: "junk two", tokens: 2 });
-    appendMessage(s.id, { parent_id: null, role: "user", content: "keep", tokens: 2 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "junk one",
+      tokens: 2,
+    });
+    const b = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "junk two",
+      tokens: 2,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "keep",
+      tokens: 2,
+    });
     appendOps(s.id, [{ kind: "delete", ids: [a.seq, b.seq] }]); // no summary -> no anchor to keep
 
     const r = pruneSession(s.id);
@@ -142,10 +188,16 @@ describe("prune edge cases", () => {
   });
 
   test("a restored node is visible again and therefore never pruned", async () => {
-    const { createSession, appendMessage, appendOps, undoLastOp, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, undoLastOp, allMessages } =
+      await import("../src/store/db.ts");
     const { pruneSession } = await import("../src/store/prune.ts");
     const s = createSession("/w", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "precious", tokens: 2 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "precious",
+      tokens: 2,
+    });
     appendOps(s.id, [{ kind: "delete", ids: [a.seq] }]);
     undoLastOp(s.id); // restores it
 
@@ -155,11 +207,27 @@ describe("prune edge cases", () => {
   });
 
   test("orphaned usage rows go with their message", async () => {
-    const { createSession, appendMessage, appendOps, recordUsage, sessionUsage } = await import("../src/store/db.ts");
+    const {
+      createSession,
+      appendMessage,
+      appendOps,
+      recordUsage,
+      sessionUsage,
+    } = await import("../src/store/db.ts");
     const { pruneSession } = await import("../src/store/prune.ts");
     const s = createSession("/w", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "assistant", content: "old", tokens: 5 });
-    const b = appendMessage(s.id, { parent_id: null, role: "assistant", content: "new", tokens: 5 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "old",
+      tokens: 5,
+    });
+    const b = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "new",
+      tokens: 5,
+    });
     recordUsage(s.id, a.id, 100, 10);
     recordUsage(s.id, b.id, 200, 20);
     appendOps(s.id, [{ kind: "delete", ids: [a.seq] }]);
@@ -173,10 +241,18 @@ describe("prune edge cases", () => {
 
 /** A session with one tool result whose view carries a harness truncation op. */
 async function truncatedSession() {
-  const { createSession, appendMessage, appendOps, allOps } = await import("../src/store/db.ts");
+  const { createSession, appendMessage, appendOps, allOps } =
+    await import("../src/store/db.ts");
   const s = createSession("/w", "m1");
-  const t = appendMessage(s.id, { parent_id: null, role: "tool", content: "FULL-ORIGINAL-BODY", tokens: 5 });
-  appendOps(s.id, [{ kind: "replace", id: t.seq, content: "TRUNCATED-VIEW", version: 1 }]);
+  const t = appendMessage(s.id, {
+    parent_id: null,
+    role: "tool",
+    content: "FULL-ORIGINAL-BODY",
+    tokens: 5,
+  });
+  appendOps(s.id, [
+    { kind: "replace", id: t.seq, content: "TRUNCATED-VIEW", version: 1 },
+  ]);
   return { s, seq: t.seq, ops: () => allOps(s.id) };
 }
 
@@ -204,35 +280,57 @@ describe("prune modes", () => {
     expect(r.truncated).toBe(1);
     expect(r.applied).toBe(true);
     // the row now holds the excerpt, and the op that produced it is gone
-    expect(allMessages(s.id).find((m) => m.seq === seq)!.content).toBe("TRUNCATED-VIEW");
+    expect(allMessages(s.id).find((m) => m.seq === seq)!.content).toBe(
+      "TRUNCATED-VIEW",
+    );
     expect(ops().filter((o) => o.kind === "replace")).toHaveLength(0);
   });
 
   test("truncated leaves ctx-authored replaces alone (they stay undoable)", async () => {
-    const { createSession, appendMessage, appendOps, allOps, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, allOps, allMessages } =
+      await import("../src/store/db.ts");
     const { pruneSession } = await import("../src/store/prune.ts");
     const s = createSession("/w", "m1");
-    const t = appendMessage(s.id, { parent_id: null, role: "tool", content: "ORIGINAL", tokens: 5 });
+    const t = appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "ORIGINAL",
+      tokens: 5,
+    });
     // no `version` -> the ctx tool wrote this; deliberate, not harness-derived
     appendOps(s.id, [{ kind: "replace", id: t.seq, content: "AGENT-REWRITE" }]);
 
     const r = pruneSession(s.id, { mode: "truncated" });
     expect(r.truncated).toBe(0);
     expect(allOps(s.id).filter((o) => o.kind === "replace")).toHaveLength(1); // op survives
-    expect(allMessages(s.id).find((m) => m.seq === t.seq)!.content).toBe("ORIGINAL"); // row untouched
+    expect(allMessages(s.id).find((m) => m.seq === t.seq)!.content).toBe(
+      "ORIGINAL",
+    ); // row untouched
   });
 
   test("truncated keeps only the newest excerpt when a result was truncated twice", async () => {
-    const { createSession, appendMessage, appendOps, allOps, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, allOps, allMessages } =
+      await import("../src/store/db.ts");
     const { pruneSession } = await import("../src/store/prune.ts");
     const s = createSession("/w", "m1");
-    const t = appendMessage(s.id, { parent_id: null, role: "tool", content: "ORIGINAL", tokens: 5 });
-    appendOps(s.id, [{ kind: "replace", id: t.seq, content: "OLD-EXCERPT", version: 1 }]);
-    appendOps(s.id, [{ kind: "replace", id: t.seq, content: "NEW-EXCERPT", version: 1 }]);
+    const t = appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "ORIGINAL",
+      tokens: 5,
+    });
+    appendOps(s.id, [
+      { kind: "replace", id: t.seq, content: "OLD-EXCERPT", version: 1 },
+    ]);
+    appendOps(s.id, [
+      { kind: "replace", id: t.seq, content: "NEW-EXCERPT", version: 1 },
+    ]);
 
     pruneSession(s.id, { mode: "truncated" });
     // the newest wins; a stale older excerpt must not resurface on re-projection
-    expect(allMessages(s.id).find((m) => m.seq === t.seq)!.content).toBe("NEW-EXCERPT");
+    expect(allMessages(s.id).find((m) => m.seq === t.seq)!.content).toBe(
+      "NEW-EXCERPT",
+    );
     expect(allOps(s.id).filter((o) => o.kind === "replace")).toHaveLength(0);
   });
 
@@ -240,8 +338,15 @@ describe("prune modes", () => {
     const { pruneSession } = await import("../src/store/prune.ts");
     const { s } = await compactedSession();
     const { appendOps, appendMessage } = await import("../src/store/db.ts");
-    const t = appendMessage(s.id, { parent_id: null, role: "tool", content: "FULL", tokens: 5 });
-    appendOps(s.id, [{ kind: "replace", id: t.seq, content: "EXCERPT", version: 1 }]);
+    const t = appendMessage(s.id, {
+      parent_id: null,
+      role: "tool",
+      content: "FULL",
+      tokens: 5,
+    });
+    appendOps(s.id, [
+      { kind: "replace", id: t.seq, content: "EXCERPT", version: 1 },
+    ]);
 
     const r = pruneSession(s.id, { mode: "all" });
     expect(r.messages).toBeGreaterThan(0); // hidden pass ran
@@ -312,12 +417,18 @@ describe("/prune slash command", () => {
     const { runSlashCommand } = await import("../src/commands.ts");
     const { allMessages } = await import("../src/store/db.ts");
     const { s } = await compactedSession();
-    const res = runSlashCommand("/prune", { ...state(s.id), interactive: true })!;
+    const res = runSlashCommand("/prune", {
+      ...state(s.id),
+      interactive: true,
+    })!;
     expect(res.prompt).toBeDefined();
     expect(allMessages(s.id)).toHaveLength(3); // nothing happened yet
     // the picker offers compact; picking it prunes WITHOUT any yes
     const run = res.prompt!.run;
-    const applied = run({ mode: "compact" }, { ...state(s.id), interactive: true });
+    const applied = run(
+      { mode: "compact" },
+      { ...state(s.id), interactive: true },
+    );
     expect(applied.output).toMatch(/renumbered 1../);
     expect(allMessages(s.id).map((m) => m.seq)).toEqual([1, 2]);
   });
@@ -346,8 +457,15 @@ describe("/prune slash command", () => {
     const { runSlashCommand } = await import("../src/commands.ts");
     const { createSession, appendMessage } = await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "hi", tokens: 1 });
-    expect(runSlashCommand("/prune", state(s.id))!.output).toMatch(/nothing to prune/);
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "hi",
+      tokens: 1,
+    });
+    expect(runSlashCommand("/prune", state(s.id))!.output).toMatch(
+      /nothing to prune/,
+    );
   });
 
   test("/prune is listed in help", async () => {

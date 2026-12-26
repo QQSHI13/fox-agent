@@ -52,15 +52,23 @@ export const taskDef: ToolDef = {
   parameters: {
     type: "object",
     properties: {
-      description: { type: "string", description: "One-line label shown in the UI" },
-      prompt: { type: "string", description: "Complete, standalone instructions for the subagent" },
+      description: {
+        type: "string",
+        description: "One-line label shown in the UI",
+      },
+      prompt: {
+        type: "string",
+        description: "Complete, standalone instructions for the subagent",
+      },
       agent: {
         type: "string",
-        description: 'Which agent to delegate to: "default" (another fox-agent) or a name configured in fox-agent.toml [agents.*] (an ACP command)',
+        description:
+          'Which agent to delegate to: "default" (another fox-agent) or a name configured in fox-agent.toml [agents.*] (an ACP command)',
       },
       session: {
         type: "string",
-        description: "Session id from a previous `task` result, to continue that subagent instead of starting a fresh one",
+        description:
+          "Session id from a previous `task` result, to continue that subagent instead of starting a fresh one",
       },
     },
     required: [],
@@ -75,7 +83,10 @@ export function selfAgent(): ExternalAgentConfig {
   return { command, args: [...args, "--acp"] };
 }
 
-function resolveAgent(name: string | undefined, agents: Record<string, ExternalAgentConfig>): ExternalAgentConfig | string {
+function resolveAgent(
+  name: string | undefined,
+  agents: Record<string, ExternalAgentConfig>,
+): ExternalAgentConfig | string {
   if (!name || name === "default") return selfAgent();
   const hit = agents[name];
   if (hit) return hit;
@@ -84,7 +95,12 @@ function resolveAgent(name: string | undefined, agents: Record<string, ExternalA
 }
 
 export async function taskRun(
-  args: { description?: string; prompt?: string; agent?: string; session?: string },
+  args: {
+    description?: string;
+    prompt?: string;
+    agent?: string;
+    session?: string;
+  },
   ctx: ToolContext,
 ): Promise<ToolResult> {
   if (!args.prompt?.trim()) return fail("error: task needs prompt");
@@ -94,12 +110,19 @@ export async function taskRun(
 }
 
 export async function executeTask(
-  args: { description?: string; prompt?: string; agent?: string; session?: string },
+  args: {
+    description?: string;
+    prompt?: string;
+    agent?: string;
+    session?: string;
+  },
   ctx: ToolContext,
 ): Promise<ToolResult> {
-
   const depth = Number(process.env[DEPTH_ENV] ?? 0) || 0;
-  if (depth >= MAX_DEPTH) return fail(`error: delegation depth limit (${MAX_DEPTH}) reached — do this subtask yourself`);
+  if (depth >= MAX_DEPTH)
+    return fail(
+      `error: delegation depth limit (${MAX_DEPTH}) reached — do this subtask yourself`,
+    );
 
   const spec = resolveAgent(args.agent, ctx.agents ?? {});
   if (typeof spec === "string") return fail(spec);
@@ -117,14 +140,19 @@ export async function executeTask(
   if (resumeId && !children.includes(resumeId)) {
     return fail(
       `error: session "${resumeId}" was not spawned by this session — pass one of the ids this session's \`task\` calls reported ` +
-        (children.length ? `(${children.join(", ")})` : "(it has spawned none yet)"),
+        (children.length
+          ? `(${children.join(", ")})`
+          : "(it has spawned none yet)"),
     );
   }
 
   try {
     // ACP: spawn a child process and stream its tool activity into the parent's
     // stream as it happens. Lazy-imported so the ACP SDK stays off TUI startup.
-    if (!spec.command) return fail(`error: agent "${args.agent ?? "default"}" has neither command nor url — fix fox-agent.toml [agents.${args.agent}]`);
+    if (!spec.command)
+      return fail(
+        `error: agent "${args.agent ?? "default"}" has neither command nor url — fix fox-agent.toml [agents.${args.agent}]`,
+      );
     const { runAcpAgent } = await import("../../acp/client.ts");
     // ACP sends the tool's name on `tool_call` and only the id on
     // `tool_call_update`, so the name has to be remembered across the two. Without
@@ -146,8 +174,17 @@ export async function executeTask(
             if (u.sessionUpdate === "tool_call") {
               const name = u.name ?? u.title;
               names.set(u.toolCallId, name);
-              ctx.emit?.({ type: "child_tool", session: label, name, done: false, ok: true });
-            } else if (u.sessionUpdate === "tool_call_update" && (u.status === "completed" || u.status === "failed")) {
+              ctx.emit?.({
+                type: "child_tool",
+                session: label,
+                name,
+                done: false,
+                ok: true,
+              });
+            } else if (
+              u.sessionUpdate === "tool_call_update" &&
+              (u.status === "completed" || u.status === "failed")
+            ) {
               ctx.emit?.({
                 type: "child_tool",
                 session: label,
@@ -162,11 +199,19 @@ export async function executeTask(
 
     // A resume re-uses the id, so appending again would grow the ledger once per
     // follow-up; membership is the only thing it is read for.
-    if (!children.includes(res.sessionId)) kvSet(ctx.sessionId, "children", [...children, res.sessionId]);
+    if (!children.includes(res.sessionId))
+      kvSet(ctx.sessionId, "children", [...children, res.sessionId]);
 
-    if (res.stopReason === "cancelled") return fail(`error: subagent cancelled${res.text ? `\n\n${res.text}` : ""}`);
+    if (res.stopReason === "cancelled")
+      return fail(
+        `error: subagent cancelled${res.text ? `\n\n${res.text}` : ""}`,
+      );
     const text = res.text.trim();
-    return ok(text ? `${capTaskResult(text)}\n\n[subagent session ${res.sessionId}]` : `[subagent ${res.sessionId} finished without a final message]`);
+    return ok(
+      text
+        ? `${capTaskResult(text)}\n\n[subagent session ${res.sessionId}]`
+        : `[subagent ${res.sessionId} finished without a final message]`,
+    );
   } catch (e) {
     return fail(`error: subagent failed: ${(e as Error).message}`);
   }

@@ -20,7 +20,15 @@
 import { parseArgv, type Parsed } from "./cli/argv.ts";
 import { dirname } from "node:path";
 import { VERSION } from "./core/version.ts";
-import { commandHelp, usage, findCommand, pluginCommandHelp, suggestCommand, CLI_COMMANDS, MODE_COMMANDS } from "./cli/registry.ts";
+import {
+  commandHelp,
+  usage,
+  findCommand,
+  pluginCommandHelp,
+  suggestCommand,
+  CLI_COMMANDS,
+  MODE_COMMANDS,
+} from "./cli/registry.ts";
 import { registerBuiltins } from "./cli/builtins.ts";
 import { ConfigError } from "./core/errors.ts";
 import { printErr, stdoutColor } from "./cli/err.ts";
@@ -37,23 +45,39 @@ registerBuiltins();
  * `fox help <plugin-cmd>`. Behind a dynamic import and a catch: a broken plugin
  * must never take the help page down with it.
  */
-async function loadPluginCommands(parsed: Parsed): Promise<{ name: string; description?: string }[]> {
+async function loadPluginCommands(
+  parsed: Parsed,
+): Promise<{ name: string; description?: string }[]> {
   try {
-    const { effectiveConfigPath, loadConfig } = await import("./core/config.ts");
-    const { bundledPlugins, bundledDisabled } = await import("./plugins/bundled.ts");
+    const { effectiveConfigPath, loadConfig } =
+      await import("./core/config.ts");
+    const { bundledPlugins, bundledDisabled } =
+      await import("./plugins/bundled.ts");
     const { loadPlugins, setActivePlugins } = await import("./plugins/load.ts");
-    const configPath = effectiveConfigPath((parsed.flags.get("config") as string) || undefined);
+    const configPath = effectiveConfigPath(
+      (parsed.flags.get("config") as string) || undefined,
+    );
     const pcfg = loadConfig({
       cwd: process.cwd(),
       configPath,
     });
     const disabled = pcfg.disabledPlugins ?? [];
-    const loaded = await loadPlugins(pcfg.plugins ?? [], dirname(configPath), disabled);
-    const all = [...bundledPlugins().filter((p) => !bundledDisabled(p.name, disabled)), ...loaded.plugins];
+    const loaded = await loadPlugins(
+      pcfg.plugins ?? [],
+      dirname(configPath),
+      disabled,
+    );
+    const all = [
+      ...bundledPlugins().filter((p) => !bundledDisabled(p.name, disabled)),
+      ...loaded.plugins,
+    ];
     setActivePlugins(all);
     return all
       .filter((p) => p.cliCommand)
-      .map((p) => ({ name: p.cliCommand!.name, description: p.cliCommand!.description ?? `${p.name} subcommand` }));
+      .map((p) => ({
+        name: p.cliCommand!.name,
+        description: p.cliCommand!.description ?? `${p.name} subcommand`,
+      }));
   } catch {
     /* plugin load failed — omit the section rather than break help */
     return [];
@@ -70,7 +94,10 @@ async function printHelp(parsed: Parsed): Promise<void> {
   // know yet — a PLUGIN command, say — so the topic is rest[0]). Bare help is
   // the overview. `fox mini --help` reaches here with the mode word in `mode`
   // because json/mini/acp are consumed as flags, not rest entries.
-  const topic = parsed.rest[0] === "help" ? parsed.rest[1] : (parsed.rest[0] ?? (parsed.flags.get("mode") as string | undefined));
+  const topic =
+    parsed.rest[0] === "help"
+      ? parsed.rest[1]
+      : (parsed.rest[0] ?? (parsed.flags.get("mode") as string | undefined));
   // `fox help --help`, `fox help -h` and `fox help help` all mean the overview
   if (!topic || topic === "help" || topic.startsWith("-")) {
     return console.log(usage(stdoutColor(), await loadPluginCommands(parsed)));
@@ -81,14 +108,25 @@ async function printHelp(parsed: Parsed): Promise<void> {
 
   const pluginCmds = await loadPluginCommands(parsed);
   const plugin = pluginCmds.find((c) => c.name === topic);
-  if (plugin) return console.log(pluginCommandHelp(plugin.name, plugin.description, stdoutColor()));
+  if (plugin)
+    return console.log(
+      pluginCommandHelp(plugin.name, plugin.description, stdoutColor()),
+    );
   // an unknown topic is a typo, not a request for the whole overview
-  const names = [...new Set([...CLI_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]), ...MODE_COMMANDS.map((m) => m.name), "help"])].sort();
+  const names = [
+    ...new Set([
+      ...CLI_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]),
+      ...MODE_COMMANDS.map((m) => m.name),
+      "help",
+    ]),
+  ].sort();
   const near = suggestCommand(topic, names);
   printErr(
     [
       `unknown command '${topic}'`,
-      near ? `  did you mean 'fox ${near}'?` : `  available commands: ${names.join(", ")}`,
+      near
+        ? `  did you mean 'fox ${near}'?`
+        : `  available commands: ${names.join(", ")}`,
       "  run 'fox --help' for the overview",
     ].join("\n"),
   );
@@ -119,7 +157,8 @@ async function entry(): Promise<void> {
   // The two answers that need no application. Both return before app.ts is
   // imported, which is the whole point of this file.
   if (parsed.flags.get("version")) return console.log(VERSION);
-  if (parsed.flags.get("help") || parsed.rest[0] === "help") return printHelp(parsed);
+  if (parsed.flags.get("help") || parsed.rest[0] === "help")
+    return printHelp(parsed);
 
   // Everything else IS the application: evaluate its graph now, once.
   const { run } = await import("./app.ts");

@@ -8,7 +8,7 @@ tags:
 The model reaches the machine through tools. Two facts shape the whole set:
 
 - **Nothing is withheld.** `exec` runs anything with your privileges, so every
-  other tool is a convenience for doing the same thing *precisely*, not a sandbox
+  other tool is a convenience for doing the same thing _precisely_, not a sandbox
   boundary. Read the [security model](../architecture/security.md).
 - **Most of them are plugins.** `pty`, `todo`, `fetch`, `repl`, `task`, `lsp`,
   `question` and `cost` ship as bundled plugins through the same merge path a
@@ -19,28 +19,28 @@ The model reaches the machine through tools. Two facts shape the whole set:
 
 These are the harness itself (`src/tools/index.ts` → `baseRegistry`):
 
-| Tool | One line |
-|---|---|
-| [`read`](files.md) | File contents, line-numbered; images/audio/video attach as media when the model accepts them |
-| [`write`](files.md) | Create or overwrite a file |
-| [`edit`](files.md) | Patch a file through a whitespace-tolerant engine; reports what the change broke |
-| [`glob`](files.md) | Find files by wildcard pattern |
-| [`grep`](files.md) | Search contents with ripgrep when present |
-| [`exec`](exec-pty.md) | Run a shell command; never drifts from the session directory |
-| [`ctx`](ctx.md) | Search, hide and rewrite the model's own context window |
+| Tool                  | One line                                                                                     |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| [`read`](files.md)    | File contents, line-numbered; images/audio/video attach as media when the model accepts them |
+| [`write`](files.md)   | Create or overwrite a file                                                                   |
+| [`edit`](files.md)    | Patch a file through a whitespace-tolerant engine; reports what the change broke             |
+| [`glob`](files.md)    | Find files by wildcard pattern                                                               |
+| [`grep`](files.md)    | Search contents with ripgrep when present                                                    |
+| [`exec`](exec-pty.md) | Run a shell command; never drifts from the session directory                                 |
+| [`ctx`](ctx.md)       | Search, hide and rewrite the model's own context window                                      |
 
 ## Bundled plugin tools
 
-| Tool | Plugin | One line |
-|---|---|---|
-| [`pty`](exec-pty.md) | `bundled:pty` | A persistent tmux-backed shell that keeps its cwd and env |
-| [`fetch`](fetch-repl.md) | `bundled:fetch` | HTTP(S) → readable text, with the local network refused |
-| [`repl`](fetch-repl.md) | `bundled:repl` | In-process JavaScript scratchpad with persistent variables and background jobs |
-| [`todo`](index.md#todo) | `bundled:todo` | The session's task list, shown in the runtime header |
-| [`task`](task.md) | `bundled:task` | Delegate a subtask to another agent over ACP |
-| [`lsp`](lsp.md) | `bundled:lsp` | Definition / references / hover / symbols from a real language server |
-| [`question`](question.md) | `bundled:question` | Ask the user a structured question mid-run and wait |
-| [`mcp`](mcp.md) | `bundled:mcp` | Tools from every configured MCP server |
+| Tool                      | Plugin             | One line                                                                       |
+| ------------------------- | ------------------ | ------------------------------------------------------------------------------ |
+| [`pty`](exec-pty.md)      | `bundled:pty`      | A persistent tmux-backed shell that keeps its cwd and env                      |
+| [`fetch`](fetch-repl.md)  | `bundled:fetch`    | HTTP(S) → readable text, with the local network refused                        |
+| [`repl`](fetch-repl.md)   | `bundled:repl`     | In-process JavaScript scratchpad with persistent variables and background jobs |
+| [`todo`](index.md#todo)   | `bundled:todo`     | The session's task list, shown in the runtime header                           |
+| [`task`](task.md)         | `bundled:task`     | Delegate a subtask to another agent over ACP                                   |
+| [`lsp`](lsp.md)           | `bundled:lsp`      | Definition / references / hover / symbols from a real language server          |
+| [`question`](question.md) | `bundled:question` | Ask the user a structured question mid-run and wait                            |
+| [`mcp`](mcp.md)           | `bundled:mcp`      | Tools from every configured MCP server                                         |
 
 `cost` and `gateway` are also bundled plugins, but contribute no tool: a slash
 command plus a status segment and a `fox gateway` subcommand respectively.
@@ -62,7 +62,7 @@ one slow call — a 30-second build, a `read` of something on a cold network
 mount — holds the step until it completes. The model sees every result together
 once the slowest call is done; nothing is detached or backgrounded.
 
-The *wait* is unbounded, but the tool is not: a tool that honours `ctx.signal`
+The _wait_ is unbounded, but the tool is not: a tool that honours `ctx.signal`
 still stops properly on interrupt (esc).
 
 ## Caps
@@ -74,7 +74,7 @@ consume the context window in one step:
 - `readCap` (default 50 000 chars) — `read` refuses larger files and asks for
   `offset`/`limit` instead of silently truncating.
 
-A third key bounds what you and the model *read* without touching what a tool
+A third key bounds what you and the model _read_ without touching what a tool
 may produce:
 
 - `toolPresentationCap` (default 60 000 chars, `0` = never) — when a stored

@@ -62,7 +62,13 @@ function fuzzyFind(raw: string, oldString: string): FuzzyMatch[] {
     if (m.index === undefined) continue;
     const matched = m[0];
     const rawIndent = leadingIndent(raw.slice(m.index));
-    out.push({ text: matched, index: m.index, rawIndent, oldIndent, indentDelta: subtractIndent(rawIndent, oldIndent) });
+    out.push({
+      text: matched,
+      index: m.index,
+      rawIndent,
+      oldIndent,
+      indentDelta: subtractIndent(rawIndent, oldIndent),
+    });
     if (out.length > 1) break;
   }
   return out;
@@ -92,7 +98,9 @@ function subtractIndent(a: string, b: string): string {
 function reindent(newString: string, m: FuzzyMatch): string {
   const lines = newString.split("\n");
   const newIndent = leadingIndent(lines[0]);
-  const extra = newIndent.startsWith(m.oldIndent) ? newIndent.slice(m.oldIndent.length) : "";
+  const extra = newIndent.startsWith(m.oldIndent)
+    ? newIndent.slice(m.oldIndent.length)
+    : "";
   const out = [m.rawIndent + extra + lines[0].slice(newIndent.length)];
   for (let i = 1; i < lines.length; i++) {
     out.push(lines[i].trim() === "" ? lines[i] : m.indentDelta + lines[i]);
@@ -116,14 +124,18 @@ function matchEol(replacement: string, fileEol: string): string {
   return replacement.replace(/\r?\n/g, fileEol);
 }
 
-export function applyEdits(raw: string, ops: EditOp[]): { content: string; applied: number; fuzzy: number } {
+export function applyEdits(
+  raw: string,
+  ops: EditOp[],
+): { content: string; applied: number; fuzzy: number } {
   let content = raw;
   let applied = 0;
   let fuzzy = 0;
 
   for (const op of ops) {
     if (!op.oldString) throw new ToolError("edit: empty oldString");
-    if (op.oldString === op.newString) throw new ToolError("edit: oldString equals newString");
+    if (op.oldString === op.newString)
+      throw new ToolError("edit: oldString equals newString");
 
     const needle = stripTrailingNl(op.oldString);
     const replacement = op.newString;
@@ -131,11 +143,17 @@ export function applyEdits(raw: string, ops: EditOp[]): { content: string; appli
     // endings, so a "}\n" needle must still find a file whose lines end "}\r\n".
     // Try the needle as written, then its CRLF spelling.
     const fileEol = eolOf(content);
-    const variants = needle.includes("\n") ? [...new Set([needle, needle.replace(/\r?\n/g, fileEol)])] : [needle];
-    const variant = variants.map((v) => ({ v, n: content.split(v).length - 1 })).find((h) => h.n > 0);
+    const variants = needle.includes("\n")
+      ? [...new Set([needle, needle.replace(/\r?\n/g, fileEol)])]
+      : [needle];
+    const variant = variants
+      .map((v) => ({ v, n: content.split(v).length - 1 }))
+      .find((h) => h.n > 0);
     const count = variant?.n ?? 0;
     // a multi-line replacement follows the file's line endings, not the caller's
-    const repl = replacement.includes("\n") ? matchEol(replacement, fileEol) : replacement;
+    const repl = replacement.includes("\n")
+      ? matchEol(replacement, fileEol)
+      : replacement;
 
     if (op.replaceAll) {
       if (!variant) throw new ToolError(`edit: oldString not found`);
@@ -149,17 +167,28 @@ export function applyEdits(raw: string, ops: EditOp[]): { content: string; appli
       applied++;
       continue;
     }
-    if (count > 1) throw new ToolError(`edit: oldString matches ${count} times; add surrounding context or pass replaceAll`);
+    if (count > 1)
+      throw new ToolError(
+        `edit: oldString matches ${count} times; add surrounding context or pass replaceAll`,
+      );
 
     // exact miss -> fuzzy path
     const matches = fuzzyFind(content, needle);
     if (matches.length !== 1) {
-      if (matches.length === 0) throw new ToolError("edit: oldString not found (exact or whitespace-insensitive)");
-      throw new ToolError("edit: oldString matches multiple times even ignoring indentation; add context");
+      if (matches.length === 0)
+        throw new ToolError(
+          "edit: oldString not found (exact or whitespace-insensitive)",
+        );
+      throw new ToolError(
+        "edit: oldString matches multiple times even ignoring indentation; add context",
+      );
     }
     const fm = matches[0];
     const matchedBody = stripTrailingNl(fm.text);
-    content = content.slice(0, fm.index) + reindent(repl, fm) + content.slice(fm.index + matchedBody.length);
+    content =
+      content.slice(0, fm.index) +
+      reindent(repl, fm) +
+      content.slice(fm.index + matchedBody.length);
     applied++;
     fuzzy++;
   }

@@ -13,12 +13,12 @@ from a CDN (which breaks offline). The owner considers it a demo, not a product.
 
 ## What exists today (read these first)
 
-| file | what it is |
-|---|---|
-| `plugins/gateway/ui.html` | **the file you are rewriting** — the whole UI (HTML + CSS + JS inline) |
-| `plugins/gateway/server.ts` | the WebSocket server (the protocol you speak) |
-| `plugins/gateway/index.ts` | the plugin entry: `fox gateway [--port N]` |
-| `src/gateway/host.ts` | the host API the server calls (sessions, turn, commands) |
+| file                        | what it is                                                             |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `plugins/gateway/ui.html`   | **the file you are rewriting** — the whole UI (HTML + CSS + JS inline) |
+| `plugins/gateway/server.ts` | the WebSocket server (the protocol you speak)                          |
+| `plugins/gateway/index.ts`  | the plugin entry: `fox gateway [--port N]`                             |
+| `src/gateway/host.ts`       | the host API the server calls (sessions, turn, commands)               |
 
 **Read all four completely before writing anything.** The server is the contract; do not
 change its behavior except where the brief says to.
@@ -80,7 +80,7 @@ plain text (markdown for assistant messages).
 ## What is wrong with the current UI (the owner's complaints — fix these)
 
 1. **Past sessions did not show.** Root cause found: the old code called `loadSessions()`
-   *before* the WebSocket was open, so the RPC was sent into a closed socket and its
+   _before_ the WebSocket was open, so the RPC was sent into a closed socket and its
    promise never resolved. The current file already fixes this (RPCs queue until open) —
    **keep that fix**, and make it robust (a timeout, a visible reconnect state, a
    "retry" affordance when the socket is down).
@@ -134,7 +134,7 @@ default 50. When `before` is omitted, return the NEWEST `limit` messages. Keep t
 behavior when the params are absent, so nothing else breaks.
 
 If you change the server, keep the plugin's own style and the file's comment conventions
-(this codebase explains *why* in comments).
+(this codebase explains _why_ in comments).
 
 ## How to verify (this is the part people skip — do not skip it)
 

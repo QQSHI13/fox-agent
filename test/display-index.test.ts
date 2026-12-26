@@ -41,7 +41,11 @@ interface Seeded {
 async function seed(ops: boolean): Promise<Seeded> {
   const db = await import("../src/store/db.ts");
   const s = db.createSession(dir, "m1");
-  db.appendMessage(s.id, { role: "user", content: "a question that is long enough", tokens: 5 });
+  db.appendMessage(s.id, {
+    role: "user",
+    content: "a question that is long enough",
+    tokens: 5,
+  });
   const assistant = db.appendMessage(s.id, {
     role: "assistant",
     content: "the answer to the question",
@@ -51,13 +55,36 @@ async function seed(ops: boolean): Promise<Seeded> {
       { id: "call_b", name: "grep", arguments: "{}" },
     ]),
   });
-  db.appendMessage(s.id, { role: "tool", tool_call_id: "call_a", content: "result a", tokens: 5 });
-  db.appendMessage(s.id, { role: "tool", tool_call_id: "call_b", content: "result b", tokens: 5 });
-  db.appendMessage(s.id, { role: "think", content: "a private thought", tokens: 5 });
+  db.appendMessage(s.id, {
+    role: "tool",
+    tool_call_id: "call_a",
+    content: "result a",
+    tokens: 5,
+  });
+  db.appendMessage(s.id, {
+    role: "tool",
+    tool_call_id: "call_b",
+    content: "result b",
+    tokens: 5,
+  });
+  db.appendMessage(s.id, {
+    role: "think",
+    content: "a private thought",
+    tokens: 5,
+  });
   if (ops) {
-    db.appendOps(s.id, [{ kind: "delete", ids: [assistant.seq], summary: "collapsed" }]);
+    db.appendOps(s.id, [
+      { kind: "delete", ids: [assistant.seq], summary: "collapsed" },
+    ]);
     db.appendOps(s.id, [{ kind: "restore", ids: [assistant.seq] }]);
-    db.appendOps(s.id, [{ kind: "replace", id: assistant.seq, content: "truncated answer", version: 1 }]);
+    db.appendOps(s.id, [
+      {
+        kind: "replace",
+        id: assistant.seq,
+        content: "truncated answer",
+        version: 1,
+      },
+    ]);
   }
   return { id: s.id, assistantSeq: assistant.seq };
 }
@@ -67,8 +94,20 @@ describe("display projection parity", () => {
     const { projectView } = await import("../src/context/view.ts");
     const { projectDisplay } = await import("../src/context/display.ts");
     const { id } = await seed(true);
-    const full = projectView(id).map((n) => [n.msg.seq, n.msg.role, n.deleted, !!n.orphan, n.replaceVersion ?? 0]);
-    const display = projectDisplay(id).map((n) => [n.seq, n.role, n.deleted, !!n.orphan, n.replaceVersion ?? 0]);
+    const full = projectView(id).map((n) => [
+      n.msg.seq,
+      n.msg.role,
+      n.deleted,
+      !!n.orphan,
+      n.replaceVersion ?? 0,
+    ]);
+    const display = projectDisplay(id).map((n) => [
+      n.seq,
+      n.role,
+      n.deleted,
+      !!n.orphan,
+      n.replaceVersion ?? 0,
+    ]);
     expect(display).toEqual(full);
     for (const n of projectDisplay(id)) {
       expect("content" in n).toBe(false);
@@ -83,8 +122,18 @@ describe("display projection parity", () => {
     const { id, assistantSeq } = await seed(false);
     db.appendOps(id, [{ kind: "delete", ids: [assistantSeq] }]);
 
-    const full = projectView(id).map((n) => [n.msg.seq, n.deleted, !!n.orphan, n.summary ?? ""]);
-    const display = projectDisplay(id).map((n) => [n.seq, n.deleted, !!n.orphan, n.summary ?? ""]);
+    const full = projectView(id).map((n) => [
+      n.msg.seq,
+      n.deleted,
+      !!n.orphan,
+      n.summary ?? "",
+    ]);
+    const display = projectDisplay(id).map((n) => [
+      n.seq,
+      n.deleted,
+      !!n.orphan,
+      n.summary ?? "",
+    ]);
     expect(display).toEqual(full);
     // the two results are hidden as orphans, the user and think rows are not
     expect(display.filter((r) => r[1])).toHaveLength(3);
@@ -96,11 +145,29 @@ describe("display projection parity", () => {
     const { projectDisplay } = await import("../src/context/display.ts");
     const s = db.createSession(dir, "m1");
     db.appendMessage(s.id, { role: "user", content: "question", tokens: 5 });
-    db.appendMessage(s.id, { role: "assistant", content: "answer", tokens: 5, tool_calls: "{not json" });
-    db.appendMessage(s.id, { role: "tool", tool_call_id: "call_x", content: "detached result", tokens: 5 });
+    db.appendMessage(s.id, {
+      role: "assistant",
+      content: "answer",
+      tokens: 5,
+      tool_calls: "{not json",
+    });
+    db.appendMessage(s.id, {
+      role: "tool",
+      tool_call_id: "call_x",
+      content: "detached result",
+      tokens: 5,
+    });
 
-    const full = projectView(s.id).map((n) => [n.msg.seq, n.deleted, !!n.orphan]);
-    const display = projectDisplay(s.id).map((n) => [n.seq, n.deleted, !!n.orphan]);
+    const full = projectView(s.id).map((n) => [
+      n.msg.seq,
+      n.deleted,
+      !!n.orphan,
+    ]);
+    const display = projectDisplay(s.id).map((n) => [
+      n.seq,
+      n.deleted,
+      !!n.orphan,
+    ]);
     expect(display).toEqual(full);
     expect(display[2]).toEqual([3, true, true]);
   });
@@ -111,11 +178,23 @@ describe("display content projection", () => {
     const db = await import("../src/store/db.ts");
     const { projectDisplay } = await import("../src/context/display.ts");
     const s = db.createSession(dir, "m1");
-    const u = db.appendMessage(s.id, { role: "user", content: "original question", tokens: 5 });
-    const a = db.appendMessage(s.id, { role: "assistant", content: "original answer", tokens: 5 });
+    const u = db.appendMessage(s.id, {
+      role: "user",
+      content: "original question",
+      tokens: 5,
+    });
+    const a = db.appendMessage(s.id, {
+      role: "assistant",
+      content: "original answer",
+      tokens: 5,
+    });
     // ctx-style edit: a replace with NO version; harness-style: versioned.
-    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "edited question" }]);
-    db.appendOps(s.id, [{ kind: "replace", id: a.seq, content: "a summary", version: 1 }]);
+    db.appendOps(s.id, [
+      { kind: "replace", id: u.seq, content: "edited question" },
+    ]);
+    db.appendOps(s.id, [
+      { kind: "replace", id: a.seq, content: "a summary", version: 1 },
+    ]);
     const disp = projectDisplay(s.id);
     const un = disp.find((n) => n.seq === u.seq)!;
     const an = disp.find((n) => n.seq === a.seq)!;
@@ -130,10 +209,20 @@ describe("display content projection", () => {
     const db = await import("../src/store/db.ts");
     const { replacedContent } = await import("../src/context/display.ts");
     const s = db.createSession(dir, "m1");
-    const u = db.appendMessage(s.id, { role: "user", content: "original", tokens: 5 });
-    const a = db.appendMessage(s.id, { role: "assistant", content: "answer", tokens: 5 });
+    const u = db.appendMessage(s.id, {
+      role: "user",
+      content: "original",
+      tokens: 5,
+    });
+    const a = db.appendMessage(s.id, {
+      role: "assistant",
+      content: "answer",
+      tokens: 5,
+    });
     db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "first edit" }]);
-    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "second edit" }]); // newest wins
+    db.appendOps(s.id, [
+      { kind: "replace", id: u.seq, content: "second edit" },
+    ]); // newest wins
     const map = replacedContent(s.id);
     expect(map.get(u.seq)).toBe("second edit");
     expect(map.has(a.seq)).toBe(false);
@@ -142,17 +231,31 @@ describe("display content projection", () => {
 
 describe("display cache", () => {
   test("a dropped entry rebuilds to the identical projection", async () => {
-    const { projectDisplay, dropDisplayCache } = await import("../src/context/display.ts");
+    const { projectDisplay, dropDisplayCache } =
+      await import("../src/context/display.ts");
     const { id } = await seed(true);
-    const warm = projectDisplay(id).map((n) => [n.seq, n.role, n.deleted, !!n.orphan, n.replaceVersion ?? 0]);
+    const warm = projectDisplay(id).map((n) => [
+      n.seq,
+      n.role,
+      n.deleted,
+      !!n.orphan,
+      n.replaceVersion ?? 0,
+    ]);
     dropDisplayCache(id);
-    const cold = projectDisplay(id).map((n) => [n.seq, n.role, n.deleted, !!n.orphan, n.replaceVersion ?? 0]);
+    const cold = projectDisplay(id).map((n) => [
+      n.seq,
+      n.role,
+      n.deleted,
+      !!n.orphan,
+      n.replaceVersion ?? 0,
+    ]);
     expect(cold).toEqual(warm);
   });
 
   test("incremental growth and ops match a cold replay", async () => {
     const db = await import("../src/store/db.ts");
-    const { projectDisplay, dropDisplayCache } = await import("../src/context/display.ts");
+    const { projectDisplay, dropDisplayCache } =
+      await import("../src/context/display.ts");
     const { id, assistantSeq } = await seed(false);
     projectDisplay(id); // warm the metadata cache before the tail arrives
 
@@ -174,7 +277,8 @@ describe("display cache", () => {
 
   test("a missing stamp is 0:0 and stamps change with each log", async () => {
     const db = await import("../src/store/db.ts");
-    const { displayStamp, projectDisplay, dropDisplayCache } = await import("../src/context/display.ts");
+    const { displayStamp, projectDisplay, dropDisplayCache } =
+      await import("../src/context/display.ts");
     const { id } = await seed(false);
     expect(displayStamp(id)).toBe("0:0");
     projectDisplay(id);
@@ -192,7 +296,8 @@ describe("display cache", () => {
   // viewer then froze on history. Polling must project before reading.
   test("pollDisplayStamp advances a warm projection so a viewer sees new rows", async () => {
     const db = await import("../src/store/db.ts");
-    const { displayStamp, pollDisplayStamp } = await import("../src/context/display.ts");
+    const { displayStamp, pollDisplayStamp } =
+      await import("../src/context/display.ts");
     const { id } = await seed(false);
     expect(pollDisplayStamp(id)).toBe("5:0");
 

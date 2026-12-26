@@ -74,30 +74,64 @@ type LangData = Parameters<typeof tokenizeWith>[1];
 
 /** fence id -> grammar. The library ships 34; these aliases cover what we map. */
 const GRAMMARS: Record<string, LangData> = {
-  asm: L_asm.default as LangData, bash: L_bash.default as LangData, bf: L_bf.default as LangData,
-  c: L_c.default as LangData, css: L_css.default as LangData, csv: L_csv.default as LangData,
+  asm: L_asm.default as LangData,
+  bash: L_bash.default as LangData,
+  bf: L_bf.default as LangData,
+  c: L_c.default as LangData,
+  css: L_css.default as LangData,
+  csv: L_csv.default as LangData,
   // C++ — the grammar lives in ./langs/cpp.ts because the library ships none.
   // The extensions are here too: a model writes ```cpp, ```c++, or ```hpp
   // about equally often, and a fence id it guesses is a fence id we should serve.
-  cpp: cppGrammar as LangData, "c++": cppGrammar as LangData, cxx: cppGrammar as LangData,
-  hpp: cppGrammar as LangData, hxx: cppGrammar as LangData, cc: cppGrammar as LangData,
-  cxxm: cppGrammar as LangData, h: cppGrammar as LangData,
-  diff: L_diff.default as LangData, dockerfile: L_docker.default as LangData, docker: L_docker.default as LangData,
-  git: L_git.default as LangData, go: L_go.default as LangData, html: L_html.default as LangData,
-  http: L_http.default as LangData, ini: L_ini.default as LangData, java: L_java.default as LangData,
-  json: L_json.default as LangData, lua: L_lua.default as LangData, make: L_make.default as LangData,
-  markdown: L_md.default as LangData, perl: L_pl.default as LangData, python: L_py.default as LangData,
+  cpp: cppGrammar as LangData,
+  "c++": cppGrammar as LangData,
+  cxx: cppGrammar as LangData,
+  hpp: cppGrammar as LangData,
+  hxx: cppGrammar as LangData,
+  cc: cppGrammar as LangData,
+  cxxm: cppGrammar as LangData,
+  h: cppGrammar as LangData,
+  diff: L_diff.default as LangData,
+  dockerfile: L_docker.default as LangData,
+  docker: L_docker.default as LangData,
+  git: L_git.default as LangData,
+  go: L_go.default as LangData,
+  html: L_html.default as LangData,
+  http: L_http.default as LangData,
+  ini: L_ini.default as LangData,
+  java: L_java.default as LangData,
+  json: L_json.default as LangData,
+  lua: L_lua.default as LangData,
+  make: L_make.default as LangData,
+  markdown: L_md.default as LangData,
+  perl: L_pl.default as LangData,
+  python: L_py.default as LangData,
   py: L_py.default as LangData,
-  rust: L_rs.default as LangData, sql: L_sql.default as LangData, toml: L_toml.default as LangData,
-  uri: L_uri.default as LangData, xml: L_xml.default as LangData, yaml: L_yaml.default as LangData,
+  rust: L_rs.default as LangData,
+  sql: L_sql.default as LangData,
+  toml: L_toml.default as LangData,
+  uri: L_uri.default as LangData,
+  xml: L_xml.default as LangData,
+  yaml: L_yaml.default as LangData,
   // one grammar serves the JS family: no separate tsx/jsx, and the tokenizer
   // copes with the angle-bracket generics that distinguish them
-  typescript: L_ts.default as LangData, ts: L_ts.default as LangData, mts: L_ts.default as LangData, cts: L_ts.default as LangData,
-  tsx: L_ts.default as LangData, javascript: L_js.default as LangData, js: L_js.default as LangData,
-  jsx: L_js.default as LangData, mjs: L_js.default as LangData, cjs: L_js.default as LangData,
+  typescript: L_ts.default as LangData,
+  ts: L_ts.default as LangData,
+  mts: L_ts.default as LangData,
+  cts: L_ts.default as LangData,
+  tsx: L_ts.default as LangData,
+  javascript: L_js.default as LangData,
+  js: L_js.default as LangData,
+  jsx: L_js.default as LangData,
+  mjs: L_js.default as LangData,
+  cjs: L_js.default as LangData,
   // shell: the bash grammar is the same rule set
-  sh: L_bash.default as LangData, zsh: L_bash.default as LangData, shell: L_bash.default as LangData,
-  yml: L_yaml.default as LangData, md: L_md.default as LangData, log: L_ini.default as LangData,
+  sh: L_bash.default as LangData,
+  zsh: L_bash.default as LangData,
+  shell: L_bash.default as LangData,
+  yml: L_yaml.default as LangData,
+  md: L_md.default as LangData,
+  log: L_ini.default as LangData,
 };
 
 /**
@@ -141,10 +175,21 @@ const CODE_PALETTE: Record<string, string> = {
 
 /** Theme slot per token kind, so a theme can retune one without the rest. */
 const CODE_SLOT: Record<string, string | undefined> = {
-  kwd: "hlKeyword", str: "hlString", cmnt: "hlComment", num: "hlNumber",
-  type: "hlType", class: "hlClass", func: "hlFunc", bool: "hlBool",
-  oper: "hlOper", section: "hlSection", esc: "hlEscape", err: "hlError",
-  insert: "hlInsert", deleted: "hlDeleted", var: "hlVar",
+  kwd: "hlKeyword",
+  str: "hlString",
+  cmnt: "hlComment",
+  num: "hlNumber",
+  type: "hlType",
+  class: "hlClass",
+  func: "hlFunc",
+  bool: "hlBool",
+  oper: "hlOper",
+  section: "hlSection",
+  esc: "hlEscape",
+  err: "hlError",
+  insert: "hlInsert",
+  deleted: "hlDeleted",
+  var: "hlVar",
 };
 
 function tokenColor(type: string | undefined): string | undefined {
@@ -161,7 +206,10 @@ function tokenColor(type: string | undefined): string | undefined {
 
 /** normalize a fence language id; null when the library has no grammar for it. */
 function shikiLang(lang: string): LangData | null {
-  const l = lang.toLowerCase().replace(/^language-/, "").replace(/^c\+\+$/, "cpp");
+  const l = lang
+    .toLowerCase()
+    .replace(/^language-/, "")
+    .replace(/^c\+\+$/, "cpp");
   return GRAMMARS[l] ?? null;
 }
 
@@ -237,7 +285,10 @@ async function tokenizeBlock(lang: string, text: string): Promise<void> {
       const oldest = blockCache.keys().next();
       if (!oldest.done) blockCache.delete(oldest.value);
     }
-    blockCache.set(key, lines.map((segs) => (segs.length ? segs : null)));
+    blockCache.set(
+      key,
+      lines.map((segs) => (segs.length ? segs : null)),
+    );
     version++; // a block landed — cached flat rows must re-render
     onDone?.();
   } catch {
@@ -253,7 +304,10 @@ async function tokenizeBlock(lang: string, text: string): Promise<void> {
  * or on failure — the caller then shows the line flat (diff/json keep their
  * dedicated paths). Kicks off async tokenization once per block (throttled).
  */
-export function highlightBlockRich(lang: string, text: string): (Seg[] | null)[] | null {
+export function highlightBlockRich(
+  lang: string,
+  text: string,
+): (Seg[] | null)[] | null {
   const key = lang + "\0" + text;
   const hit = blockCache.get(key);
   if (hit !== undefined) {
@@ -266,7 +320,10 @@ export function highlightBlockRich(lang: string, text: string): (Seg[] | null)[]
     return hit;
   }
   if (!shikiLang(lang)) return null;
-  if (!pendingBlocks.has(key) && (pendingBlocks.size === 0 || Date.now() - lastKick >= KICK_MS)) {
+  if (
+    !pendingBlocks.has(key) &&
+    (pendingBlocks.size === 0 || Date.now() - lastKick >= KICK_MS)
+  ) {
     lastKick = Date.now();
     pendingBlocks.add(key);
     tokenizeBlock(lang, text).catch(() => {});
@@ -278,7 +335,8 @@ export function highlightBlockRich(lang: string, text: string): (Seg[] | null)[]
 export function diffSegs(line: string): Seg[] | null {
   if (/^\+(?!\+\+)|^!/.test(line)) return [{ t: line, fg: R.DADD }];
   if (/^-(?!---)|^</.test(line)) return [{ t: line, fg: R.DDEL }];
-  if (/^@@|^diff |^index |^--- |^\+\+\+ |^=+$/.test(line)) return [{ t: line, fg: R.DHUNK }];
+  if (/^@@|^diff |^index |^--- |^\+\+\+ |^=+$/.test(line))
+    return [{ t: line, fg: R.DHUNK }];
   if (/^\+\+\+ |^--- /.test(line)) return [{ t: line, fg: R.DHUNK }];
   return null;
 }
@@ -293,7 +351,8 @@ export function diffSegs(line: string): Seg[] | null {
 export function diffFenceLine(line: string): Seg[] | null {
   if (/^\+(?!\+\+)/.test(line)) return [{ t: line, fg: R.DADD }];
   if (/^-(?!---)/.test(line)) return [{ t: line, fg: R.DDEL }];
-  if (/^@@|^diff |^index |^--- |^\+\+\+ /.test(line)) return [{ t: line, fg: R.DHUNK }];
+  if (/^@@|^diff |^index |^--- |^\+\+\+ /.test(line))
+    return [{ t: line, fg: R.DHUNK }];
   return null;
 }
 
@@ -327,7 +386,8 @@ export function jsonSegs(line: string): Seg[] {
 }
 
 /** test-runner / CLI status prefixes: word → color slot */
-const STATUS = /\b(PASS|PASSSED|FAIL|FAILED|ERROR|WARN(ING)?|OK|SKIP(PED)?|DONE|SUCCESS|BUILD)\b/;
+const STATUS =
+  /\b(PASS|PASSSED|FAIL|FAILED|ERROR|WARN(ING)?|OK|SKIP(PED)?|DONE|SUCCESS|BUILD)\b/;
 
 /**
  * Status words in tool output: PASS/OK/DONE/SUCCESS green, FAIL/ERROR red,
@@ -342,7 +402,12 @@ export function statusSegs(line: string): Seg[] | null {
   while ((m = re.exec(line))) {
     if (m.index > i) segs.push({ t: line.slice(i, m.index) });
     const w = m[0];
-    const up = w.startsWith("PASS") || w === "OK" || w === "DONE" || w === "SUCCESS" || w === "BUILD";
+    const up =
+      w.startsWith("PASS") ||
+      w === "OK" ||
+      w === "DONE" ||
+      w === "SUCCESS" ||
+      w === "BUILD";
     const down = w.startsWith("FAIL") || w === "ERROR";
     if (up) segs.push({ t: w, fg: R.DADD, bold: true });
     else if (down) segs.push({ t: w, fg: R.DDEL, bold: true });
@@ -355,7 +420,8 @@ export function statusSegs(line: string): Seg[] | null {
 }
 
 /** path[:line][:col] — path part colored, the :line suffix dim */
-const PATHLIKE = /(?:^|[\s"'(=])(~?\.?\/?[\w.@-]+(?:\/[\w.@-]+)+)(:\d+)?(?=[\s"'():;,!?]|$)/;
+const PATHLIKE =
+  /(?:^|[\s"'(=])(~?\.?\/?[\w.@-]+(?:\/[\w.@-]+)+)(:\d+)?(?=[\s"'():;,!?]|$)/;
 
 /**
  * File-path tinting for tool output: `src/foo.ts` accent, a trailing
@@ -391,15 +457,25 @@ function splitWords(s: string): string[] {
  * stay plain, words only in the new line tint as additions, words only in the
  * old line tint as deletions. LCS on word tokens, small-N linear DP.
  */
-export function wordDiff(oldLine: string, newLine: string): { del: Seg[]; add: Seg[] } {
+export function wordDiff(
+  oldLine: string,
+  newLine: string,
+): { del: Seg[]; add: Seg[] } {
   const a = splitWords(oldLine);
   const b = splitWords(newLine);
   const n = a.length;
   const m2 = b.length;
   // dp[i][j] = LCS length of a[i..], b[j..]
-  const dp: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m2 + 1));
+  const dp: Uint16Array[] = Array.from(
+    { length: n + 1 },
+    () => new Uint16Array(m2 + 1),
+  );
   for (let i = n - 1; i >= 0; i--)
-    for (let j = m2 - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    for (let j = m2 - 1; j >= 0; j--)
+      dp[i][j] =
+        a[i] === b[j]
+          ? dp[i + 1][j + 1] + 1
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
   const deltas: WordDelta[] = [];
   let i = 0;
   let j = 0;
@@ -427,7 +503,8 @@ export function wordDiff(oldLine: string, newLine: string): { del: Seg[]; add: S
         continue;
       }
       const lastSeg = segs[segs.length - 1];
-      if (lastSeg && lastSeg.fg === (kind === "add" ? R.DADD : R.DDEL)) lastSeg.t += d.text;
+      if (lastSeg && lastSeg.fg === (kind === "add" ? R.DADD : R.DDEL))
+        lastSeg.t += d.text;
       else segs.push({ t: d.text, fg: kind === "add" ? R.DADD : R.DDEL });
     }
     return segs;
@@ -457,7 +534,8 @@ export function ansiSegs(text: string): Seg[] {
 
   const flush = (t: string) => {
     if (!t) return;
-    if (plainFromHere || (!fg && !bg && !bold && !italic && !strike)) segs.push({ t });
+    if (plainFromHere || (!fg && !bg && !bold && !italic && !strike))
+      segs.push({ t });
     else segs.push({ t, fg, bg, bold, italic, strike });
   };
 
@@ -468,7 +546,10 @@ export function ansiSegs(text: string): Seg[] {
     flush(text.slice(last, m.index));
     last = ANSI_RE.lastIndex;
     const params = m[1];
-    const codes = params === "" ? [0] : params.split(";").map((p) => parseInt(p || "0", 10));
+    const codes =
+      params === ""
+        ? [0]
+        : params.split(";").map((p) => parseInt(p || "0", 10));
     for (let ci = 0; ci < codes.length; ci++) {
       const c = codes[ci];
       if (c === 0) {
@@ -478,8 +559,7 @@ export function ansiSegs(text: string): Seg[] {
       } else if (c === 1) bold = true;
       else if (c === 2) {
         // dim: fold into fg if set, else ignore
-      }
-      else if (c === 3) italic = true;
+      } else if (c === 3) italic = true;
       else if (c === 9) strike = true;
       else if (c === 22) bold = false;
       else if (c === 23) italic = false;
@@ -489,7 +569,8 @@ export function ansiSegs(text: string): Seg[] {
       else if (c >= 40 && c <= 47) bg = basicAnsiBg(c - 40);
       else if (c === 49) bg = undefined;
       else if (c === 90 || c === 91) fg = c === 90 ? R.COM : R.DADD;
-      else if (c >= 100 && c <= 103) bg = undefined; // rare; drop to keep it simple
+      else if (c >= 100 && c <= 103)
+        bg = undefined; // rare; drop to keep it simple
       else if (c === 38 || c === 48) {
         // extended color: 256-palette or truecolor — translate if the NEXT
         // params parse as RGB, else give up on styling this run
@@ -522,7 +603,8 @@ export function ansiSegs(text: string): Seg[] {
 }
 
 function rgbToHex(r: number, g: number, b: number): string | null {
-  if ([r, g, b].some((v) => !Number.isFinite(v) || v < 0 || v > 255)) return null;
+  if ([r, g, b].some((v) => !Number.isFinite(v) || v < 0 || v > 255))
+    return null;
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
@@ -543,8 +625,26 @@ function idx256ToHex(idx: number): string | null {
 }
 
 // the 16 basic ANSI colors as hex, for basic-code → theme-slot fallback
-const BASIC_HEX = ["#000000", "#aa0000", "#00aa00", "#aa5500", "#0000aa", "#aa00aa", "#00aaaa", "#aaaaaa"];
-const BRIGHT_HEX = ["#555555", "#ff5555", "#55ff55", "#ffff55", "#5555ff", "#ff55ff", "#55ffff", "#ffffff"];
+const BASIC_HEX = [
+  "#000000",
+  "#aa0000",
+  "#00aa00",
+  "#aa5500",
+  "#0000aa",
+  "#aa00aa",
+  "#00aaaa",
+  "#aaaaaa",
+];
+const BRIGHT_HEX = [
+  "#555555",
+  "#ff5555",
+  "#55ff55",
+  "#ffff55",
+  "#5555ff",
+  "#ff55ff",
+  "#55ffff",
+  "#ffffff",
+];
 
 /** map a basic ANSI fg code to a theme slot by nearest color */
 function basicAnsiFg(c: number): string | undefined {
@@ -557,7 +657,15 @@ function basicAnsiBg(c: number): string | undefined {
 }
 
 // the theme slots ANSI colors map onto, in the order the rich palette declares them
-const SLOT_ORDER = ["KW", "STR", "COM", "NUM", "DADD", "DDEL", "DHUNK"] as const;
+const SLOT_ORDER = [
+  "KW",
+  "STR",
+  "COM",
+  "NUM",
+  "DADD",
+  "DDEL",
+  "DHUNK",
+] as const;
 
 /** nearest theme slot hex for a hex color, or null when none is close */
 function nearestThemeSlot(hex: string): string | null {

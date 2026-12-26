@@ -59,7 +59,8 @@ async function seed(n = 6) {
 describe("estimateViewTokens caching", () => {
   test("a warm call equals a cold walk of the same view", async () => {
     const id = await seed();
-    const { estimateViewTokens, dropViewEstimateCache } = await import("../src/context/budget.ts");
+    const { estimateViewTokens, dropViewEstimateCache } =
+      await import("../src/context/budget.ts");
 
     const cold = estimateViewTokens(id);
     dropViewEstimateCache(id);
@@ -80,7 +81,12 @@ describe("estimateViewTokens caching", () => {
     const before = estimateViewTokens(id);
     expect(estimateViewTokens(id)).toBe(before); // memoized
 
-    db.appendMessage(id, { parent_id: null, role: "user", content: "a brand new question", tokens: 5 });
+    db.appendMessage(id, {
+      parent_id: null,
+      role: "user",
+      content: "a brand new question",
+      tokens: 5,
+    });
     const after = estimateViewTokens(id);
 
     expect(after).toBeGreaterThan(before);
@@ -152,7 +158,12 @@ describe("nodeTokenEstimate memo", () => {
 
     const s = db.createSession(dir, "m1");
     // one body large enough that an unmemoized walk is unmistakable
-    db.appendMessage(s.id, { parent_id: null, role: "assistant", content: "word ".repeat(40_000), tokens: 5 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "word ".repeat(40_000),
+      tokens: 5,
+    });
     const n = view.visibleNodes(view.projectView(s.id))[0]!;
 
     render.nodeTokenEstimate(n); // cold: pays the char walk once

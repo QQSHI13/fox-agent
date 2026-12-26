@@ -18,7 +18,7 @@ file and the parser error, rather than being silently ignored — a typo in a
 config used to make it indistinguishable from no config at all. Unknown keys and
 non-URL `baseUrl` values surface as warnings, not silent ignores.
 
-The relative paths *inside* either file (plugin and LSP commands, say) resolve
+The relative paths _inside_ either file (plugin and LSP commands, say) resolve
 against the file that named them, not against your cwd.
 
 ## Editing without a file
@@ -43,73 +43,73 @@ Model, theme and reasoning effort have their own commands (`/model`, `/theme`,
 
 ### Provider and model
 
-| Key | Meaning |
-|---|---|
-| `provider` | The active provider *slot* — a profile name, or a bare wire format (`openai-compatible`, `openai-responses`, `anthropic`, `google`, or a plugin-registered name) |
-| `model` | The active model id |
-| `baseUrl`, `apiKey` | Fallback credentials for the flat slot; a profile's own values win |
-| `reasoningEffort` | `off` / `minimal` / `low` / `medium` / `high` / `xhigh`, mapped per provider. `off` is an explicit "do not reason"; unset lets the provider default rule |
-| `[providers.<name>]` | Named profiles, side by side. See [Providers](providers.md) |
+| Key                  | Meaning                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`           | The active provider _slot_ — a profile name, or a bare wire format (`openai-compatible`, `openai-responses`, `anthropic`, `google`, or a plugin-registered name) |
+| `model`              | The active model id                                                                                                                                              |
+| `baseUrl`, `apiKey`  | Fallback credentials for the flat slot; a profile's own values win                                                                                               |
+| `reasoningEffort`    | `off` / `minimal` / `low` / `medium` / `high` / `xhigh`, mapped per provider. `off` is an explicit "do not reason"; unset lets the provider default rule         |
+| `[providers.<name>]` | Named profiles, side by side. See [Providers](providers.md)                                                                                                      |
 
 ### Turn loop
 
-| Key | Default | Meaning |
-|---|---|---|
-| `maxSteps` | `0` | Tool-call steps per turn; `0` = unlimited |
-| `retryLimit` | `3` | Retries on 429/5xx, with backoff |
-| `requestTimeoutMs` | `120000` | Bound on **time without progress**, not total duration (see below) |
-| `compactWarnAt` | `0.8` | Context fraction at which the runtime header tells the agent to compact |
-| `compactCtxOnlyAt` | `0.9` | Context fraction at which every tool except `ctx` is disabled |
-| `toolOutputCap` | `30000` | Per-tool-result character cap |
-| `readCap` | `50000` | `read` ceiling before it refuses and asks for `offset`/`limit` |
-| `toolPresentationCap` | `60000` | Chars of one tool result the **view** shows; `0` = never truncate. The stored row is always whole — exceeding this appends a reversible `replace` op carrying a head+tail excerpt |
-| `searchLimit` | `500` | Default result cap for `glob` and `grep` when the call does not pass `limit` |
-| `searchHidden` | `false` | Include dotfiles in `glob`/`grep` results |
-| `mediaWebp` | `true` | Re-encode PNG/JPEG attachments to WebP **for the provider request only** — PNG losslessly, JPEG at q90 capped to a 1568 px long edge. The stored blob keeps its original bytes, resolution and codec, so `/undo`, share pages and the TUI are unaffected. This is what keeps a screenshot-heavy session under an endpoint's request-body cap; set `false` when the endpoint rejects `image/webp`. See [attachments](../tools/files.md#attachments) |
+| Key                   | Default  | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxSteps`            | `0`      | Tool-call steps per turn; `0` = unlimited                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `retryLimit`          | `3`      | Retries on 429/5xx, with backoff                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `requestTimeoutMs`    | `120000` | Bound on **time without progress**, not total duration (see below)                                                                                                                                                                                                                                                                                                                                                                                 |
+| `compactWarnAt`       | `0.8`    | Context fraction at which the runtime header tells the agent to compact                                                                                                                                                                                                                                                                                                                                                                            |
+| `compactCtxOnlyAt`    | `0.9`    | Context fraction at which every tool except `ctx` is disabled                                                                                                                                                                                                                                                                                                                                                                                      |
+| `toolOutputCap`       | `30000`  | Per-tool-result character cap                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `readCap`             | `50000`  | `read` ceiling before it refuses and asks for `offset`/`limit`                                                                                                                                                                                                                                                                                                                                                                                     |
+| `toolPresentationCap` | `60000`  | Chars of one tool result the **view** shows; `0` = never truncate. The stored row is always whole — exceeding this appends a reversible `replace` op carrying a head+tail excerpt                                                                                                                                                                                                                                                                  |
+| `searchLimit`         | `500`    | Default result cap for `glob` and `grep` when the call does not pass `limit`                                                                                                                                                                                                                                                                                                                                                                       |
+| `searchHidden`        | `false`  | Include dotfiles in `glob`/`grep` results                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `mediaWebp`           | `true`   | Re-encode PNG/JPEG attachments to WebP **for the provider request only** — PNG losslessly, JPEG at q90 capped to a 1568 px long edge. The stored blob keeps its original bytes, resolution and codec, so `/undo`, share pages and the TUI are unaffected. This is what keeps a screenshot-heavy session under an endpoint's request-body cap; set `false` when the endpoint rejects `image/webp`. See [attachments](../tools/files.md#attachments) |
 
 ### Sessions
 
-| Key | Default | Meaning |
-|---|---|---|
-| `sessionListLimit` | `0` | Rows `fox ls`, `/sessions` and the `fox -c` picker list; `0` = every session on disk. A positive value caps the page, and the same number defines what `fox -c <n>` means |
+| Key                | Default | Meaning                                                                                                                                                                   |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessionListLimit` | `0`     | Rows `fox ls`, `/sessions` and the `fox -c` picker list; `0` = every session on disk. A positive value caps the page, and the same number defines what `fox -c <n>` means |
 
 ### TUI
 
-| Key | Default | Meaning |
-|---|---|---|
-| `theme` | `"default"` | Preset name, or a plugin-registered theme |
-| `tuiScrollbar` | `true` | Dedicated scrollbar column |
-| `tuiScrollStep` | `2` | Rows per wheel notch |
-| `tuiFrameMs` | `16` | Frame budget (ms per frame-loop interval) |
-| `tuiCollapsedChars` | `240` | Folded tool output keeps this much |
-| `tuiKeptChars` | `4000` | Total character budget kept per collapsed block |
-| `statusBar` | `"cwd provider model ctx cost"` | Space-separated segment template; plugin names from `statusSegments` work here too. Narrow terminals drop whole segments left-to-right |
-| `contextMarkers` | `true` | Show `[N]` node markers in the transcript |
+| Key                 | Default                         | Meaning                                                                                                                                |
+| ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`             | `"default"`                     | Preset name, or a plugin-registered theme                                                                                              |
+| `tuiScrollbar`      | `true`                          | Dedicated scrollbar column                                                                                                             |
+| `tuiScrollStep`     | `2`                             | Rows per wheel notch                                                                                                                   |
+| `tuiFrameMs`        | `16`                            | Frame budget (ms per frame-loop interval)                                                                                              |
+| `tuiCollapsedChars` | `240`                           | Folded tool output keeps this much                                                                                                     |
+| `tuiKeptChars`      | `4000`                          | Total character budget kept per collapsed block                                                                                        |
+| `statusBar`         | `"cwd provider model ctx cost"` | Space-separated segment template; plugin names from `statusSegments` work here too. Narrow terminals drop whole segments left-to-right |
+| `contextMarkers`    | `true`                          | Show `[N]` node markers in the transcript                                                                                              |
 
 ### Protocols and delegation
 
-| Key | Default | Meaning |
-|---|---|---|
-| `acpHistory` | `"full"` | How much history `session/load` replays: `"full"`, `"last"` (latest exchange only), or a trailing-node count |
-| `[agents.<name>]` | — | `task` delegation targets: `command` (+ `args`, `env`) spawns an ACP child. `default` is fox-agent itself and is always available |
-| `[mcpServers.<name>]` | — | MCP servers to spawn; their tools join the registry |
-| `mcpSharedPool` | `true` | Share one long-lived MCP pool across turns instead of re-spawning servers per turn |
-| `ownerDaemon` | `true` | One long-lived owner process runs every turn for a `FOX_AGENT_HOME` (see [sessions](../agent/sessions-acp.md)). `/reload` reloads it in place |
-| `[lsp.<name>]` | — | Extra language servers beyond the three built in |
+| Key                   | Default  | Meaning                                                                                                                                       |
+| --------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `acpHistory`          | `"full"` | How much history `session/load` replays: `"full"`, `"last"` (latest exchange only), or a trailing-node count                                  |
+| `[agents.<name>]`     | —        | `task` delegation targets: `command` (+ `args`, `env`) spawns an ACP child. `default` is fox-agent itself and is always available             |
+| `[mcpServers.<name>]` | —        | MCP servers to spawn; their tools join the registry                                                                                           |
+| `mcpSharedPool`       | `true`   | Share one long-lived MCP pool across turns instead of re-spawning servers per turn                                                            |
+| `ownerDaemon`         | `true`   | One long-lived owner process runs every turn for a `FOX_AGENT_HOME` (see [sessions](../agent/sessions-acp.md)). `/reload` reloads it in place |
+| `[lsp.<name>]`        | —        | Extra language servers beyond the three built in                                                                                              |
 
 ### Extensions
 
-| Key | Meaning |
-|---|---|
-| `plugins` | Plugin file paths. **Global config only** — see below |
+| Key               | Meaning                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `plugins`         | Plugin file paths. **Global config only** — see below                                              |
 | `disabledPlugins` | Names switched off entirely, bundled or user (`"pty"`, `"bundled:pty"`, `"mcp"`, `"anthropic"`, …) |
-| `skills` | Directories to discover `SKILL.md` skills in. See [Skills](#skills) |
+| `skills`          | Directories to discover `SKILL.md` skills in. See [Skills](#skills)                                |
 
 ### Diagnostics
 
-| Key | Default | Meaning |
-|---|---|---|
-| `diagnostics` | `true` | Report type errors in `edit`/`write` results |
+| Key           | Default | Meaning                                      |
+| ------------- | ------- | -------------------------------------------- |
+| `diagnostics` | `true`  | Report type errors in `edit`/`write` results |
 
 ## Request timeout
 
@@ -123,7 +123,7 @@ at a flaky gateway.
 
 A `plugins` entry in a project `fox-agent.toml` is **ignored, with a warning
 saying so**. Every other extension point (`[mcpServers.*]`, `[agents.*]`,
-`[lsp.*]`) spawns a *child process*; a plugin is imported into fox-agent's own
+`[lsp.*]`) spawns a _child process_; a plugin is imported into fox-agent's own
 process and gets your whole environment, API key included. So "clone a repo, cd
 in, run fox" must not be able to execute that repo's code. Naming a plugin is a
 decision about your machine, and it lives in the file only you write.
@@ -153,6 +153,7 @@ description: Adaptive web scraping with anti-bot bypass.
 ---
 
 # Scrapling
+
 … the body …
 ```
 

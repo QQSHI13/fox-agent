@@ -195,9 +195,18 @@ export const fail = (output: string): ToolResult => ({ ok: false, output });
  * value is a declared property, whose nested contents are passed through
  * untouched).
  */
-export function validateArgs(name: string, def: ToolDef, args: unknown): string | null {
-  if (args === null || typeof args !== "object" || Array.isArray(args)) return `${name}: arguments must be a JSON object`;
-  const params = (def.parameters ?? {}) as { properties?: Record<string, unknown>; required?: string[]; additionalProperties?: unknown };
+export function validateArgs(
+  name: string,
+  def: ToolDef,
+  args: unknown,
+): string | null {
+  if (args === null || typeof args !== "object" || Array.isArray(args))
+    return `${name}: arguments must be a JSON object`;
+  const params = (def.parameters ?? {}) as {
+    properties?: Record<string, unknown>;
+    required?: string[];
+    additionalProperties?: unknown;
+  };
   const props = params.properties ?? {};
   const obj = args as Record<string, unknown>;
   if (params.additionalProperties !== true) {
@@ -211,7 +220,8 @@ export function validateArgs(name: string, def: ToolDef, args: unknown): string 
     }
   }
   for (const key of params.required ?? []) {
-    if (obj[key] === undefined) return `${name}: missing required argument "${key}"`;
+    if (obj[key] === undefined)
+      return `${name}: missing required argument "${key}"`;
   }
   return null;
 }

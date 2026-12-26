@@ -8,7 +8,12 @@
  * intermediate states often looked identical on screen, so the key appeared dead.
  */
 import { describe, expect, test } from "bun:test";
-import { countGraphemes, graphemeBack, graphemeForward, type Ch } from "../src/tui/edit.ts";
+import {
+  countGraphemes,
+  graphemeBack,
+  graphemeForward,
+  type Ch,
+} from "../src/tui/edit.ts";
 
 /** build a buffer the way `insertText` does: one entry per code point */
 const bufOf = (s: string, lit = false): Ch[] => [...s].map((c) => ({ c, lit }));
@@ -72,7 +77,10 @@ describe("graphemeBack: one press erases one visible glyph", () => {
   test("a literal char from a \\-escape is never merged into a cluster", () => {
     // \n entered as an escape is its own entry and must delete alone, even when
     // adjacent code points would otherwise cluster
-    const b: Ch[] = [{ c: "a", lit: false }, { c: "\n", lit: true }];
+    const b: Ch[] = [
+      { c: "a", lit: false },
+      { c: "\n", lit: true },
+    ];
     expect(graphemeBack(b, 2)).toBe(1);
   });
 

@@ -25,7 +25,10 @@ const plugin: FoxPlugin = {
       name: "/packed",
       description: "A slash command contributed by a plugin.",
       usage: "[arg]",
-      run: (arg, ctx) => ({ handled: true as const, output: `packed ran: ${arg || "(no arg)"} in ${ctx.sessionId}` }),
+      run: (arg, ctx) => ({
+        handled: true as const,
+        output: `packed ran: ${arg || "(no arg)"} in ${ctx.sessionId}`,
+      }),
     },
   ],
 };

@@ -21,7 +21,10 @@ export const todoDef: ToolDef = {
           type: "object",
           properties: {
             content: { type: "string" },
-            status: { type: "string", enum: ["pending", "in_progress", "done"] },
+            status: {
+              type: "string",
+              enum: ["pending", "in_progress", "done"],
+            },
           },
           required: ["content", "status"],
         },
@@ -67,15 +70,22 @@ const MD_MARK = { pending: "[ ]", in_progress: "[~]", done: "[x]" };
 
 export function renderTodosMd(todos: TodoItem[] | null): string {
   if (!todos?.length) return "";
-  return todos.map((t) => `- ${MD_MARK[t.status] ?? "[ ]"} ${t.content}`).join("\n");
+  return todos
+    .map((t) => `- ${MD_MARK[t.status] ?? "[ ]"} ${t.content}`)
+    .join("\n");
 }
 
-export async function todoRun(args: { todos?: TodoItem[] }, ctx: ToolContext): Promise<ToolResult> {
+export async function todoRun(
+  args: { todos?: TodoItem[] },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const todos = args.todos;
   if (!Array.isArray(todos)) return fail("error: todos must be an array");
   for (const t of todos) {
-    if (typeof t.content !== "string" || !t.content.trim()) return fail("error: every todo needs non-empty content");
-    if (!["pending", "in_progress", "done"].includes(t.status)) return fail(`error: bad status ${t.status}`);
+    if (typeof t.content !== "string" || !t.content.trim())
+      return fail("error: every todo needs non-empty content");
+    if (!["pending", "in_progress", "done"].includes(t.status))
+      return fail(`error: bad status ${t.status}`);
   }
   kvSet(ctx.sessionId, "todos", todos);
   // Just the acknowledgement: the list is already in this tool CALL's args, and

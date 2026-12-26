@@ -5,8 +5,17 @@
 import type { ChatFn, ProviderConfig } from "./types.ts";
 import { FoxError } from "../core/errors.ts";
 import { VERSION } from "../core/version.ts";
-import { BUNDLED_PROVIDER_NAMES, bundledProviderFns, isAnthropic } from "./bundled.ts";
-import { REASONING_EFFORTS, THINKING_BUDGET, isReasoningEffort, type ReasoningEffort } from "../core/reasoning.ts";
+import {
+  BUNDLED_PROVIDER_NAMES,
+  bundledProviderFns,
+  isAnthropic,
+} from "./bundled.ts";
+import {
+  REASONING_EFFORTS,
+  THINKING_BUDGET,
+  isReasoningEffort,
+  type ReasoningEffort,
+} from "../core/reasoning.ts";
 
 export { isAnthropic };
 export * from "./types.ts";
@@ -48,7 +57,9 @@ export function setCustomProviders(providers: Map<string, ChatFn>): void {
 
 /** The provider names currently resolvable, bundled and plugin-registered. */
 export function availableProviders(): string[] {
-  return [...bundled.keys(), ...custom.keys()].filter((n) => !disabledBundled.has(n));
+  return [...bundled.keys(), ...custom.keys()].filter(
+    (n) => !disabledBundled.has(n),
+  );
 }
 
 /**
@@ -56,7 +67,9 @@ export function availableProviders(): string[] {
  * options. Unknown keys are dropped — the AI SDK has a fixed option set, and
  * passing a raw unknown key would silently do nothing anyway.
  */
-export function samplingOptions(s: Record<string, unknown> | undefined): Record<string, unknown> {
+export function samplingOptions(
+  s: Record<string, unknown> | undefined,
+): Record<string, unknown> {
   if (!s) return {};
   const MAP: Record<string, string> = {
     temperature: "temperature",
@@ -79,7 +92,8 @@ export function samplingOptions(s: Record<string, unknown> | undefined): Record<
   for (const [k, v] of Object.entries(s)) {
     const target = MAP[k];
     if (!target) continue;
-    if (typeof v === "number" || typeof v === "string" || Array.isArray(v)) out[target] = v;
+    if (typeof v === "number" || typeof v === "string" || Array.isArray(v))
+      out[target] = v;
   }
   return out;
 }
@@ -98,9 +112,15 @@ export function samplingOptions(s: Record<string, unknown> | undefined): Record<
  * endpoint's cap. So the catalog value is no longer sent; a user who wants a
  * specific ceiling sets `sampling.maxOutputTokens` and that is sent verbatim.
  */
-export function outputTokenOptions(cfg: ProviderConfig): { maxOutputTokens?: number } {
+export function outputTokenOptions(cfg: ProviderConfig): {
+  maxOutputTokens?: number;
+} {
   const explicit = samplingOptions(cfg.sampling).maxOutputTokens;
-  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+  if (
+    typeof explicit === "number" &&
+    Number.isFinite(explicit) &&
+    explicit > 0
+  ) {
     return { maxOutputTokens: explicit };
   }
   return {};
@@ -114,16 +134,27 @@ export function outputTokenOptions(cfg: ProviderConfig): { maxOutputTokens?: num
  * rung it HAS beats failing the request, because the user's intent ("think as
  * hard as you can") is still satisfiable.
  */
-const OPENAI_EFFORTS: ReadonlySet<string> = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
+const OPENAI_EFFORTS: ReadonlySet<string> = new Set([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]);
 
-function clampEffort(e: ReasoningEffort, accepted: ReadonlySet<string>): string {
+function clampEffort(
+  e: ReasoningEffort,
+  accepted: ReadonlySet<string>,
+): string {
   const wanted = e === "off" ? "none" : e;
   if (accepted.has(wanted)) return wanted;
   // nearest rung downward, never upward — asking for more than a provider has
   // is a rejected request, asking for less is just a cheaper answer
   const order = e === "off" ? [] : (REASONING_EFFORTS as readonly string[]);
   const i = order.indexOf(e);
-  for (let j = i; j >= 0; j--) if (accepted.has(order[j] as string)) return order[j] as string;
+  for (let j = i; j >= 0; j--)
+    if (accepted.has(order[j] as string)) return order[j] as string;
   return "minimal";
 }
 
@@ -135,7 +166,9 @@ function clampEffort(e: ReasoningEffort, accepted: ReadonlySet<string>): string 
  * top-level key). Merging by namespace keeps reasoning effort and the cache key
  * on a request that wants both.
  */
-export function providerOptionsFor(cfg: ProviderConfig): { providerOptions?: Record<string, import("@ai-sdk/provider").JSONObject> } {
+export function providerOptionsFor(cfg: ProviderConfig): {
+  providerOptions?: Record<string, import("@ai-sdk/provider").JSONObject>;
+} {
   const parts = [reasoningProviderOptions(cfg), cacheAffinityOptions(cfg)];
   const merged: Record<string, import("@ai-sdk/provider").JSONObject> = {};
   for (const p of parts) {
@@ -168,7 +201,12 @@ export function cacheKeyFor(cfg: ProviderConfig): string | undefined {
   const key = cfg.sessionId?.trim();
   if (!key) return undefined;
   const name = cfg.provider ?? "openai-compatible";
-  if (name === "openai-responses" || name === "openai-compatible" || name === "openai") return key;
+  if (
+    name === "openai-responses" ||
+    name === "openai-compatible" ||
+    name === "openai"
+  )
+    return key;
   return undefined;
 }
 
@@ -182,7 +220,11 @@ export function cacheKeyFor(cfg: ProviderConfig): string | undefined {
  * compatible endpoint gets the key through `transformRequestBody` instead (see
  * openai-compatible.ts); only the native Responses API takes an option.
  */
-export function cacheAffinityOptions(cfg: ProviderConfig): { providerOptions: Record<string, import("@ai-sdk/provider").JSONObject> } | undefined {
+export function cacheAffinityOptions(
+  cfg: ProviderConfig,
+):
+  | { providerOptions: Record<string, import("@ai-sdk/provider").JSONObject> }
+  | undefined {
   const key = cacheKeyFor(cfg);
   if (!key) return undefined;
   if (cfg.provider === "openai-responses") {
@@ -212,7 +254,9 @@ export function cacheAffinityOptions(cfg: ProviderConfig): { providerOptions: Re
  * `error` part on `fullStream`, which each provider throws on — so nothing is
  * swallowed here, and retry/resume policy is untouched.
  */
-export function streamErrorSink(_cfg: ProviderConfig): (event: { error: unknown }) => void {
+export function streamErrorSink(
+  _cfg: ProviderConfig,
+): (event: { error: unknown }) => void {
   return () => {};
 }
 
@@ -227,7 +271,11 @@ export function streamErrorSink(_cfg: ProviderConfig): (event: { error: unknown 
  * the only way to reach a fast answer, which cannot work on a reasoning model —
  * the provider's default there is ON.
  */
-export function reasoningProviderOptions(cfg: ProviderConfig): { providerOptions: Record<string, import("@ai-sdk/provider").JSONObject> } | undefined {
+export function reasoningProviderOptions(
+  cfg: ProviderConfig,
+):
+  | { providerOptions: Record<string, import("@ai-sdk/provider").JSONObject> }
+  | undefined {
   const effort = cfg.sampling?.reasoningEffort;
   if (!isReasoningEffort(effort)) return undefined;
   const options: Record<string, import("@ai-sdk/provider").JSONObject> = {};
@@ -236,10 +284,19 @@ export function reasoningProviderOptions(cfg: ProviderConfig): { providerOptions
     options.anthropic =
       effort === "off"
         ? { thinking: { type: "disabled" } }
-        : { thinking: { type: "enabled", budgetTokens: THINKING_BUDGET[effort] } };
+        : {
+            thinking: {
+              type: "enabled",
+              budgetTokens: THINKING_BUDGET[effort],
+            },
+          };
   } else if (cfg.provider === "google") {
     // 0 is the documented way to disable thinking on a budgeted model
-    options.google = { thinkingConfig: { thinkingBudget: effort === "off" ? 0 : THINKING_BUDGET[effort] } };
+    options.google = {
+      thinkingConfig: {
+        thinkingBudget: effort === "off" ? 0 : THINKING_BUDGET[effort],
+      },
+    };
   } else if (cfg.provider === "openai-responses") {
     options.openai = { reasoningEffort: clampEffort(effort, OPENAI_EFFORTS) };
   } else {
@@ -247,20 +304,31 @@ export function reasoningProviderOptions(cfg: ProviderConfig): { providerOptions
     // the SDK's option namespace is "openaiCompatible". It types this as a plain
     // string, so the value goes through as-is and a gateway that does not know
     // it ignores it — which is the correct failure mode for a vendor knob.
-    options.openaiCompatible = { reasoningEffort: clampEffort(effort, OPENAI_EFFORTS) };
+    options.openaiCompatible = {
+      reasoningEffort: clampEffort(effort, OPENAI_EFFORTS),
+    };
   }
   return { providerOptions: options };
 }
 
 /** Resolved default ChatFn honoring cfg.provider — one lookup across the bundled formats and plugin providers. */
-export const resolveChat: ChatFn = async function* (cfg, messages, tools, signal) {
+export const resolveChat: ChatFn = async function* (
+  cfg,
+  messages,
+  tools,
+  signal,
+) {
   const name = cfg.provider?.trim() || "openai-compatible";
-  const fn = !disabledBundled.has(name) ? (custom.get(name) ?? bundled.get(name)) : undefined;
+  const fn = !disabledBundled.has(name)
+    ? (custom.get(name) ?? bundled.get(name))
+    : undefined;
   // Previously any unrecognized name fell through to openai-compatible, which
   // meant a typo'd provider produced a confusing 401 from the wrong endpoint
   // instead of saying what was wrong.
   if (!fn) {
-    throw new FoxError(`unknown provider '${name}' — available: ${availableProviders().join(", ")}`);
+    throw new FoxError(
+      `unknown provider '${name}' — available: ${availableProviders().join(", ")}`,
+    );
   }
   yield* fn(cfg, messages, tools, signal);
 };
@@ -282,7 +350,10 @@ export const resolveChat: ChatFn = async function* (cfg, messages, tools, signal
  * one place is the point: a call that skips it (as the compaction summary once
  * did) silently loses session affinity and app attribution.
  */
-export function routeConfig(cfg: ProviderConfig, sessionId: string): ProviderConfig {
+export function routeConfig(
+  cfg: ProviderConfig,
+  sessionId: string,
+): ProviderConfig {
   return {
     ...cfg,
     sessionId,

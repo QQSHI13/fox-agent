@@ -56,7 +56,12 @@ export type StreamEvent =
    * or a mock `ChatFn` that never heard of it still typechecks — consumers read
    * `?? 0`.
    */
-  | { type: "usage"; prompt_tokens: number; completion_tokens: number; cached_tokens?: number }
+  | {
+      type: "usage";
+      prompt_tokens: number;
+      completion_tokens: number;
+      cached_tokens?: number;
+    }
   | { type: "done"; reason: string };
 
 export interface ProviderConfig {

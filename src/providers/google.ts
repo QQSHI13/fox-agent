@@ -4,10 +4,20 @@
 // those flags are reachable.
 import { streamText, jsonSchema, type ToolSet } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import type { ChatMessage, ProviderConfig, StreamEvent, ToolDef } from "./types.ts";
+import type {
+  ChatMessage,
+  ProviderConfig,
+  StreamEvent,
+  ToolDef,
+} from "./types.ts";
 import { streamFailure, TruncatedStreamError } from "../core/errors.ts";
 import { startWatchdog } from "./watchdog.ts";
-import { reasoningProviderOptions, samplingOptions, outputTokenOptions, streamErrorSink } from "./index.ts";
+import {
+  reasoningProviderOptions,
+  samplingOptions,
+  outputTokenOptions,
+  streamErrorSink,
+} from "./index.ts";
 import { toModelMessages } from "./convert.ts";
 
 export async function* streamChat(
@@ -20,13 +30,21 @@ export async function* streamChat(
     apiKey: cfg.apiKey,
     // the openai-compatible default baseUrl would be nonsense here; only honor
     // one that was actually pointed at a Gemini-compatible endpoint
-    ...(cfg.baseUrl && !/api\.openai\.com/.test(cfg.baseUrl) ? { baseURL: cfg.baseUrl } : {}),
-    ...(cfg.headers && Object.keys(cfg.headers).length ? { headers: cfg.headers } : {}),
+    ...(cfg.baseUrl && !/api\.openai\.com/.test(cfg.baseUrl)
+      ? { baseURL: cfg.baseUrl }
+      : {}),
+    ...(cfg.headers && Object.keys(cfg.headers).length
+      ? { headers: cfg.headers }
+      : {}),
   });
   const model = provider.languageModel(cfg.model);
 
   const toolSet: ToolSet = {};
-  for (const t of tools) toolSet[t.name] = { description: t.description, inputSchema: jsonSchema(t.parameters as never) };
+  for (const t of tools)
+    toolSet[t.name] = {
+      description: t.description,
+      inputSchema: jsonSchema(t.parameters as never),
+    };
 
   const wd = startWatchdog(cfg.requestTimeoutMs, signal);
   // true once any part has arrived: a later failure cut off a streamed answer,
@@ -73,7 +91,10 @@ export async function* streamChat(
             call: {
               id: part.toolCallId,
               name: part.toolName,
-              arguments: typeof part.input === "string" ? part.input : JSON.stringify(part.input ?? {}),
+              arguments:
+                typeof part.input === "string"
+                  ? part.input
+                  : JSON.stringify(part.input ?? {}),
             },
           };
           break;
@@ -88,7 +109,8 @@ export async function* streamChat(
               completion_tokens: part.totalUsage.outputTokens ?? 0,
               // input re-sent from the prefix cache: the part of the bill that
               // stops getting charged once a prompt has been seen before
-              cached_tokens: part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
+              cached_tokens:
+                part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
             };
           break;
       }

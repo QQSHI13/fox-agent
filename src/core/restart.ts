@@ -61,7 +61,10 @@ const SESSION_FLAGS = new Set(["-c", "--continue"]);
  * then passed that path positionally and fox reported
  * `unknown command '/$bunfs/root/fox'`.
  */
-export function restartArgv(sessionId: string): { command: string; args: string[] } {
+export function restartArgv(sessionId: string): {
+  command: string;
+  args: string[];
+} {
   return restartArgvFrom(process.argv, selfCommand(), sessionId);
 }
 
@@ -73,7 +76,10 @@ export function restartArgv(sessionId: string): { command: string; args: string[
  * socket path is the only argument it takes. Built from `selfCommand()` so both
  * run modes (compiled binary, from-source bun + cli.ts) work.
  */
-export function daemonArgv(sockPath: string): { command: string; args: string[] } {
+export function daemonArgv(sockPath: string): {
+  command: string;
+  args: string[];
+} {
   const self = selfCommand();
   return { command: self.command, args: [...self.args, POOL_FLAG, sockPath] };
 }
@@ -85,7 +91,10 @@ export function daemonArgv(sockPath: string): { command: string; args: string[] 
  * (no `-c <id>`), socket path only. Used by the owner's in-place reload
  * (`owner/daemon.ts` scheduleReload), which execve's itself with this argv.
  */
-export function ownerDaemonArgv(sockPath: string): { command: string; args: string[] } {
+export function ownerDaemonArgv(sockPath: string): {
+  command: string;
+  args: string[];
+} {
   const self = selfCommand();
   return { command: self.command, args: [...self.args, OWNER_FLAG, sockPath] };
 }
@@ -108,7 +117,10 @@ export function restartArgvFrom(
     }
     kept.push(a);
   }
-  return { command: self.command, args: [...self.args, ...kept, "-c", sessionId] };
+  return {
+    command: self.command,
+    args: [...self.args, ...kept, "-c", sessionId],
+  };
 }
 
 /**
@@ -126,8 +138,14 @@ export function execRestart(sessionId: string): never {
   // than assumed: reaching an undefined call here would throw INSIDE the
   // teardown, after the terminal is already gone.
   const execve = process.execve;
-  if (typeof execve !== "function") throw new Error("restart failed: this platform cannot re-exec");
-  execve.call(process, command, [command, ...args], process.env as Record<string, string>);
+  if (typeof execve !== "function")
+    throw new Error("restart failed: this platform cannot re-exec");
+  execve.call(
+    process,
+    command,
+    [command, ...args],
+    process.env as Record<string, string>,
+  );
   // execve only returns on failure (a missing binary, a permissions change).
   throw new Error(`restart failed: could not exec ${command}`);
 }
@@ -142,7 +160,9 @@ export function execRestart(sessionId: string): never {
  */
 let handler: ((sessionId: string) => string | null) | null = null;
 
-export function setRestartHandler(fn: ((sessionId: string) => string | null) | null): void {
+export function setRestartHandler(
+  fn: ((sessionId: string) => string | null) | null,
+): void {
   handler = fn;
 }
 

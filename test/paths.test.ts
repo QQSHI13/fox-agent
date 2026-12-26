@@ -25,7 +25,8 @@ afterEach(() => {
 
 describe("paths", () => {
   test("every path derives from FOX_AGENT_HOME, read live", async () => {
-    const { agentHome, indexDbPath, sessionDbPath, ptyDir } = await import("../src/core/paths.ts");
+    const { agentHome, indexDbPath, sessionDbPath, ptyDir } =
+      await import("../src/core/paths.ts");
     expect(agentHome()).toBe(dir);
     expect(indexDbPath()).toBe(join(dir, "index.db"));
     expect(sessionDbPath("abc")).toBe(join(dir, "sessions", "abc.db"));
@@ -52,17 +53,30 @@ describe("per-session files", () => {
     const { createSession, appendMessage } = await import("../src/store/db.ts");
     const a = createSession("/w", "m1");
     const b = createSession("/w", "m1");
-    appendMessage(a.id, { parent_id: null, role: "user", content: "in a", tokens: 2 });
-    appendMessage(b.id, { parent_id: null, role: "user", content: "in b", tokens: 2 });
+    appendMessage(a.id, {
+      parent_id: null,
+      role: "user",
+      content: "in a",
+      tokens: 2,
+    });
+    appendMessage(b.id, {
+      parent_id: null,
+      role: "user",
+      content: "in b",
+      tokens: 2,
+    });
 
-    const files = readdirSync(join(dir, "sessions")).filter((f) => f.endsWith(".db"));
+    const files = readdirSync(join(dir, "sessions")).filter((f) =>
+      f.endsWith(".db"),
+    );
     expect(files).toContain(`${a.id}.db`);
     expect(files).toContain(`${b.id}.db`);
     expect(existsSync(join(dir, "index.db"))).toBe(true);
   });
 
   test("the index lists sessions without needing the session files", async () => {
-    const { createSession, listSessions, latestSessionFor, getSession } = await import("../src/store/db.ts");
+    const { createSession, listSessions, latestSessionFor, getSession } =
+      await import("../src/store/db.ts");
     const s = createSession("/work/here", "m1");
     createSession("/work/elsewhere", "m2");
 
@@ -75,11 +89,17 @@ describe("per-session files", () => {
 
   test("more open sessions than the handle cap still all read back", async () => {
     // the LRU closes handles beyond the cap; a closed one must reopen silently
-    const { createSession, appendMessage, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, allMessages } =
+      await import("../src/store/db.ts");
     const ids: string[] = [];
     for (let i = 0; i < 12; i++) {
       const s = createSession("/w", "m1");
-      appendMessage(s.id, { parent_id: null, role: "user", content: `msg ${i}`, tokens: 2 });
+      appendMessage(s.id, {
+        parent_id: null,
+        role: "user",
+        content: `msg ${i}`,
+        tokens: 2,
+      });
       ids.push(s.id);
     }
     // the first sessions were evicted long ago
@@ -87,5 +107,3 @@ describe("per-session files", () => {
     expect(allMessages(ids[11]!).map((m) => m.content)).toEqual(["msg 11"]);
   });
 });
-
-

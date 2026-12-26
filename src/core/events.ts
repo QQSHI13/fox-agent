@@ -9,18 +9,37 @@ export type AgentEvent =
   /** emitted before the call runs, so consumers can show it in flight; the
    *  message seq doesn't exist yet, so calls are identified by `id` */
   | { type: "tool_start"; id: string; name: string; args: string }
-  | { type: "tool_end"; id: string; seq: number; name: string; args: string; output: string; ok: boolean }
+  | {
+      type: "tool_end";
+      id: string;
+      seq: number;
+      name: string;
+      args: string;
+      output: string;
+      ok: boolean;
+    }
   /** `prompt_tokens` is the billed total input (cached part included);
    *  `cached_tokens` is how much of it was read from the provider's prefix
    *  cache rather than re-sent — the hit-rate numerator. Optional so a plugin
    *  or mock `ChatFn` that reports no cache detail still emits a valid event;
    *  every consumer reads `?? 0`. */
-  | { type: "usage"; prompt_tokens: number; completion_tokens: number; cached_tokens?: number }
+  | {
+      type: "usage";
+      prompt_tokens: number;
+      completion_tokens: number;
+      cached_tokens?: number;
+    }
   | { type: "step"; n: number }
   | { type: "retry"; attempt: number; delay_ms: number; error: string }
   /** a delegated agent's tool activity, forwarded live from its ACP session so
    *  the parent's UI shows work in progress instead of a silent wait */
-  | { type: "child_tool"; session: string; name: string; done: boolean; ok: boolean }
+  | {
+      type: "child_tool";
+      session: string;
+      name: string;
+      done: boolean;
+      ok: boolean;
+    }
   /** live output of a running tool (exec), paired to its call by `id`; UI-only —
    *  the model still receives just the final tool result */
   | { type: "tool_output"; id: string; delta: string }
@@ -49,5 +68,7 @@ export type AgentEvent =
  * turning "silently dropped event" into "won't build".
  */
 export function assertNever(x: never): never {
-  throw new Error(`unhandled AgentEvent type: ${(x as { type?: string }).type ?? "unknown"}`);
+  throw new Error(
+    `unhandled AgentEvent type: ${(x as { type?: string }).type ?? "unknown"}`,
+  );
 }

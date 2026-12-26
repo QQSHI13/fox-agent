@@ -5,7 +5,14 @@
  * with zsh as the login shell, and a minimal container may have /bin/sh alone.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { accessSync, chmodSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execDef } from "../src/tools/exec.ts";
@@ -78,15 +85,24 @@ describe("what the model is told", () => {
       // the description is frozen when the module is evaluated, so evaluate it
       // again under the new value — a literal "bash" would not move
       const spec = `../src/tools/exec.ts?shell=${++seq}`;
-      const fresh = (await import(spec)) as { execDef: { description: string } };
-      expect(fresh.execDef.description).toStartWith("Run a shell command (notabash)");
+      const fresh = (await import(spec)) as {
+        execDef: { description: string };
+      };
+      expect(fresh.execDef.description).toStartWith(
+        "Run a shell command (notabash)",
+      );
     } finally {
       fake.cleanup();
     }
   });
 
   test("the runtime header reports that same shell, as a runnable path", () => {
-    const h = buildRuntimeHeader({ sessionId: "s-shell", cwd: "/work", model: "gpt-4o-mini", tools: [] });
+    const h = buildRuntimeHeader({
+      sessionId: "s-shell",
+      cwd: "/work",
+      model: "gpt-4o-mini",
+      tools: [],
+    });
     const shell = /^os: .*shell=(\S+)$/m.exec(h)?.[1];
     expect(shell).toBeTruthy();
     expect(shell!.startsWith("/")).toBe(true);

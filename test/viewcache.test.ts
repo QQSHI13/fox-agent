@@ -35,18 +35,34 @@ async function seed(n = 4) {
   const db = await import("../src/store/db.ts");
   const s = db.createSession(dir, "m1");
   for (let i = 0; i < n; i++) {
-    db.appendMessage(s.id, { parent_id: null, role: i % 2 ? "assistant" : "user", content: `message ${i} some words here`, tokens: 5 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: i % 2 ? "assistant" : "user",
+      content: `message ${i} some words here`,
+      tokens: 5,
+    });
   }
   return s.id;
 }
 
 /** A stable fingerprint of a projected view: what a caller can actually observe. */
-const fingerprint = (nodes: { msg: { seq: number; role: string }; content: string; deleted: boolean }[]) =>
-  nodes.map((n) => `${n.msg.seq}:${n.msg.role}:${n.content}:${n.deleted ? "d" : "v"}`).join("|");
+const fingerprint = (
+  nodes: {
+    msg: { seq: number; role: string };
+    content: string;
+    deleted: boolean;
+  }[],
+) =>
+  nodes
+    .map(
+      (n) => `${n.msg.seq}:${n.msg.role}:${n.content}:${n.deleted ? "d" : "v"}`,
+    )
+    .join("|");
 
 describe("view cache eviction", () => {
   test("an evicted session rebuilds to the identical view", async () => {
-    const { projectView, dropViewCache } = await import("../src/context/view.ts");
+    const { projectView, dropViewCache } =
+      await import("../src/context/view.ts");
     const id = await seed(6);
     const warm = fingerprint(projectView(id));
 
@@ -59,7 +75,8 @@ describe("view cache eviction", () => {
 
   test("ops replayed from cold still apply (a delete hides the same node)", async () => {
     const db = await import("../src/store/db.ts");
-    const { projectView, dropViewCache, visibleNodes } = await import("../src/context/view.ts");
+    const { projectView, dropViewCache, visibleNodes } =
+      await import("../src/context/view.ts");
     const id = await seed(4);
     const all = projectView(id);
     const victim = all[1]!.msg.seq;
@@ -74,13 +91,15 @@ describe("view cache eviction", () => {
   });
 
   test("many sessions past the cap keep working — the active view is never lost", async () => {
-    const { projectView, visibleNodes } = await import("../src/context/view.ts");
+    const { projectView, visibleNodes } =
+      await import("../src/context/view.ts");
     // more than MAX_VIEWS (8), so eviction definitely runs
     const ids: string[] = [];
     for (let i = 0; i < 12; i++) ids.push(await seed(3));
 
     // touch them all, then re-read each: an evicted one must rebuild, not throw
-    for (const id of ids) expect(visibleNodes(projectView(id)).length).toBeGreaterThan(0);
+    for (const id of ids)
+      expect(visibleNodes(projectView(id)).length).toBeGreaterThan(0);
     // and the most recent read is still correct after the churn
     const last = ids[ids.length - 1]!;
     const before = fingerprint(projectView(last));
@@ -100,7 +119,8 @@ describe("view cache eviction", () => {
 describe("render cache", () => {
   test("a cold render cache assembles the same history as a warm one", async () => {
     const { projectView } = await import("../src/context/view.ts");
-    const { renderContext, dropRenderCache } = await import("../src/context/render.ts");
+    const { renderContext, dropRenderCache } =
+      await import("../src/context/render.ts");
     const id = await seed(8);
 
     const nodes = projectView(id);
@@ -109,6 +129,8 @@ describe("render cache", () => {
     const cold = renderContext(id, "sys", {});
 
     expect(nodes.length).toBeGreaterThan(0);
-    expect(cold.map((m) => `${m.role}:${m.content}`)).toEqual(warm.map((m) => `${m.role}:${m.content}`));
+    expect(cold.map((m) => `${m.role}:${m.content}`)).toEqual(
+      warm.map((m) => `${m.role}:${m.content}`),
+    );
   });
 });

@@ -16,7 +16,10 @@ const session = db.createSession(dir, "perf");
 let bytes = 0;
 for (let i = 0; i < 1200; i++) {
   const role = i % 3 === 2 ? "tool" : i % 2 ? "assistant" : "user";
-  const content = role === "tool" ? `output ${i}\n${"x".repeat(20_000)}` : `message ${i}\n${"word ".repeat(80)}`;
+  const content =
+    role === "tool"
+      ? `output ${i}\n${"x".repeat(20_000)}`
+      : `message ${i}\n${"word ".repeat(80)}`;
   bytes += content.length;
   if (role === "tool") {
     db.appendMessage(session.id, {
@@ -24,11 +27,24 @@ for (let i = 0; i < 1200; i++) {
       role: "assistant",
       content: "",
       tokens: 10,
-      tool_calls: JSON.stringify([{ id: `call-${i}`, name: "exec", arguments: `{"cmd":"echo ${i}"}` }]),
+      tool_calls: JSON.stringify([
+        { id: `call-${i}`, name: "exec", arguments: `{"cmd":"echo ${i}"}` },
+      ]),
     });
-    db.appendMessage(session.id, { parent_id: null, role: "tool", content, tokens: 10, tool_call_id: `call-${i}` });
+    db.appendMessage(session.id, {
+      parent_id: null,
+      role: "tool",
+      content,
+      tokens: 10,
+      tool_call_id: `call-${i}`,
+    });
   } else {
-    db.appendMessage(session.id, { parent_id: null, role, content, tokens: 10 });
+    db.appendMessage(session.id, {
+      parent_id: null,
+      role,
+      content,
+      tokens: 10,
+    });
   }
 }
 
@@ -37,8 +53,23 @@ const nodes = view.projectView(session.id).filter((n) => !n.deleted);
 const hydrateMs = performance.now() - t0;
 
 const t1 = performance.now();
-const maps = model.callMaps(nodes.map((n) => n.msg), (name, args) => `${name} ${args.slice(0, 20)}`);
-const items = nodes.flatMap((n) => model.nodeToItems(n.msg, maps, { key: (seq, slot) => seq * 4 + slot, expanded: () => false, keptChars: 4000 }, false, n.replaceVersion !== undefined));
+const maps = model.callMaps(
+  nodes.map((n) => n.msg),
+  (name, args) => `${name} ${args.slice(0, 20)}`,
+);
+const items = nodes.flatMap((n) =>
+  model.nodeToItems(
+    n.msg,
+    maps,
+    {
+      key: (seq, slot) => seq * 4 + slot,
+      expanded: () => false,
+      keptChars: 4000,
+    },
+    false,
+    n.replaceVersion !== undefined,
+  ),
+);
 const itemBuildMs = performance.now() - t1;
 
 const cache = new Map<number, CountEntry>();
@@ -61,13 +92,30 @@ const base = {
 let cold = 0;
 for (let i = 0; i < 3; i++) {
   const t = performance.now();
-  layout.computeFrame({ ...base, items, countCache: { version: () => i, at: cache } });
+  layout.computeFrame({
+    ...base,
+    items,
+    countCache: { version: () => i, at: cache },
+  });
   cold += performance.now() - t;
 }
 const frameColdMs = cold / 3;
 const t2 = performance.now();
-layout.computeFrame({ ...base, items, countCache: { version: () => 2, at: cache } });
+layout.computeFrame({
+  ...base,
+  items,
+  countCache: { version: () => 2, at: cache },
+});
 const frameWarmMs = performance.now() - t2;
 
-console.log(JSON.stringify({ hydrateMs, itemBuildMs, projectViewBytes: bytes, frameColdMs, frameWarmMs, rssMB: process.memoryUsage().rss / 1024 / 1024 }));
+console.log(
+  JSON.stringify({
+    hydrateMs,
+    itemBuildMs,
+    projectViewBytes: bytes,
+    frameColdMs,
+    frameWarmMs,
+    rssMB: process.memoryUsage().rss / 1024 / 1024,
+  }),
+);
 rmSync(dir, { recursive: true, force: true });

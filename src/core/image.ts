@@ -46,7 +46,10 @@ const LONG_EDGE = 1568;
  * actually smaller. Callers pass the original through — a provider request must
  * never fail because an optimization did.
  */
-export async function shrinkImage(raw: Uint8Array, mimeType: string): Promise<WireImage | null> {
+export async function shrinkImage(
+  raw: Uint8Array,
+  mimeType: string,
+): Promise<WireImage | null> {
   const lossless = mimeType === "image/png";
   const lossy = mimeType === "image/jpeg";
   if (!lossless && !lossy) return null;
@@ -56,13 +59,21 @@ export async function shrinkImage(raw: Uint8Array, mimeType: string): Promise<Wi
   try {
     const src = new Bun.Image(raw);
     const pipeline = lossy
-      ? src.resize(LONG_EDGE, undefined, { fit: "inside", withoutEnlargement: true }).webp({ quality: 90 })
+      ? src
+          .resize(LONG_EDGE, undefined, {
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .webp({ quality: 90 })
       : src.webp({ lossless: true });
     const out = await pipeline.bytes();
     // Trust the scale, not the theory: keep the original whenever the encode
     // did not actually save bytes.
     if (out.byteLength >= raw.byteLength) return null;
-    return { mimeType: "image/webp", data: Buffer.from(out).toString("base64") };
+    return {
+      mimeType: "image/webp",
+      data: Buffer.from(out).toString("base64"),
+    };
   } catch {
     return null;
   }

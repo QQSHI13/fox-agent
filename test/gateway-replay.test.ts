@@ -8,24 +8,46 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const src = readFileSync(join(import.meta.dir, "..", "plugins", "gateway", "replay.js"), "utf8");
+const src = readFileSync(
+  join(import.meta.dir, "..", "plugins", "gateway", "replay.js"),
+  "utf8",
+);
 const sandbox: {
   FoxReplay?: {
-    pair(m: unknown[]): { kind: string; role?: string; content?: string; name?: string; args?: string; output?: string; seq?: number; ok?: unknown }[];
-    parseCalls(raw: unknown): { name: string; arguments?: unknown; id?: string }[] | null;
+    pair(m: unknown[]): {
+      kind: string;
+      role?: string;
+      content?: string;
+      name?: string;
+      args?: string;
+      output?: string;
+      seq?: number;
+      ok?: unknown;
+    }[];
+    parseCalls(
+      raw: unknown,
+    ): { name: string; arguments?: unknown; id?: string }[] | null;
     argText(raw: unknown): string;
   };
 } = {};
 new Function("globalThis", src)(sandbox);
 const R = sandbox.FoxReplay!;
 
-const calls = (list: { id: string; name: string; arguments: string }[]) => JSON.stringify(list);
+const calls = (list: { id: string; name: string; arguments: string }[]) =>
+  JSON.stringify(list);
 
 describe("pair", () => {
   test("a tool row takes its name and args from the assistant row above it", () => {
     const items = R.pair([
       { role: "user", content: "list files", seq: 1 },
-      { role: "assistant", content: "", seq: 2, tool_calls: calls([{ id: "c1", name: "exec", arguments: '{"cmd":"ls"}' }]) },
+      {
+        role: "assistant",
+        content: "",
+        seq: 2,
+        tool_calls: calls([
+          { id: "c1", name: "exec", arguments: '{"cmd":"ls"}' },
+        ]),
+      },
       { role: "tool", content: "a.txt\nb.txt", seq: 3, tool_call_id: "c1" },
     ]);
     expect(items.map((i) => i.kind)).toEqual(["message", "message", "tool"]);
@@ -55,7 +77,9 @@ describe("pair", () => {
   });
 
   test("a result whose call is not in the transcript degrades to 'tool', never a wrong name", () => {
-    const items = R.pair([{ role: "tool", content: "orphan output", seq: 9, tool_call_id: "gone" }]);
+    const items = R.pair([
+      { role: "tool", content: "orphan output", seq: 9, tool_call_id: "gone" },
+    ]);
     expect(items).toHaveLength(1);
     expect(items[0].name).toBe("tool");
     expect(items[0].args).toBe("");
@@ -63,7 +87,9 @@ describe("pair", () => {
   });
 
   test("a tool row with no tool_call_id at all still renders", () => {
-    const items = R.pair([{ role: "tool", content: "x", seq: 1, tool_call_id: null }]);
+    const items = R.pair([
+      { role: "tool", content: "x", seq: 1, tool_call_id: null },
+    ]);
     expect(items[0].kind).toBe("tool");
     expect(items[0].name).toBe("tool");
   });
@@ -72,7 +98,12 @@ describe("pair", () => {
     // The store keeps the failure flag in a column this projection does not
     // carry, so a replayed card must report "unknown" rather than "passed".
     const items = R.pair([
-      { role: "assistant", content: "", seq: 1, tool_calls: calls([{ id: "c1", name: "exec", arguments: "{}" }]) },
+      {
+        role: "assistant",
+        content: "",
+        seq: 1,
+        tool_calls: calls([{ id: "c1", name: "exec", arguments: "{}" }]),
+      },
       { role: "tool", content: "boom", seq: 2, tool_call_id: "c1" },
     ]);
     expect(items[1].ok).toBeUndefined();
@@ -85,15 +116,30 @@ describe("pair", () => {
       { role: "assistant", content: "hello", seq: 3 },
       { role: "system", content: "compacted", seq: 4 },
     ]);
-    expect(items.map((i) => i.role)).toEqual(["user", "think", "assistant", "system"]);
-    expect(items.map((i) => i.content)).toEqual(["hi", "hmm", "hello", "compacted"]);
+    expect(items.map((i) => i.role)).toEqual([
+      "user",
+      "think",
+      "assistant",
+      "system",
+    ]);
+    expect(items.map((i) => i.content)).toEqual([
+      "hi",
+      "hmm",
+      "hello",
+      "compacted",
+    ]);
   });
 
   test("an assistant row with only tool calls yields an empty message item", () => {
     // pair() reports it; the UI's renderer is what drops it, so a caller that
     // wants every stored row (a diff, an export) still sees it.
     const items = R.pair([
-      { role: "assistant", content: "", seq: 1, tool_calls: calls([{ id: "c1", name: "exec", arguments: "{}" }]) },
+      {
+        role: "assistant",
+        content: "",
+        seq: 1,
+        tool_calls: calls([{ id: "c1", name: "exec", arguments: "{}" }]),
+      },
       { role: "tool", content: "ok", seq: 2, tool_call_id: "c1" },
     ]);
     expect(items.map((i) => i.kind)).toEqual(["message", "tool"]);
@@ -103,7 +149,14 @@ describe("pair", () => {
 
   test("a call id is matched as a string even when the store holds numbers", () => {
     const items = R.pair([
-      { role: "assistant", content: "", seq: 1, tool_calls: calls([{ id: "7", name: "exec", arguments: "{}" }] as never) },
+      {
+        role: "assistant",
+        content: "",
+        seq: 1,
+        tool_calls: calls([
+          { id: "7", name: "exec", arguments: "{}" },
+        ] as never),
+      },
       { role: "tool", content: "x", seq: 2, tool_call_id: "7" },
     ]);
     expect(items[1].name).toBe("exec");
@@ -128,14 +181,18 @@ describe("pair", () => {
       { role: "tool", content: "out", seq: 3, tool_call_id: "c1" },
       { role: "assistant", content: "after", seq: 4 },
     ]);
-    expect(items.filter((i) => i.kind === "message").map((i) => i.content)).toEqual(["before", "", "after"]);
+    expect(
+      items.filter((i) => i.kind === "message").map((i) => i.content),
+    ).toEqual(["before", "", "after"]);
     expect(items.filter((i) => i.kind === "tool")[0].name).toBe("tool");
   });
 });
 
 describe("parseCalls", () => {
   test("accepts a JSON string and an already-parsed array", () => {
-    expect(R.parseCalls('[{"id":"c1","name":"exec","arguments":"{}"}]')).toHaveLength(1);
+    expect(
+      R.parseCalls('[{"id":"c1","name":"exec","arguments":"{}"}]'),
+    ).toHaveLength(1);
     expect(R.parseCalls([{ id: "c1", name: "exec" }])).toHaveLength(1);
   });
 
@@ -159,7 +216,9 @@ describe("parseCalls", () => {
 
 describe("argText", () => {
   test("a JSON object renders compactly", () => {
-    expect(R.argText('{"cmd":"ls","cwd":"/tmp"}')).toBe('{"cmd":"ls","cwd":"/tmp"}');
+    expect(R.argText('{"cmd":"ls","cwd":"/tmp"}')).toBe(
+      '{"cmd":"ls","cwd":"/tmp"}',
+    );
   });
 
   test("a JSON string is unwrapped, not shown quoted", () => {

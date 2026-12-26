@@ -86,7 +86,9 @@ export function ensureAgentDocs(): string {
     const fresh =
       existsSync(stamp) &&
       readFileSync(stamp, "utf-8").trim() === expected &&
-      Object.keys(EMBEDDED).every((name) => existsSync(join(dir, `${name}.md`)));
+      Object.keys(EMBEDDED).every((name) =>
+        existsSync(join(dir, `${name}.md`)),
+      );
     if (fresh) return dir;
     // stale or partial: replace wholesale — a doc removed from the source tree
     // must not linger on disk claiming to be current

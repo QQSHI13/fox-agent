@@ -103,7 +103,8 @@ describe("black-hole provider", () => {
     });
     stop = () => server.stop(true);
 
-    const { streamChat } = await import("../src/providers/openai-compatible.ts");
+    const { streamChat } =
+      await import("../src/providers/openai-compatible.ts");
     const cfg: ProviderConfig = {
       model: "m",
       baseUrl: `http://127.0.0.1:${server.port}/v1`,
@@ -114,10 +115,16 @@ describe("black-hole provider", () => {
     const t0 = Bun.nanoseconds();
     let caught: unknown;
     try {
-      for await (const _ of streamChat(cfg, [{ role: "user", content: "hi" }], [])) {
+      for await (const _ of streamChat(
+        cfg,
+        [{ role: "user", content: "hi" }],
+        [],
+      )) {
         // a black hole yields nothing; reaching here at all is a failure
       }
-      throw new Error("streamChat ended with no error — the timeout did not fire");
+      throw new Error(
+        "streamChat ended with no error — the timeout did not fire",
+      );
     } catch (e) {
       caught = e;
     }
@@ -140,7 +147,8 @@ describe("black-hole provider", () => {
     });
     stop = () => server.stop(true);
 
-    const { streamChat } = await import("../src/providers/openai-compatible.ts");
+    const { streamChat } =
+      await import("../src/providers/openai-compatible.ts");
     const cfg: ProviderConfig = {
       model: "m",
       baseUrl: `http://127.0.0.1:${server.port}/v1`,
@@ -152,7 +160,12 @@ describe("black-hole provider", () => {
 
     let caught: unknown;
     try {
-      for await (const _ of streamChat(cfg, [{ role: "user", content: "hi" }], [], ac.signal)) {
+      for await (const _ of streamChat(
+        cfg,
+        [{ role: "user", content: "hi" }],
+        [],
+        ac.signal,
+      )) {
         /* nothing arrives */
       }
       throw new Error("stream ended cleanly instead of aborting");
@@ -179,7 +192,9 @@ describe("provider stream cut off mid-answer", () => {
           object: "chat.completion.chunk",
           created: 0,
           model: "m",
-          choices: [{ index: 0, delta: { role: "assistant", content: "half an ans" } }],
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "half an ans" } },
+          ],
         })}\n\n`,
       );
       // long enough for the chunk to reach the client's parser, short enough
@@ -189,18 +204,26 @@ describe("provider stream cut off mid-answer", () => {
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const port = (server.address() as { port: number }).port;
     try {
-      const { streamChat } = await import("../src/providers/openai-compatible.ts");
+      const { streamChat } =
+        await import("../src/providers/openai-compatible.ts");
       const deltas: string[] = [];
       let caught: unknown;
       try {
         for await (const ev of streamChat(
-          { model: "m", baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: "k", requestTimeoutMs: 10_000 },
+          {
+            model: "m",
+            baseUrl: `http://127.0.0.1:${port}/v1`,
+            apiKey: "k",
+            requestTimeoutMs: 10_000,
+          },
           [{ role: "user", content: "hi" }],
           [],
         )) {
           if (ev.type === "text") deltas.push(ev.delta);
         }
-        throw new Error("the stream ended cleanly — a cut-off must not look like a stop");
+        throw new Error(
+          "the stream ended cleanly — a cut-off must not look like a stop",
+        );
       } catch (e) {
         caught = e;
       }
@@ -216,7 +239,11 @@ describe("provider stream cut off mid-answer", () => {
 });
 
 describe("runTurnCore with a timing-out provider", () => {
-  const cfg: ProviderConfig = { model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKey: "k" };
+  const cfg: ProviderConfig = {
+    model: "m",
+    baseUrl: "http://127.0.0.1:9/v1",
+    apiKey: "k",
+  };
 
   function session(): string {
     const home = mkdtempSync(join(tmpdir(), "fox-timeout-"));
@@ -292,7 +319,9 @@ describe("runTurnCore with a timing-out provider", () => {
     expect(calls).toBe(1); // deterministic bug: retrying is pointless
     const last = events[events.length - 1]!;
     expect((last as { reason: string }).reason).toMatch(/internal error/);
-    expect((last as { reason: string }).reason).not.toMatch(/undefined is not an object/);
+    expect((last as { reason: string }).reason).not.toMatch(
+      /undefined is not an object/,
+    );
 
     // ...but the detail is durable on the message row for a bug report
     const sys = allMessages(s.id).filter((m) => m.role === "system");
@@ -324,7 +353,9 @@ describe("runTurnCore with a timing-out provider", () => {
       events.push(ev);
     }
     expect(events.filter((e) => e.type === "retry").length).toBe(0);
-    expect((events[events.length - 1] as { reason: string }).reason).toBe("aborted");
+    expect((events[events.length - 1] as { reason: string }).reason).toBe(
+      "aborted",
+    );
   }, 15_000);
 
   test("a stream that ends with no finish reason is retried, even after text streamed", async () => {
@@ -356,7 +387,8 @@ describe("runTurnCore with a timing-out provider", () => {
     // keeping it means keeping a broken answer. retryLimit 2 => 2 retries.
     expect(retries.length).toBe(2);
     expect(calls).toBe(3);
-    for (const r of retries) expect((r as { error: string }).error).toMatch(/no finish reason/);
+    for (const r of retries)
+      expect((r as { error: string }).error).toMatch(/no finish reason/);
   }, 30_000);
 
   test("a cut-off answer is RESUMED from where it stopped, not regenerated", async () => {
@@ -394,16 +426,28 @@ describe("runTurnCore with a timing-out provider", () => {
     // The second request feeds the partial answer back as an ASSISTANT prefill
     // and asks for the continuation — that is what makes a resume a resume.
     const second = requests[1]!;
-    expect(second[second.length - 2]).toMatchObject({ role: "assistant", content: "Half an answer" });
+    expect(second[second.length - 2]).toMatchObject({
+      role: "assistant",
+      content: "Half an answer",
+    });
     expect(second[second.length - 1]!.role).toBe("user");
-    expect(second[second.length - 1]!.content).toMatch(/continue the same answer/i);
+    expect(second[second.length - 1]!.content).toMatch(
+      /continue the same answer/i,
+    );
 
     // ONE assistant node holding the whole answer, and no duplicated prefix
-    const replies = allMessages(s.id).filter((m) => m.role === "assistant" && m.content);
+    const replies = allMessages(s.id).filter(
+      (m) => m.role === "assistant" && m.content,
+    );
     expect(replies).toHaveLength(1);
-    expect(replies[0].content).toBe("Half an answer, finished by the resumed stream.");
+    expect(replies[0].content).toBe(
+      "Half an answer, finished by the resumed stream.",
+    );
 
-    const retries = events.filter((e) => e.type === "retry") as { error: string; delay_ms: number }[];
+    const retries = events.filter((e) => e.type === "retry") as {
+      error: string;
+      delay_ms: number;
+    }[];
     expect(retries).toHaveLength(1);
     expect(retries[0].error).toMatch(/resuming/); // the UI says what happened
   }, 30_000);
@@ -420,7 +464,9 @@ describe("runTurnCore with a timing-out provider", () => {
         yield { type: "text", delta: "Progress: 1 " };
         // what a plugin ChatFn (or a provider SDK that throws instead of
         // ending) produces when the socket resets mid-answer
-        throw new Error("ECONNRESET: The socket connection was closed unexpectedly.");
+        throw new Error(
+          "ECONNRESET: The socket connection was closed unexpectedly.",
+        );
       }
       yield { type: "text", delta: "Progress: 2." };
       yield { type: "done", reason: "stop" };
@@ -436,10 +482,14 @@ describe("runTurnCore with a timing-out provider", () => {
     }
 
     expect(calls).toBe(2);
-    const replies = allMessages(s.id).filter((m) => m.role === "assistant" && m.content);
+    const replies = allMessages(s.id).filter(
+      (m) => m.role === "assistant" && m.content,
+    );
     expect(replies).toHaveLength(1);
     expect(replies[0].content).toBe("Progress: 1 Progress: 2.");
-    expect((events.at(-1) as { type: string; reason: string }).reason).toBe("stop");
+    expect((events.at(-1) as { type: string; reason: string }).reason).toBe(
+      "stop",
+    );
   }, 30_000);
 
   test("a tool call cut off mid-stream restarts instead of being continued", async () => {
@@ -455,7 +505,10 @@ describe("runTurnCore with a timing-out provider", () => {
       calls++;
       if (calls === 1) {
         yield { type: "text", delta: "Let me look. " };
-        yield { type: "tool_call", call: { id: "c1", name: "unknown_tool", arguments: '{"path":' } };
+        yield {
+          type: "tool_call",
+          call: { id: "c1", name: "unknown_tool", arguments: '{"path":' },
+        };
         throw new TruncatedStreamError("m");
       }
       yield { type: "text", delta: "Done." };
@@ -474,7 +527,9 @@ describe("runTurnCore with a timing-out provider", () => {
     // a restart: the partial text and the half-received call are dropped, and
     // the request is the original one — NOT an assistant prefill
     expect(requests[1]!.some((m) => m.role === "assistant")).toBe(false);
-    const replies = allMessages(s.id).filter((m) => m.role === "assistant" && m.content);
+    const replies = allMessages(s.id).filter(
+      (m) => m.role === "assistant" && m.content,
+    );
     expect(replies).toHaveLength(1);
     expect(replies[0].content).toBe("Done.");
   }, 30_000);
@@ -505,12 +560,17 @@ describe("runTurnCore with a timing-out provider", () => {
       events.push(ev);
       if (ev.type === "retry") break; // one retry event is enough; don't sit out 30s
     }
-    const retry = events.find((e) => e.type === "retry") as { delay_ms: number } | undefined;
+    const retry = events.find((e) => e.type === "retry") as
+      { delay_ms: number } | undefined;
     expect(retry).toBeTruthy();
     expect(retry!.delay_ms).toBe(30_000); // the header, not our own 1s
     expect(Date.now() - t0).toBeLessThan(5_000); // we asserted without waiting it out
     // and the classifier reads the header into the error
-    const pe = classifyProviderError({ statusCode: 429, message: "429", responseHeaders: { "retry-after": "30" } });
+    const pe = classifyProviderError({
+      statusCode: 429,
+      message: "429",
+      responseHeaders: { "retry-after": "30" },
+    });
     expect(pe.retryAfterMs).toBe(30_000);
   }, 30_000);
 
@@ -518,7 +578,9 @@ describe("runTurnCore with a timing-out provider", () => {
     // 1s, 2s, 4s, 8s, 16s, 32s, then the 60s ceiling — a quota window resetting
     // takes longer than 8s, which is what the old ceiling could never wait out.
     const { classifyProviderError } = await import("../src/core/errors.ts");
-    expect(classifyProviderError(new Error("429 rate limit")).retryAfterMs).toBeUndefined();
+    expect(
+      classifyProviderError(new Error("429 rate limit")).retryAfterMs,
+    ).toBeUndefined();
     // the ceiling itself lives in turn.ts; assert the shape the loop computes
     const ceiling = Math.min(60_000, 1_000 * 2 ** 10);
     expect(ceiling).toBe(60_000);

@@ -42,7 +42,7 @@ Tool calls, thoughts, token usage and compaction stream as native ACP updates;
 ## As a client
 
 `task` delegates to another agent — by default a spawned `fox --acp` child with
-the *full* tool registry, in its own process and its own session, or any agent
+the _full_ tool registry, in its own process and its own session, or any agent
 named in `[agents.*]` with a `command`.
 
 The client side reflects fox-agent's own posture rather than a generic host's:

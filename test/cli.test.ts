@@ -46,7 +46,11 @@ function runCli(args: string[], env: Record<string, string> = {}) {
       ...env,
     },
   });
-  return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+  return {
+    code: p.exitCode,
+    out: p.stdout.toString(),
+    err: p.stderr.toString(),
+  };
 }
 
 describe("headless slash commands", () => {
@@ -55,7 +59,9 @@ describe("headless slash commands", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("nothing to prune");
     // the giveaway that it was sent as a prompt would be a provider error
-    expect(r.out + r.err).not.toMatch(/ECONNREFUSED|fetch failed|Unable to connect/i);
+    expect(r.out + r.err).not.toMatch(
+      /ECONNREFUSED|fetch failed|Unable to connect/i,
+    );
   }, 30_000);
 
   test("-p '/help' lists /prune", () => {
@@ -86,11 +92,16 @@ describe("headless slash commands", () => {
     // the mirror image of the case above: proves the routing is a slash-only
     // branch and not an accidental short-circuit of every -p. Retries off, or
     // the backoff loop would keep hammering the closed port until the timeout.
-    const r = runCli(["-p", "hello"], { FOX_AGENT_RETRY_LIMIT: "0", FOX_AGENT_REQUEST_TIMEOUT_MS: "2000" });
+    const r = runCli(["-p", "hello"], {
+      FOX_AGENT_RETRY_LIMIT: "0",
+      FOX_AGENT_REQUEST_TIMEOUT_MS: "2000",
+    });
     expect(r.code).toBe(1);
     // a provider-level failure, reported by the CLI's error block (not a stack,
     // not "unknown command") — and with the next-step hint
-    expect(r.err).toMatch(/provider timed out|ECONNREFUSED|fetch failed|Unable to connect|unknown provider/i);
+    expect(r.err).toMatch(
+      /provider timed out|ECONNREFUSED|fetch failed|Unable to connect|unknown provider/i,
+    );
     expect(r.err).toContain("fox-agent: ");
     expect(r.err).not.toContain("unknown command");
     expect(r.err).not.toMatch(/\n\s+at .*:\d+:\d+/);
@@ -177,8 +188,14 @@ describe("config failures are one-liners", () => {
 describe("argv parsing", () => {
   test("subcommand flags reach their handler instead of dying in the parser", async () => {
     const { parseArgv } = await import("../src/cli.ts");
-    expect(parseArgv(["upgrade", "--beta"]).rest).toEqual(["upgrade", "--beta"]);
-    expect(parseArgv(["upgrade", "--help"]).rest).toEqual(["upgrade", "--help"]);
+    expect(parseArgv(["upgrade", "--beta"]).rest).toEqual([
+      "upgrade",
+      "--beta",
+    ]);
+    expect(parseArgv(["upgrade", "--help"]).rest).toEqual([
+      "upgrade",
+      "--help",
+    ]);
     expect(parseArgv(["ls", "--help"]).rest).toEqual(["ls", "--help"]);
     expect(parseArgv(["-p", "x"]).flags.get("print")).toBe("x");
     expect(parseArgv(["json", "-p", "x"]).flags.get("json")).toBe(true);
@@ -190,8 +207,14 @@ describe("argv parsing", () => {
   // nothing and the working ones were unreachable.
   test("the compaction-rail flags the app reads are the ones the parser accepts", async () => {
     const { parseArgv } = await import("../src/cli.ts");
-    expect(parseArgv(["--compact-warn-at", "0.7"]).flags.get("compact-warn-at")).toBe("0.7");
-    expect(parseArgv(["--compact-ctx-only-at", "0.95"]).flags.get("compact-ctx-only-at")).toBe("0.95");
+    expect(
+      parseArgv(["--compact-warn-at", "0.7"]).flags.get("compact-warn-at"),
+    ).toBe("0.7");
+    expect(
+      parseArgv(["--compact-ctx-only-at", "0.95"]).flags.get(
+        "compact-ctx-only-at",
+      ),
+    ).toBe("0.95");
     // the dead spelling is gone; it must not be silently accepted again
     expect(() => parseArgv(["--compact-at", "0.7"])).toThrow();
   });
@@ -208,7 +231,9 @@ describe("argv parsing", () => {
 
   test("misplaced subcommand flags explain the fix and stay plain when piped", async () => {
     const { parseArgv } = await import("../src/cli.ts");
-    expect(() => parseArgv(["--beta", "upgrade"])).toThrow("flags for a subcommand go after it: fox upgrade --beta");
+    expect(() => parseArgv(["--beta", "upgrade"])).toThrow(
+      "flags for a subcommand go after it: fox upgrade --beta",
+    );
     const r = runCli(["--beta", "upgrade"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("fox-agent: unknown flag --beta for fox");
@@ -222,7 +247,9 @@ describe("argv parsing", () => {
     const msg = "unknown command 'upgrad'\n  did you mean 'fox upgrade'?";
     expect(formatErr(msg, false)).toBe(`fox-agent: ${msg}`);
     const colored = formatErr(msg, true);
-    expect(colored).toStartWith("\x1b[1;31mfox-agent:\x1b[0m unknown command 'upgrad'");
+    expect(colored).toStartWith(
+      "\x1b[1;31mfox-agent:\x1b[0m unknown command 'upgrad'",
+    );
     expect(colored).toContain("\x1b[2m  did you mean 'fox upgrade'?\x1b[0m");
     expect(formatErr("fox-agent: boom", false)).toBe("fox-agent: boom");
   });
@@ -343,14 +370,26 @@ describe("session selection from the CLI", () => {
 
   test("malformed flag values name the flag and what it accepts", async () => {
     const { parseArgv } = await import("../src/cli.ts");
-    expect(() => parseArgv(["--model"])).toThrow(/--model needs a value \(e\.g\. --model <value>\)/);
-    expect(() => parseArgv(["--compact-warn-at", "2"])).toThrow(/--compact-warn-at expects a fraction between 0 and 1, got '2'/);
-    expect(() => parseArgv(["--compact-ctx-only-at", "0"])).toThrow(/expects a fraction between 0 and 1/);
-    expect(() => parseArgv(["--max-steps", "abc"])).toThrow(/--max-steps expects a whole number, got 'abc'/);
-    expect(() => parseArgv(["--retry-limit", "-1"])).toThrow(/--retry-limit expects a non-negative number, got '-1'/);
+    expect(() => parseArgv(["--model"])).toThrow(
+      /--model needs a value \(e\.g\. --model <value>\)/,
+    );
+    expect(() => parseArgv(["--compact-warn-at", "2"])).toThrow(
+      /--compact-warn-at expects a fraction between 0 and 1, got '2'/,
+    );
+    expect(() => parseArgv(["--compact-ctx-only-at", "0"])).toThrow(
+      /expects a fraction between 0 and 1/,
+    );
+    expect(() => parseArgv(["--max-steps", "abc"])).toThrow(
+      /--max-steps expects a whole number, got 'abc'/,
+    );
+    expect(() => parseArgv(["--retry-limit", "-1"])).toThrow(
+      /--retry-limit expects a non-negative number, got '-1'/,
+    );
     const badFraction = runCli(["--compact-warn-at", "2", "-p", "/usage"]);
     expect(badFraction.code).toBe(1);
-    expect(badFraction.err).toContain("--compact-warn-at expects a fraction between 0 and 1");
+    expect(badFraction.err).toContain(
+      "--compact-warn-at expects a fraction between 0 and 1",
+    );
     expect(badFraction.err).toContain("for example --compact-warn-at 0.8");
     expect(badFraction.err).not.toContain("\x1b[");
   }, 30_000);
@@ -364,40 +403,89 @@ describe("session selection from the CLI", () => {
 
   test("error hints attach to the known failure shapes and stay plain", async () => {
     const { formatErr, hintsFor } = await import("../src/cli/err.ts");
-    const noKey = formatErr("no API key configured — use /login, or set FOX_AGENT_API_KEY", false);
+    const noKey = formatErr(
+      "no API key configured — use /login, or set FOX_AGENT_API_KEY",
+      false,
+    );
     expect(noKey).toContain("fox-agent: no API key configured");
-    expect(hintsFor("no API key configured — use /login, or set FOX_AGENT_API_KEY")).toHaveLength(0);
-    expect(hintsFor("no API key configured")).toContain("run /login inside a session, or export FOX_AGENT_API_KEY");
-    expect(hintsFor("invalid api key")).toContain("check the API key and profile with /login");
-    expect(hintsFor("a turn is already running for this session")).toContain("wait for it to finish, or fork the session with /fork");
+    expect(
+      hintsFor("no API key configured — use /login, or set FOX_AGENT_API_KEY"),
+    ).toHaveLength(0);
+    expect(hintsFor("no API key configured")).toContain(
+      "run /login inside a session, or export FOX_AGENT_API_KEY",
+    );
+    expect(hintsFor("invalid api key")).toContain(
+      "check the API key and profile with /login",
+    );
+    expect(hintsFor("a turn is already running for this session")).toContain(
+      "wait for it to finish, or fork the session with /fork",
+    );
     expect(hintsFor("the owner daemon restarted mid-turn")).toContain(
       "restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0",
     );
-    expect(hintsFor("fetch failed: ECONNREFUSED")).toContain("check baseUrl / FOX_AGENT_BASE_URL and your network");
-    expect(hintsFor("unknown flag --beta for fox\n  known flags: --request-timeout-ms, --model")).toHaveLength(0);
+    expect(hintsFor("fetch failed: ECONNREFUSED")).toContain(
+      "check baseUrl / FOX_AGENT_BASE_URL and your network",
+    );
+    expect(
+      hintsFor(
+        "unknown flag --beta for fox\n  known flags: --request-timeout-ms, --model",
+      ),
+    ).toHaveLength(0);
     const block = formatErr("no API key configured", false);
-    expect(block).toBe("fox-agent: no API key configured\n  run /login inside a session, or export FOX_AGENT_API_KEY");
+    expect(block).toBe(
+      "fox-agent: no API key configured\n  run /login inside a session, or export FOX_AGENT_API_KEY",
+    );
     expect(block).not.toContain("\x1b[");
     const colorBlock = formatErr("no API key configured", true);
-    expect(colorBlock).toStartWith("\x1b[1;31mfox-agent:\x1b[0m no API key configured");
-    expect(colorBlock).toContain("\x1b[2m  run /login inside a session, or export FOX_AGENT_API_KEY\x1b[0m");
+    expect(colorBlock).toStartWith(
+      "\x1b[1;31mfox-agent:\x1b[0m no API key configured",
+    );
+    expect(colorBlock).toContain(
+      "\x1b[2m  run /login inside a session, or export FOX_AGENT_API_KEY\x1b[0m",
+    );
   });
 
   test("`fox ls` renders an aligned table whose columns line up", async () => {
     const { formatSessionList } = await import("../src/commands.ts");
     const now = Date.now();
     const items = [
-      { index: 1, id: "sess_abcdef123456", label: "~/projects/fox-agent", title: null, cwd: "/x", model: "gpt-4o-mini", tokens: 1234, preview: "fix the tests", updatedAt: now - 180_000, current: true },
-      { index: 2, id: "sess_z9", label: "/tmp/work", title: null, cwd: "/tmp/work", model: "claude-sonnet-4", tokens: 987654, preview: "", updatedAt: now - 86_400_000, current: false },
+      {
+        index: 1,
+        id: "sess_abcdef123456",
+        label: "~/projects/fox-agent",
+        title: null,
+        cwd: "/x",
+        model: "gpt-4o-mini",
+        tokens: 1234,
+        preview: "fix the tests",
+        updatedAt: now - 180_000,
+        current: true,
+      },
+      {
+        index: 2,
+        id: "sess_z9",
+        label: "/tmp/work",
+        title: null,
+        cwd: "/tmp/work",
+        model: "claude-sonnet-4",
+        tokens: 987654,
+        preview: "",
+        updatedAt: now - 86_400_000,
+        current: false,
+      },
     ];
     const plain = formatSessionList(items);
     const rows = plain.split("\n");
     expect(rows).toHaveLength(2);
     // marker + id + age + tokens sit at the same column on both rows
     const colOf = (row: string, needle: string) => row.indexOf(needle);
-    expect(colOf(rows[1]!, "sess_z9")).toBe(colOf(rows[0]!, "sess_abcdef123456"));
+    expect(colOf(rows[1]!, "sess_z9")).toBe(
+      colOf(rows[0]!, "sess_abcdef123456"),
+    );
     expect(colOf(rows[1]!, "tok")).toBe(colOf(rows[0]!, "tok"));
-    expect(colOf(rows[1]!, "/tmp/work")).toBe(colOf(rows[0]!, "~/projects/fox-agent"));
+    expect(colOf(rows[1]!, "/tmp/work")).toBe(
+      colOf(rows[0]!, "~/projects/fox-agent"),
+    );
     expect(plain).not.toContain("\x1b[");
     const color = formatSessionList(items, { color: true });
     expect(color).toContain("\x1b[32m* 1\x1b[0m"); // green current marker
@@ -407,11 +495,15 @@ describe("session selection from the CLI", () => {
   });
 
   test("plugin output uses ASCII status markers and colors only when asked", async () => {
-    const { pluginListText, pluginInfoText, pluginSetEnabled } = await import("../src/commands.ts");
+    const { pluginListText, pluginInfoText, pluginSetEnabled } =
+      await import("../src/commands.ts");
     const cfgPath = join(home, "config.toml");
     writeFileSync(cfgPath, "");
     const { loadConfig } = await import("../src/core/config.ts");
-    const cfg = loadConfig({ cwd: work, configPath: cfgPath }, { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" });
+    const cfg = loadConfig(
+      { cwd: work, configPath: cfgPath },
+      { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" },
+    );
     const ctx = { config: cfg, configPath: cfgPath };
     const plainList = await pluginListText(ctx);
     expect(plainList).toContain("plugins (15 on, 0 off):");
@@ -422,11 +514,22 @@ describe("session selection from the CLI", () => {
     const off = await pluginSetEnabled(ctx, "pty", false);
     expect(off).toContain("· pty off");
     expect(off).not.toContain("\x1b[");
-    const listOff = await pluginListText({ config: loadConfig({ cwd: work, configPath: cfgPath }, {}), configPath: cfgPath });
+    const listOff = await pluginListText({
+      config: loadConfig({ cwd: work, configPath: cfgPath }, {}),
+      configPath: cfgPath,
+    });
     expect(listOff).toContain("· off");
     const coloredList = await pluginListText({ ...ctx, color: true });
     expect(coloredList).toContain("\x1b[32m✓ on");
-    const on = await pluginSetEnabled({ config: loadConfig({ cwd: work, configPath: cfgPath }, {}), configPath: cfgPath, color: true }, "pty", true);
+    const on = await pluginSetEnabled(
+      {
+        config: loadConfig({ cwd: work, configPath: cfgPath }, {}),
+        configPath: cfgPath,
+        color: true,
+      },
+      "pty",
+      true,
+    );
     expect(on).toContain("✓ pty on");
     expect(on).toContain("\x1b[32m");
   }, 30_000);
@@ -442,7 +545,9 @@ describe("session selection from the CLI", () => {
     expect(unknown.code).toBe(1);
     expect(unknown.err).toContain("unknown plugin action 'wat'");
     expect(unknown.err).toContain("available: on, off, add, rm, info");
-    const info = runCli(["plugin", "info", "pty"], { FOX_AGENT_CONFIG: emptyCfg });
+    const info = runCli(["plugin", "info", "pty"], {
+      FOX_AGENT_CONFIG: emptyCfg,
+    });
     expect(info.code).toBe(0);
     expect(info.out).toContain("bundled:pty — ✓ on");
     expect(info.out).not.toContain("\x1b[");
@@ -459,10 +564,18 @@ describe("session selection from the CLI", () => {
   test("help is organized into named sections with aligned columns and examples", () => {
     const r = runCli(["--help"]);
     expect(r.code).toBe(0);
-    for (const heading of ["usage", "common commands", "headless", "subcommands", "options", "environment", "examples"]) {
+    for (const heading of [
+      "usage",
+      "common commands",
+      "headless",
+      "subcommands",
+      "options",
+      "environment",
+      "examples",
+    ]) {
       expect(r.out).toContain(heading);
     }
-    expect(r.out).toContain("fox -p \"fix the tests\"");
+    expect(r.out).toContain('fox -p "fix the tests"');
     expect(r.out).toContain("fox -c 2");
     expect(r.out).toContain("fox ls");
     expect(r.out).toContain("fox help upgrade");
@@ -546,8 +659,12 @@ describe("session selection from the CLI", () => {
 
   test("--base-url rejects a non-URL at the command line instead of mid-turn", async () => {
     const { parseArgv } = await import("../src/cli.ts");
-    expect(() => parseArgv(["--base-url", "nope"])).toThrow(/--base-url expects an http\(s\) URL, got 'nope'/);
-    expect(parseArgv(["--base-url", "https://x.test/v1"]).flags.get("base-url")).toBe("https://x.test/v1");
+    expect(() => parseArgv(["--base-url", "nope"])).toThrow(
+      /--base-url expects an http\(s\) URL, got 'nope'/,
+    );
+    expect(
+      parseArgv(["--base-url", "https://x.test/v1"]).flags.get("base-url"),
+    ).toBe("https://x.test/v1");
     const r = runCli(["--base-url", "nope", "-p", "/usage"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("--base-url expects an http(s) URL");
@@ -568,13 +685,19 @@ describe("session selection from the CLI", () => {
   test("plugin management refusals exit 1 on stderr, not 0 on stdout", () => {
     const cfgPath = join(home, "plugin-refusal.toml");
     writeFileSync(cfgPath, "");
-    for (const args of [["plugin", "on", "notaplugin"], ["plugin", "info", "notaplugin"], ["plugin", "rm", "notaplugin"]]) {
+    for (const args of [
+      ["plugin", "on", "notaplugin"],
+      ["plugin", "info", "notaplugin"],
+      ["plugin", "rm", "notaplugin"],
+    ]) {
       const r = runCli(args, { FOX_AGENT_CONFIG: cfgPath });
       expect(r.code).toBe(1);
       expect(r.out).toBe("");
       expect(r.err).toContain("unknown plugin");
     }
-    const add = runCli(["plugin", "add", join(home, "missing-plugin.ts")], { FOX_AGENT_CONFIG: cfgPath });
+    const add = runCli(["plugin", "add", join(home, "missing-plugin.ts")], {
+      FOX_AGENT_CONFIG: cfgPath,
+    });
     expect(add.code).toBe(1);
     expect(add.out).toBe("");
     expect(add.err).toContain("cannot install");
@@ -595,7 +718,11 @@ describe("session selection from the CLI", () => {
     const prevOut = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
     const prevErr = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
     const prevNoColor = process.env.NO_COLOR;
-    const setTty = (stream: NodeJS.WriteStream) => Object.defineProperty(stream, "isTTY", { value: true, configurable: true });
+    const setTty = (stream: NodeJS.WriteStream) =>
+      Object.defineProperty(stream, "isTTY", {
+        value: true,
+        configurable: true,
+      });
     try {
       setTty(process.stdout);
       setTty(process.stderr);

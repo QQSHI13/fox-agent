@@ -10,17 +10,22 @@ mentioned, and every place it is actually used. That is a sharper question than
 `grep` can answer: `grep` finds text, a language server finds meaning.
 
 ```jsonc
-{ "query": "references", "file": "src/loop/turn.ts", "line": 120, "character": 18 }
+{
+  "query": "references",
+  "file": "src/loop/turn.ts",
+  "line": 120,
+  "character": 18,
+}
 ```
 
-| Query | What it answers | Extra args |
-|---|---|---|
-| `definition` | Where the symbol is defined | `line`, `character` |
-| `implementation` | Concrete implementations of an interface/abstract member | `line`, `character` |
-| `references` | Every real call site (`includeDeclaration` includes the decl) | `line`, `character` |
-| `hover` | Type and doc comment at a position | `line`, `character` |
-| `symbols` | File outline | — |
-| `workspace` | Project-wide symbol search | `name` |
+| Query            | What it answers                                               | Extra args          |
+| ---------------- | ------------------------------------------------------------- | ------------------- |
+| `definition`     | Where the symbol is defined                                   | `line`, `character` |
+| `implementation` | Concrete implementations of an interface/abstract member      | `line`, `character` |
+| `references`     | Every real call site (`includeDeclaration` includes the decl) | `line`, `character` |
+| `hover`          | Type and doc comment at a position                            | `line`, `character` |
+| `symbols`        | File outline                                                  | —                   |
+| `workspace`      | Project-wide symbol search                                    | `name`              |
 
 Positions are **1-based** line/character, matching `read` and `grep` output, so no
 offsets to convert.
@@ -30,7 +35,7 @@ offsets to convert.
 The first query on a project may take seconds (server cold start); later ones are
 fast because the server is kept warm, one per project root. Use `lsp` when:
 
-- `grep` returns a hundred mentions and you need the one that *binds*,
+- `grep` returns a hundred mentions and you need the one that _binds_,
 - you are renaming or refactoring and need every call site,
 - you want the type at a position without reading the surrounding fifty lines.
 

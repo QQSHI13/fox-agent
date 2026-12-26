@@ -65,7 +65,11 @@ function parseCallIds(raw: string | null): string[] {
   if (!Array.isArray(parsed)) return [];
   const ids: string[] = [];
   for (const c of parsed) {
-    if (c && typeof c === "object" && typeof (c as { id?: unknown }).id === "string") {
+    if (
+      c &&
+      typeof c === "object" &&
+      typeof (c as { id?: unknown }).id === "string"
+    ) {
       ids.push((c as { id: string }).id);
     }
   }
@@ -156,8 +160,12 @@ function repairOrphans(c: DisplayCache, nodes: DisplayNode[]) {
     }
   }
   for (const n of nodes) {
-    if (n.role === "tool" && n.tool_call_id) c.toolByCall.set(n.tool_call_id, n);
-    const orphan = n.role === "tool" && !!n.tool_call_id && !visibleCallIds.has(n.tool_call_id);
+    if (n.role === "tool" && n.tool_call_id)
+      c.toolByCall.set(n.tool_call_id, n);
+    const orphan =
+      n.role === "tool" &&
+      !!n.tool_call_id &&
+      !visibleCallIds.has(n.tool_call_id);
     n.orphan = orphan || undefined;
     n.deleted = !!n.hidden || orphan;
   }
@@ -205,7 +213,10 @@ export function dropDisplayCache(sessionId?: string): void {
 }
 
 /** Cached latest-`replace` content per seq, per session. */
-const replaceMaps = new Map<string, { stamp: string; map: Map<number, string> }>();
+const replaceMaps = new Map<
+  string,
+  { stamp: string; map: Map<number, string> }
+>();
 
 /**
  * The projected text of every replaced node: seq -> the newest `replace`
@@ -222,8 +233,13 @@ export function replacedContent(sessionId: string): Map<number, string> {
   const map = new Map<number, string>();
   for (const op of allOps(sessionId)) {
     try {
-      const p = JSON.parse(op.payload) as { kind?: string; id?: number; content?: string };
-      if (p.kind === "replace" && typeof p.id === "number") map.set(p.id, p.content ?? "");
+      const p = JSON.parse(op.payload) as {
+        kind?: string;
+        id?: number;
+        content?: string;
+      };
+      if (p.kind === "replace" && typeof p.id === "number")
+        map.set(p.id, p.content ?? "");
     } catch {
       /* skip a malformed op rather than fail the whole render */
     }
@@ -246,17 +262,29 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
     displays.delete(sessionId);
     displays.set(sessionId, c);
   } else {
-    c = { lastMsgSeq: 0, lastOpSeq: 0, nodes: [], bySeq: new Map(), visibleCalls: new Set(), toolByCall: new Map(), callsOf: new Map() };
+    c = {
+      lastMsgSeq: 0,
+      lastOpSeq: 0,
+      nodes: [],
+      bySeq: new Map(),
+      visibleCalls: new Set(),
+      toolByCall: new Map(),
+      callsOf: new Map(),
+    };
     displays.set(sessionId, c);
     evictDisplays(sessionId);
   }
 
-  const newMsgs = c.lastMsgSeq === 0 ? messageIndexRows(sessionId) : messageIndexRowsAfter(sessionId, c.lastMsgSeq);
+  const newMsgs =
+    c.lastMsgSeq === 0
+      ? messageIndexRows(sessionId)
+      : messageIndexRowsAfter(sessionId, c.lastMsgSeq);
   for (const row of newMsgs) {
     const n = nodeFromRow(row);
     c.nodes.push(n);
     c.bySeq.set(n.seq, n);
-    if (n.role === "tool" && n.tool_call_id) c.toolByCall.set(n.tool_call_id, n);
+    if (n.role === "tool" && n.tool_call_id)
+      c.toolByCall.set(n.tool_call_id, n);
     if (n.role === "assistant" && n.callIds.length && !n.hidden) {
       c.callsOf.set(n.seq, [...n.callIds]);
       if (!n.hidden) for (const cid of n.callIds) c.visibleCalls.add(cid);
@@ -265,7 +293,8 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
   }
 
   const hadNewMsgs = newMsgs.length > 0;
-  const newOps = c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
+  const newOps =
+    c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
   for (const row of newOps) {
     applyOp(c, JSON.parse(row.payload) as ViewOp, row.seq);
     if (row.seq > c.lastOpSeq) c.lastOpSeq = row.seq;

@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { composePluginManifests, type ManifestNode } from "../src/plugins/compose.ts";
-import { definePlugin, manifestPathFor, parsePluginManifest, type PluginManifest } from "../src/plugins/manifest.ts";
+import {
+  composePluginManifests,
+  type ManifestNode,
+} from "../src/plugins/compose.ts";
+import {
+  definePlugin,
+  manifestPathFor,
+  parsePluginManifest,
+  type PluginManifest,
+} from "../src/plugins/manifest.ts";
 import { definePlugin as definePluginFromSdk } from "../src/sdk.ts";
 
 describe("plugin manifest schema", () => {
@@ -22,7 +30,9 @@ describe("plugin manifest schema", () => {
     expect(parsed.manifest.entry).toBe("./plugin-ok.ts");
     expect(parsed.manifest.permissions).toEqual(["provider"]);
     expect(parsed.manifest.contributes.tools).toEqual(["ping"]);
-    expect(parsed.warnings).toEqual(["unknown manifest field 'futureField' - ignored"]);
+    expect(parsed.warnings).toEqual([
+      "unknown manifest field 'futureField' - ignored",
+    ]);
   });
 
   test("manifestOnly does not require an entry", () => {
@@ -72,7 +82,9 @@ describe("plugin manifest schema", () => {
 
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
-    expect(parsed.error).toContain("contributes.tools must be an array of strings");
+    expect(parsed.error).toContain(
+      "contributes.tools must be an array of strings",
+    );
   });
 
   test("rejects a missing entry on a code plugin", () => {
@@ -89,17 +101,25 @@ describe("plugin manifest schema", () => {
   });
 
   test("resolves file and directory manifest paths", () => {
-    expect(manifestPathFor("/tmp/mytools.ts")).toBe(join("/tmp", "mytools.plugin.json"));
-    expect(manifestPathFor("/tmp/mytools")).toBe(join("/tmp", "mytools", "plugin.json"));
+    expect(manifestPathFor("/tmp/mytools.ts")).toBe(
+      join("/tmp", "mytools.plugin.json"),
+    );
+    expect(manifestPathFor("/tmp/mytools")).toBe(
+      join("/tmp", "mytools", "plugin.json"),
+    );
   });
 
   test("treats a dotted path without a module extension as a directory", () => {
-    expect(manifestPathFor("/tmp/my.tools")).toBe(join("/tmp/my.tools", "plugin.json"));
+    expect(manifestPathFor("/tmp/my.tools")).toBe(
+      join("/tmp/my.tools", "plugin.json"),
+    );
   });
 
   test("recognizes module extensions as file entries", () => {
     for (const ext of [".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".cjs"]) {
-      expect(manifestPathFor(`/tmp/mytools${ext}`)).toBe(join("/tmp", "mytools.plugin.json"));
+      expect(manifestPathFor(`/tmp/mytools${ext}`)).toBe(
+        join("/tmp", "mytools.plugin.json"),
+      );
     }
   });
 
@@ -170,7 +190,9 @@ describe("plugin manifest schema", () => {
     });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(Object.keys(parsed.manifest.contributes).sort()).toEqual(Object.keys(all).sort());
+    expect(Object.keys(parsed.manifest.contributes).sort()).toEqual(
+      Object.keys(all).sort(),
+    );
 
     const invalid = parsePluginManifest({
       id: "fixture",
@@ -182,25 +204,48 @@ describe("plugin manifest schema", () => {
     expect(invalid.ok).toBe(true);
     if (!invalid.ok) return;
     expect(invalid.manifest.contributes).not.toHaveProperty("gadgets");
-    expect(invalid.warnings).toContain("unknown contribution kind 'gadgets' - ignored");
+    expect(invalid.warnings).toContain(
+      "unknown contribution kind 'gadgets' - ignored",
+    );
   });
 
   test("rejects malformed fields and warns on unknown contribution kinds", () => {
     // One row per rejected shape: each differs from the valid base by a single
     // field, so a failure names the validation rule that stopped enforcing.
-    const valid = { id: "fixture", version: "1.0.0", entry: "./x.ts", permissions: [], contributes: {} };
+    const valid = {
+      id: "fixture",
+      version: "1.0.0",
+      entry: "./x.ts",
+      permissions: [],
+      contributes: {},
+    };
     const cases: (
       | { patch: Record<string, unknown>; error: string }
       | { patch: Record<string, unknown>; warning: string }
     )[] = [
       { patch: { id: "bad id!" }, error: "id must be a non-empty string" },
-      { patch: { version: "1.0" }, error: "version must be a semantic version string" },
+      {
+        patch: { version: "1.0" },
+        error: "version must be a semantic version string",
+      },
       { patch: { permissions: {} }, error: "permissions must be an array" },
       { patch: { contributes: [] }, error: "contributes must be an object" },
-      { patch: { contributes: { gadgets: ["x"] } }, warning: "unknown contribution kind 'gadgets' - ignored" },
-      { patch: { dependencies: "ghost" }, error: "dependencies must be an array of strings" },
-      { patch: { dependencies: ["ok", 4] }, error: "dependencies must be an array of strings" },
-      { patch: { activation: "sometimes" }, error: "activation must be startup" },
+      {
+        patch: { contributes: { gadgets: ["x"] } },
+        warning: "unknown contribution kind 'gadgets' - ignored",
+      },
+      {
+        patch: { dependencies: "ghost" },
+        error: "dependencies must be an array of strings",
+      },
+      {
+        patch: { dependencies: ["ok", 4] },
+        error: "dependencies must be an array of strings",
+      },
+      {
+        patch: { activation: "sometimes" },
+        error: "activation must be startup",
+      },
       { patch: { api: "  " }, error: "api must be a non-empty string" },
       { patch: { configSchema: [] }, error: "configSchema must be an object" },
     ];
@@ -233,7 +278,11 @@ describe("plugin manifest schema", () => {
   });
 });
 
-function node(id: string, extra: Partial<PluginManifest> = {}, bundled = false): ManifestNode {
+function node(
+  id: string,
+  extra: Partial<PluginManifest> = {},
+  bundled = false,
+): ManifestNode {
   const parsed = parsePluginManifest({
     id,
     version: "1.0.0",
@@ -255,13 +304,19 @@ describe("plugin manifest composition", () => {
     ]);
 
     expect(result.errors).toEqual([]);
-    expect(result.order.map((n) => n.manifest.id)).toEqual(["bundled-a", "external-a", "external-b"]);
+    expect(result.order.map((n) => n.manifest.id)).toEqual([
+      "bundled-a",
+      "external-a",
+      "external-b",
+    ]);
   });
 
   test("rejects duplicate plugin IDs", () => {
     const result = composePluginManifests([node("same"), node("same")]);
     expect(result.order).toEqual([]);
-    expect(result.errors.some((e) => e.includes("duplicate plugin id 'same'"))).toBe(true);
+    expect(
+      result.errors.some((e) => e.includes("duplicate plugin id 'same'")),
+    ).toBe(true);
   });
 
   test("rejects duplicate contribution IDs", () => {
@@ -271,7 +326,11 @@ describe("plugin manifest composition", () => {
     ]);
 
     expect(result.order).toEqual([]);
-    expect(result.errors.some((e) => e.includes("duplicate contribution 'tools:ping'"))).toBe(true);
+    expect(
+      result.errors.some((e) =>
+        e.includes("duplicate contribution 'tools:ping'"),
+      ),
+    ).toBe(true);
   });
 
   test("allows two plugins to contribute the same lifecycle hook", () => {
@@ -279,8 +338,12 @@ describe("plugin manifest composition", () => {
     // this rule, a normal two-plugin install could fail composition closed and
     // disable every external plugin.
     const result = composePluginManifests([
-      node("one", { contributes: { hooks: ["beforeLLMCall"], tools: ["one_tool"] } }),
-      node("two", { contributes: { hooks: ["beforeLLMCall"], tools: ["two_tool"] } }),
+      node("one", {
+        contributes: { hooks: ["beforeLLMCall"], tools: ["one_tool"] },
+      }),
+      node("two", {
+        contributes: { hooks: ["beforeLLMCall"], tools: ["two_tool"] },
+      }),
     ]);
 
     expect(result.errors).toEqual([]);
@@ -288,11 +351,17 @@ describe("plugin manifest composition", () => {
   });
 
   test("rejects missing dependencies and self dependencies", () => {
-    const missing = composePluginManifests([node("a", { dependencies: ["ghost"] })]);
-    expect(missing.errors.some((e) => e.includes("unknown dependency 'ghost'"))).toBe(true);
+    const missing = composePluginManifests([
+      node("a", { dependencies: ["ghost"] }),
+    ]);
+    expect(
+      missing.errors.some((e) => e.includes("unknown dependency 'ghost'")),
+    ).toBe(true);
 
     const self = composePluginManifests([node("a", { dependencies: ["a"] })]);
-    expect(self.errors.some((e) => e.includes("plugin 'a' cannot depend on itself"))).toBe(true);
+    expect(
+      self.errors.some((e) => e.includes("plugin 'a' cannot depend on itself")),
+    ).toBe(true);
   });
 
   test("rejects dependency cycles and emits no load order", () => {
@@ -302,7 +371,9 @@ describe("plugin manifest composition", () => {
     ]);
 
     expect(result.order).toEqual([]);
-    expect(result.errors.some((e) => e.includes("dependency cycle"))).toBe(true);
+    expect(result.errors.some((e) => e.includes("dependency cycle"))).toBe(
+      true,
+    );
   });
 
   test("stable order preserves config order among unrelated external plugins", () => {
@@ -312,14 +383,18 @@ describe("plugin manifest composition", () => {
   });
 
   test("exposes a queryable contribution ownership map", () => {
-    const result = composePluginManifests([node("owner-id", { contributes: { tools: ["ping"] } })]);
+    const result = composePluginManifests([
+      node("owner-id", { contributes: { tools: ["ping"] } }),
+    ]);
 
     expect(result.errors).toEqual([]);
     expect(result.contributions.get("tools:ping")).toBe("owner-id");
   });
 
   test("rejects a contribution declared twice by one manifest, naming one owner", () => {
-    const result = composePluginManifests([node("one", { contributes: { tools: ["ping", "ping"] } })]);
+    const result = composePluginManifests([
+      node("one", { contributes: { tools: ["ping", "ping"] } }),
+    ]);
 
     expect(result.order).toEqual([]);
     const error = result.errors.find((e) => e.includes("tools:ping")) ?? "";

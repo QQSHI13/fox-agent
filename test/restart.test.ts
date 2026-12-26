@@ -11,7 +11,15 @@
  * pinned is the command line it would run.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { restartArgv, restartArgvFrom, daemonArgv, POOL_FLAG, canRestart, requestRestart, setRestartHandler } from "../src/core/restart.ts";
+import {
+  restartArgv,
+  restartArgvFrom,
+  daemonArgv,
+  POOL_FLAG,
+  canRestart,
+  requestRestart,
+  setRestartHandler,
+} from "../src/core/restart.ts";
 
 afterEach(() => setRestartHandler(null));
 
@@ -28,27 +36,35 @@ function withArgv<T>(argv: string[], fn: () => T): T {
 
 describe("restartArgv", () => {
   test("resumes the same session", () => {
-    const { args } = withArgv(["bun", "src/cli.ts"], () => restartArgv("sess123"));
+    const { args } = withArgv(["bun", "src/cli.ts"], () =>
+      restartArgv("sess123"),
+    );
     expect(args.slice(-2)).toEqual(["-c", "sess123"]);
   });
 
   test("an existing session selector is replaced, never duplicated", () => {
     // Two `-c` pairs would be ambiguous, and the later one is not guaranteed to
     // win — so the restart could resume the session the user just left.
-    const { args } = withArgv(["bun", "src/cli.ts", "-c", "old"], () => restartArgv("new"));
+    const { args } = withArgv(["bun", "src/cli.ts", "-c", "old"], () =>
+      restartArgv("new"),
+    );
     expect(args.filter((a) => a === "-c")).toHaveLength(1);
     expect(args.slice(-2)).toEqual(["-c", "new"]);
     expect(args).not.toContain("old");
   });
 
   test("a bare -c (resume newest) is dropped, not left dangling", () => {
-    const { args } = withArgv(["bun", "src/cli.ts", "-c"], () => restartArgv("s"));
+    const { args } = withArgv(["bun", "src/cli.ts", "-c"], () =>
+      restartArgv("s"),
+    );
     expect(args.filter((a) => a === "-c")).toHaveLength(1);
     expect(args.slice(-2)).toEqual(["-c", "s"]);
   });
 
   test("a --continue selector is replaced the same way", () => {
-    const { args } = withArgv(["bun", "src/cli.ts", "--continue", "old"], () => restartArgv("s"));
+    const { args } = withArgv(["bun", "src/cli.ts", "--continue", "old"], () =>
+      restartArgv("s"),
+    );
     expect(args).not.toContain("--continue");
     expect(args.slice(-2)).toEqual(["-c", "s"]);
   });
@@ -56,7 +72,10 @@ describe("restartArgv", () => {
   test("other flags survive, so the restarted process matches the original", () => {
     // A --config override is the case that matters: dropping it would silently
     // read a different config file after the restart.
-    const { args } = withArgv(["bun", "src/cli.ts", "--config", "/tmp/x.toml", "--trust"], () => restartArgv("s"));
+    const { args } = withArgv(
+      ["bun", "src/cli.ts", "--config", "/tmp/x.toml", "--trust"],
+      () => restartArgv("s"),
+    );
     expect(args).toContain("--config");
     expect(args).toContain("/tmp/x.toml");
     expect(args).toContain("--trust");
@@ -64,12 +83,16 @@ describe("restartArgv", () => {
 
   test("a flag value that looks like a selector is not eaten", () => {
     // `-c` only consumes a following non-flag token, so a value stays put.
-    const { args } = withArgv(["bun", "src/cli.ts", "--theme", "dark"], () => restartArgv("s"));
+    const { args } = withArgv(["bun", "src/cli.ts", "--theme", "dark"], () =>
+      restartArgv("s"),
+    );
     expect(args).toContain("dark");
   });
 
   test("the program prefix is not repeated for a from-source run", () => {
-    const { command, args } = withArgv(["bun", "src/cli.ts", "-c", "x"], () => restartArgv("s"));
+    const { command, args } = withArgv(["bun", "src/cli.ts", "-c", "x"], () =>
+      restartArgv("s"),
+    );
     // From source, execPath is bun and the script path leads the args — exactly
     // once, or the relaunch would try to run the CLI as its own argument.
     expect(command).toBe(process.execPath);
@@ -107,11 +130,29 @@ describe("daemonArgv", () => {
  * tests pin the slicing so it cannot regress to depending on the mode.
  */
 describe("both run modes slice the program prefix correctly", () => {
-  const COMPILED_ARGV = ["bun", "/$bunfs/root/fox", "--config", "/tmp/x.toml", "-c", "old"];
-  const SOURCE_ARGV = ["/home/u/.bun/bin/bun", "/home/u/fox/src/cli.ts", "--config", "/tmp/x.toml", "-c", "old"];
+  const COMPILED_ARGV = [
+    "bun",
+    "/$bunfs/root/fox",
+    "--config",
+    "/tmp/x.toml",
+    "-c",
+    "old",
+  ];
+  const SOURCE_ARGV = [
+    "/home/u/.bun/bin/bun",
+    "/home/u/fox/src/cli.ts",
+    "--config",
+    "/tmp/x.toml",
+    "-c",
+    "old",
+  ];
 
   test("compiled: the virtual bunfs path never reaches the relaunch", () => {
-    const { command, args } = restartArgvFrom(COMPILED_ARGV, { command: "/usr/local/bin/fox", args: [] }, "sess1");
+    const { command, args } = restartArgvFrom(
+      COMPILED_ARGV,
+      { command: "/usr/local/bin/fox", args: [] },
+      "sess1",
+    );
     expect(command).toBe("/usr/local/bin/fox");
     expect(args.join(" ")).not.toContain("$bunfs");
     // the user's real flags survive, plus exactly one resume selector
@@ -119,30 +160,49 @@ describe("both run modes slice the program prefix correctly", () => {
   });
 
   test("source: the script path leads the args exactly once", () => {
-    const { command, args } = restartArgvFrom(SOURCE_ARGV, { command: "/home/u/.bun/bin/bun", args: ["/home/u/fox/src/cli.ts"] }, "sess1");
+    const { command, args } = restartArgvFrom(
+      SOURCE_ARGV,
+      { command: "/home/u/.bun/bin/bun", args: ["/home/u/fox/src/cli.ts"] },
+      "sess1",
+    );
     expect(command).toBe("/home/u/.bun/bin/bun");
-    expect(args).toEqual(["/home/u/fox/src/cli.ts", "--config", "/tmp/x.toml", "-c", "sess1"]);
+    expect(args).toEqual([
+      "/home/u/fox/src/cli.ts",
+      "--config",
+      "/tmp/x.toml",
+      "-c",
+      "sess1",
+    ]);
     expect(args.filter((a) => a.endsWith("cli.ts"))).toHaveLength(1);
   });
 
   test("both modes agree on the user arguments", () => {
     // The invariant that was violated: whatever the program prefix looks like,
     // the arguments the user typed are the same list.
-    const compiled = restartArgvFrom(COMPILED_ARGV, { command: "fox", args: [] }, "s");
-    const source = restartArgvFrom(SOURCE_ARGV, { command: "bun", args: ["cli.ts"] }, "s");
+    const compiled = restartArgvFrom(
+      COMPILED_ARGV,
+      { command: "fox", args: [] },
+      "s",
+    );
+    const source = restartArgvFrom(
+      SOURCE_ARGV,
+      { command: "bun", args: ["cli.ts"] },
+      "s",
+    );
     const compiledUser = compiled.args.slice(0); // no program prefix
     const sourceUser = source.args.slice(1); // drop the script path
     expect(compiledUser).toEqual(sourceUser);
   });
 });
 
-
 describe("the restart door", () => {
   test("no host registered: canRestart is false and the refusal is explainable", () => {
     // A piped run or a test has no TUI to tear down, so it must say so rather
     // than exec from under the caller.
     expect(canRestart()).toBe(false);
-    expect(requestRestart("s")).toBe("restart is not available in this front end");
+    expect(requestRestart("s")).toBe(
+      "restart is not available in this front end",
+    );
   });
 
   test("a registered host receives the session and can refuse", () => {

@@ -14,7 +14,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
-const SDK_SERVER = join(import.meta.dir, "..", "node_modules", "@modelcontextprotocol", "sdk", "dist", "esm", "server", "index.js");
+const SDK_SERVER = join(
+  import.meta.dir,
+  "..",
+  "node_modules",
+  "@modelcontextprotocol",
+  "sdk",
+  "dist",
+  "esm",
+  "server",
+  "index.js",
+);
 const CAN_RUN = existsSync(SDK_SERVER);
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -102,7 +112,6 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
   while (Date.now() < deadline && !cond()) await Bun.sleep(50);
 }
 
-
 /** Start the daemon as a real process and wait until it ANSWERS, not just
  *  until its socket file exists. The file appears at bind, but the first
  *  catalog/call can still race the daemon's request handling (and, under
@@ -120,7 +129,8 @@ async function startDaemon(sockPath: string): Promise<void> {
   const { poolMcpStatus } = await import("../src/mcp/pool.ts");
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
-    if (existsSync(sockPath) && (await poolMcpStatus(fixtureCfg())) !== null) return;
+    if (existsSync(sockPath) && (await poolMcpStatus(fixtureCfg())) !== null)
+      return;
     await Bun.sleep(25);
   }
   throw new Error("pool daemon never became ready");
@@ -140,8 +150,18 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(b).not.toBeNull();
     expect(a!.tools.has("mcp")).toBe(true);
 
-    const callA = await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "one" } }, {} as never);
-    const callB = await b!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "two" } }, {} as never);
+    const callA = await a!.tools
+      .get("mcp")!
+      .run(
+        { server: "fix", tool: "echo", arguments: { message: "one" } },
+        {} as never,
+      );
+    const callB = await b!.tools
+      .get("mcp")!
+      .run(
+        { server: "fix", tool: "echo", arguments: { message: "two" } },
+        {} as never,
+      );
     expect(callA).toMatchObject({ ok: true, output: "echo: one" });
     expect(callB).toMatchObject({ ok: true, output: "echo: two" });
 
@@ -158,14 +178,19 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     const a = await poolTools(fixtureCfg());
     expect(a).not.toBeNull();
     const events: { type: string; delta?: string }[] = [];
-    const res = await a!.tools.get("mcp")!.run({ server: "fix", tool: "progress" }, {
-      sessionId: "s",
-      cwd: process.cwd(),
-      callId: "call-1",
-      emit: (ev: unknown) => events.push(ev as { type: string; delta?: string }),
-    } as never);
+    const res = await a!.tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "progress" }, {
+        sessionId: "s",
+        cwd: process.cwd(),
+        callId: "call-1",
+        emit: (ev: unknown) =>
+          events.push(ev as { type: string; delta?: string }),
+      } as never);
     expect(res).toMatchObject({ ok: true, output: "progress: done" });
-    const deltas = events.filter((e) => e.type === "tool_output").map((e) => e.delta ?? "");
+    const deltas = events
+      .filter((e) => e.type === "tool_output")
+      .map((e) => e.delta ?? "");
     expect(deltas.join("")).toContain("step one");
     expect(deltas.join("")).toContain("step two");
   }, 60_000);
@@ -177,12 +202,21 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     const sockPath = poolSocketPath();
     await startDaemon(sockPath);
     const a = await poolTools(fixtureCfg());
-    const before = await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "before" } }, {} as never);
+    const before = await a!.tools
+      .get("mcp")!
+      .run(
+        { server: "fix", tool: "echo", arguments: { message: "before" } },
+        {} as never,
+      );
     expect(before).toMatchObject({ ok: true, output: "echo: before" });
 
     // kill whoever actually serves the socket — the module-level handle may be
     // an EADDRINUSE loser that exited the moment another test's daemon won the bind
-    const pids = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim().split("\n").filter(Boolean);
+    const pids = Bun.spawnSync(["pgrep", "-f", sockPath])
+      .stdout.toString()
+      .trim()
+      .split("\n")
+      .filter(Boolean);
     expect(pids.length).toBeGreaterThan(0);
     for (const pid of pids) {
       try {
@@ -201,7 +235,12 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // reconnecting (a fresh daemon also proves the call re-dials on demand)
     await startDaemon(sockPath);
 
-    const after = await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "after" } }, {} as never);
+    const after = await a!.tools
+      .get("mcp")!
+      .run(
+        { server: "fix", tool: "echo", arguments: { message: "after" } },
+        {} as never,
+      );
     expect(after).toMatchObject({ ok: true, output: "echo: after" });
   }, 60_000);
 
@@ -210,16 +249,36 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     await startDaemon(poolSocketPath());
     const v1 = { fix: { command: process.execPath, args: FIXTURE_ARGS } };
     const a = await poolTools(v1);
-    expect(await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "v1" } }, {} as never)).toMatchObject({
+    expect(
+      await a!.tools
+        .get("mcp")!
+        .run(
+          { server: "fix", tool: "echo", arguments: { message: "v1" } },
+          {} as never,
+        ),
+    ).toMatchObject({
       ok: true,
       output: "echo: v1",
     });
     expect(fixtureProcs()).toBe(1);
 
     // same name, different config: the slot's child is replaced, not joined
-    const v2 = { fix: { command: process.execPath, args: FIXTURE_ARGS, env: { FOX_POOL_TEST_MARKER: "2" } } };
+    const v2 = {
+      fix: {
+        command: process.execPath,
+        args: FIXTURE_ARGS,
+        env: { FOX_POOL_TEST_MARKER: "2" },
+      },
+    };
     const b = await poolTools(v2);
-    expect(await b!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "v2" } }, {} as never)).toMatchObject({
+    expect(
+      await b!.tools
+        .get("mcp")!
+        .run(
+          { server: "fix", tool: "echo", arguments: { message: "v2" } },
+          {} as never,
+        ),
+    ).toMatchObject({
       ok: true,
       output: "echo: v2",
     });
@@ -231,7 +290,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // a mixed fleet: an old client binary must keep working against a new
     // daemon (and vice versa) without anyone restarting a healthy pool
     const net = await import("node:net");
-    const raw = (sockPath: string, msg: Record<string, unknown>): Promise<Record<string, unknown>> =>
+    const raw = (
+      sockPath: string,
+      msg: Record<string, unknown>,
+    ): Promise<Record<string, unknown>> =>
       new Promise((resolve, reject) => {
         const sock = net.connect(sockPath);
         let buf = "";
@@ -254,14 +316,25 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     const sockPath = poolSocketPath();
     await startDaemon(sockPath);
 
-    const legacy = (await raw(sockPath, { id: 1, method: "catalog", servers: fixtureCfg() })) as {
+    const legacy = (await raw(sockPath, {
+      id: 1,
+      method: "catalog",
+      servers: fixtureCfg(),
+    })) as {
       result?: { catalog?: Record<string, string[]> };
     };
     expect(Array.isArray(legacy.result?.catalog?.fix)).toBe(true);
     expect(typeof legacy.result!.catalog!.fix[0]).toBe("string");
 
-    const modern = (await raw(sockPath, { id: 2, method: "catalog", servers: fixtureCfg(), proto: 2 })) as {
-      result?: { catalog?: Record<string, { name: string; description: string }[]> };
+    const modern = (await raw(sockPath, {
+      id: 2,
+      method: "catalog",
+      servers: fixtureCfg(),
+      proto: 2,
+    })) as {
+      result?: {
+        catalog?: Record<string, { name: string; description: string }[]>;
+      };
     };
     expect(modern.result!.catalog!.fix[0].description).toBeTruthy();
   }, 60_000);
@@ -288,7 +361,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
 
     // instance B declares `fix` PLUS a second server. The daemon must
     // accumulate, not restart: `fix` is untouched, so its child count stays 1.
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
+    const both = {
+      ...fixtureCfg(),
+      fix2: { command: process.execPath, args: FIXTURE_ARGS },
+    };
     const b = await poolTools(both);
     expect(b).not.toBeNull();
     // two DIFFERENT server names => two children; the point is that `fix` was
@@ -296,9 +372,13 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(fixtureProcs()).toBe(2);
 
     // A caller only sees the servers ITS config declared.
-    const aCatalog = a!.tools.get("mcp")!.def.parameters as { properties: { server: { enum: string[] } } };
+    const aCatalog = a!.tools.get("mcp")!.def.parameters as {
+      properties: { server: { enum: string[] } };
+    };
     expect(aCatalog.properties.server.enum).toEqual(["fix"]);
-    const bCatalog = b!.tools.get("mcp")!.def.parameters as { properties: { server: { enum: string[] } } };
+    const bCatalog = b!.tools.get("mcp")!.def.parameters as {
+      properties: { server: { enum: string[] } };
+    };
     expect(bCatalog.properties.server.enum.sort()).toEqual(["fix", "fix2"]);
   }, 90_000);
 
@@ -310,14 +390,23 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     const sockPath = poolSocketPath();
     await startDaemon(sockPath);
 
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
+    const both = {
+      ...fixtureCfg(),
+      fix2: { command: process.execPath, args: FIXTURE_ARGS },
+    };
     await poolTools(both); // bring fix2 up in the pool
 
     const onlyFix = await poolTools(fixtureCfg());
-    const res = await onlyFix!.tools.get("mcp")!.run({ server: "fix2", tool: "echo", arguments: { message: "x" } }, {} as never);
+    const res = await onlyFix!.tools
+      .get("mcp")!
+      .run(
+        { server: "fix2", tool: "echo", arguments: { message: "x" } },
+        {} as never,
+      );
     // a tool may legally return a bare string; narrow so the assertions are
     // about the failure shape rather than an unchecked cast
-    if (typeof res === "string") throw new Error(`expected a ToolResult, got ${res}`);
+    if (typeof res === "string")
+      throw new Error(`expected a ToolResult, got ${res}`);
     expect(res.ok).toBe(false);
     expect(res.output).toContain("fix2");
     expect(res.output).toContain("configured here");
@@ -332,7 +421,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // the readiness probe's cached link is not one of this test's clients
     closePool();
 
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
+    const both = {
+      ...fixtureCfg(),
+      fix2: { command: process.execPath, args: FIXTURE_ARGS },
+    };
     const a = await rawClient(sockPath);
     await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
     const b = await rawClient(sockPath);
@@ -364,7 +456,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     await startDaemon(sockPath);
     closePool();
 
-    const both = { ...fixtureCfg(), fix2: { command: process.execPath, args: FIXTURE_ARGS } };
+    const both = {
+      ...fixtureCfg(),
+      fix2: { command: process.execPath, args: FIXTURE_ARGS },
+    };
     const a = await rawClient(sockPath);
     await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
     const b = await rawClient(sockPath);
@@ -398,18 +493,27 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(fixtureProcs()).toBe(2);
   }, 90_000);
 
-
   test("a reload execs the daemon in place and the client waits on the marker", async () => {
-    const { poolSocketPath, poolTools, poolReload } = await import("../src/mcp/pool.ts");
+    const { poolSocketPath, poolTools, poolReload } =
+      await import("../src/mcp/pool.ts");
     const sockPath = poolSocketPath();
     await startDaemon(sockPath);
     const a = await poolTools(fixtureCfg());
-    expect(await a!.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "before" } }, {} as never)).toMatchObject({
+    expect(
+      await a!.tools
+        .get("mcp")!
+        .run(
+          { server: "fix", tool: "echo", arguments: { message: "before" } },
+          {} as never,
+        ),
+    ).toMatchObject({
       ok: true,
       output: "echo: before",
     });
 
-    const pidBefore = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
+    const pidBefore = Bun.spawnSync(["pgrep", "-f", sockPath])
+      .stdout.toString()
+      .trim();
     expect(pidBefore.length).toBeGreaterThan(0);
 
     // `force` because the on-disk entry file is the one this daemon booted
@@ -426,13 +530,20 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
       // the client path being tested: poolTools reconnects through the marker
       const b = await poolTools(fixtureCfg());
       if (b) {
-        after = await b.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "after" } }, {} as never);
+        after = await b.tools
+          .get("mcp")!
+          .run(
+            { server: "fix", tool: "echo", arguments: { message: "after" } },
+            {} as never,
+          );
         if ((after as { ok?: boolean } | null)?.ok) break;
         after = null;
       }
     }
     expect(after).toMatchObject({ ok: true, output: "echo: after" });
-    const pidAfter = Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim();
+    const pidAfter = Bun.spawnSync(["pgrep", "-f", sockPath])
+      .stdout.toString()
+      .trim();
     expect(pidAfter).toBe(pidBefore);
     // and the reloaded daemon re-dialed ONE fixture child, not two
     await Bun.sleep(300);
@@ -470,12 +581,16 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(off.warnings.filter((w) => w.includes("mcpSharedPool"))).toEqual([]);
 
     writeFileSync(cfgPath, "mcpSharedPool = true\n");
-    expect(loadConfig({ cwd: home, configPath: cfgPath }).mcpSharedPool).toBe(true);
+    expect(loadConfig({ cwd: home, configPath: cfgPath }).mcpSharedPool).toBe(
+      true,
+    );
     // absent -> true, from DEFAULTS. The field is optional on Config so a
     // hand-built config still compiles, but a loaded one always answers here;
     // callers read "on unless explicitly false".
-    writeFileSync(cfgPath, "model = \"m\"\n");
-    expect(loadConfig({ cwd: home, configPath: cfgPath }).mcpSharedPool).toBe(true);
+    writeFileSync(cfgPath, 'model = "m"\n');
+    expect(loadConfig({ cwd: home, configPath: cfgPath }).mcpSharedPool).toBe(
+      true,
+    );
   });
 });
 
@@ -486,7 +601,9 @@ describe("pool fallback", () => {
     const { poolTools } = await import("../src/mcp/pool.ts");
     const { canSelfExec } = await import("../src/core/selfexec.ts");
     expect(canSelfExec()).toBe(false);
-    const out = await poolTools({ nowhere: { command: "definitely-not-a-real-binary-xyz", args: [] } });
+    const out = await poolTools({
+      nowhere: { command: "definitely-not-a-real-binary-xyz", args: [] },
+    });
     expect(out).toBeNull();
   }, 20_000);
 });

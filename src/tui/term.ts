@@ -58,8 +58,14 @@ let ioctlSym: ((fd: number, req: number, arg: any) => number) | null = null;
 function loadIoctl() {
   if (ioctlSym) return ioctlSym;
   try {
-    const path = process.platform === "darwin" ? "libSystem.dylib" : "libc.so.6";
-    const lib = dlopen(path, { ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 } });
+    const path =
+      process.platform === "darwin" ? "libSystem.dylib" : "libc.so.6";
+    const lib = dlopen(path, {
+      ioctl: {
+        args: [FFIType.i32, FFIType.u64, FFIType.ptr],
+        returns: FFIType.i32,
+      },
+    });
     ioctlSym = lib.symbols.ioctl as any;
   } catch {
     ioctlSym = null;
@@ -68,7 +74,8 @@ function loadIoctl() {
 }
 
 function ttySize(ownerFd?: number): { width: number; height: number } | null {
-  const req = process.platform === "darwin" ? TIOCGWINSZ_DARWIN : TIOCGWINSZ_LINUX;
+  const req =
+    process.platform === "darwin" ? TIOCGWINSZ_DARWIN : TIOCGWINSZ_LINUX;
   // ownerFd FIRST: once the TUI owns the terminal, fd 1 is a capture file and
   // ioctl on it answers for a regular file, not the tty.
   const fds = ownerFd !== undefined ? [ownerFd, 0] : [1, 0, 2];
@@ -122,17 +129,29 @@ export function reconcileSize(
   if (!primary) return altCols ? { width: altCols, height: altRows } : null;
   // the owner's ioctl is the one honest answer; the JS cache is stale by design
   if (owned) return primary;
-  if (altCols > 0 && altCols < primary.width) return { width: altCols, height: Math.min(primary.height, altRows || primary.height) };
+  if (altCols > 0 && altCols < primary.width)
+    return {
+      width: altCols,
+      height: Math.min(primary.height, altRows || primary.height),
+    };
   return primary;
 }
 
 function safeSize(ownerFd?: number): { width: number; height: number } | null {
   const altCols = (process.stdout as any).columns ?? 0;
   const altRows = (process.stdout as any).rows ?? 0;
-  return reconcileSize(ttySize(ownerFd), altCols, altRows, ownerFd !== undefined);
+  return reconcileSize(
+    ttySize(ownerFd),
+    altCols,
+    altRows,
+    ownerFd !== undefined,
+  );
 }
 
-export function openTerm(opts?: { capture?: boolean; size?: () => { width: number; height: number } | null }): Term {
+export function openTerm(opts?: {
+  capture?: boolean;
+  size?: () => { width: number; height: number } | null;
+}): Term {
   /**
    * Take the terminal before anything else runs. From here on fd 1 and fd 2 are
    * a capture file: every other writer in this process, every child it spawns,
@@ -161,7 +180,8 @@ export function openTerm(opts?: { capture?: boolean; size?: () => { width: numbe
    * did before; a harness whose fds are not the TUI's sets `capture: false` and
    * keeps every write going to the sink it provided.
    */
-  const owner: TerminalOwnership | null = (opts?.capture ?? true) ? ownTerminal() : null;
+  const owner: TerminalOwnership | null =
+    (opts?.capture ?? true) ? ownTerminal() : null;
   const out = owner ? null : Bun.stdout.writer({ highWaterMark: 1 << 16 });
   const ownerFd = owner?.ownerFd;
   const stdin = process.stdin;
@@ -234,7 +254,9 @@ export function openTerm(opts?: { capture?: boolean; size?: () => { width: numbe
       // writes, and on slow PTYs (WSL2!) the hardware cursor visibly marches
       // through the grid diff before landing — the "cursor flies" bug.
       // The caller flushes once at end of frame.
-      emit(`\x1b[${Math.min(999, Math.max(1, y + 1))};${Math.min(999, Math.max(1, x + 1))}H\x1b[?25h`);
+      emit(
+        `\x1b[${Math.min(999, Math.max(1, y + 1))};${Math.min(999, Math.max(1, x + 1))}H\x1b[?25h`,
+      );
     },
     hideCursor() {
       emit("\x1b[?25l");
@@ -242,7 +264,10 @@ export function openTerm(opts?: { capture?: boolean; size?: () => { width: numbe
     progress(state, pct) {
       // OSC 9;4 (ConEmu / Windows Terminal / WezTerm / kitty): tab + taskbar
       // progress. Buffered like setCursor — the frame loop flushes once.
-      const p = state === 1 && typeof pct === "number" ? `;${Math.max(0, Math.min(100, Math.round(pct)))}` : ";0";
+      const p =
+        state === 1 && typeof pct === "number"
+          ? `;${Math.max(0, Math.min(100, Math.round(pct)))}`
+          : ";0";
       emit(`\x1b]9;4;${state}${p}\x07`);
     },
     notify(msg) {
@@ -331,7 +356,9 @@ export function openTerm(opts?: { capture?: boolean; size?: () => { width: numbe
       // ?1002h rather than ?1003h (any-motion): fox-agent needs drags, not a mouse
       // position event for every pixel of idle movement, which would wake the
       // frame loop constantly for nothing.
-      emit("\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?7l");
+      emit(
+        "\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?7l",
+      );
     },
     end() {
       // \x1b[0m FIRST: the last frame may have left a colored SGR active (the
@@ -339,7 +366,9 @@ export function openTerm(opts?: { capture?: boolean; size?: () => { width: numbe
       // prompt and everything the user types next inherits it — the "exit left
       // the terminal red" bug. Reset before leaving the alt screen so even the
       // restore sequence itself is unstyled.
-      emit("\x1b[0m\x1b[?7h\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[?25h\x1b[?1049l\x1b[0m");
+      emit(
+        "\x1b[0m\x1b[?7h\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[?25h\x1b[?1049l\x1b[0m",
+      );
       try {
         stdin.setRawMode(wasRaw);
       } catch {}

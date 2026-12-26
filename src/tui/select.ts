@@ -97,7 +97,12 @@ function lastContentCol(cells: RowCells): number {
  * the same boundary extraction uses is what makes highlight and copy one fact
  * instead of two that disagree.
  */
-export function selRangeForRow(row: number, a: Anchor, b: Anchor, cells: RowCells): { from: number; to: number } | null {
+export function selRangeForRow(
+  row: number,
+  a: Anchor,
+  b: Anchor,
+  cells: RowCells,
+): { from: number; to: number } | null {
   const [s, e] = orderSel(a, b);
   if (row < s.row || row > e.row) return null;
   const width = cells.start.length;
@@ -133,7 +138,11 @@ export function extractSelection(rows: Seg[][], a: Anchor, b: Anchor): string {
       out.push("");
       continue;
     }
-    out.push(cells.text.slice(cells.start[range.from], cells.end[range.to]).replace(/[ \t]+$/, ""));
+    out.push(
+      cells.text
+        .slice(cells.start[range.from], cells.end[range.to])
+        .replace(/[ \t]+$/, ""),
+    );
   }
   // leading/trailing blank rows are an artifact of where the drag stopped
   while (out.length && !out[0]) out.shift();
@@ -154,11 +163,15 @@ export const DRAG_SLOP = 2;
  * together, other non-space characters run together, whitespace belongs to
  * no word.
  */
-export function wordRangeAt(cells: RowCells, col: number): { from: number; to: number } | null {
+export function wordRangeAt(
+  cells: RowCells,
+  col: number,
+): { from: number; to: number } | null {
   const width = cells.start.length;
   if (!width || col < 0 || col >= width) return null;
   const chAt = (c: number) => cells.text.slice(cells.start[c], cells.end[c]);
-  const cls = (ch: string) => (/\s/.test(ch) ? 0 : /[\p{L}\p{N}_]/u.test(ch) ? 1 : 2);
+  const cls = (ch: string) =>
+    /\s/.test(ch) ? 0 : /[\p{L}\p{N}_]/u.test(ch) ? 1 : 2;
   const c0 = cls(chAt(col));
   if (c0 === 0) return null;
   let from = col;
@@ -210,7 +223,8 @@ export function gestureFor(
 ): Gesture {
   if (action === "down") return { kind: "none" }; // rule 1: pressing decides nothing
   if (!press) return { kind: "none" }; // motion or release with no press: not ours
-  const moved = press.moved || Math.abs(x - press.x) + Math.abs(y - press.y) >= DRAG_SLOP;
+  const moved =
+    press.moved || Math.abs(x - press.x) + Math.abs(y - press.y) >= DRAG_SLOP;
   if (action === "drag") return moved ? { kind: "extend" } : { kind: "none" };
   return moved ? { kind: "copy" } : { kind: "click" }; // rule 2
 }

@@ -13,7 +13,12 @@
  * - `done` is not an update at all; it becomes `PromptResponse.stopReason`,
  *   which is what `stopReasonFor` below is for.
  */
-import type { SessionUpdate, StopReason, ToolKind, PlanEntryStatus } from "@agentclientprotocol/sdk/unstable";
+import type {
+  SessionUpdate,
+  StopReason,
+  ToolKind,
+  PlanEntryStatus,
+} from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "../core/events.ts";
 import { assertNever } from "../core/events.ts";
 import type { TodoItem } from "../plugins/bundled/todo.ts";
@@ -83,7 +88,11 @@ export function planUpdate(todos: TodoItem[]): SessionUpdate {
     entries: todos.map((t) => ({
       content: t.content,
       priority: "medium",
-      status: (t.status === "done" ? "completed" : t.status === "in_progress" ? "in_progress" : "pending") as PlanEntryStatus,
+      status: (t.status === "done"
+        ? "completed"
+        : t.status === "in_progress"
+          ? "in_progress"
+          : "pending") as PlanEntryStatus,
     })),
   };
 }
@@ -121,17 +130,30 @@ export function modeUpdate(currentModeId: string): SessionUpdate {
  * Only a successful `todo` produces it: the tool's whole purpose is to replace
  * the checklist, so a failed call left the previous plan standing.
  */
-export function planForToolEnd(ev: AgentEvent, todos: TodoItem[] | null | undefined): SessionUpdate | null {
-  if (ev.type !== "tool_end" || ev.name !== "todo" || !ev.ok || !todos?.length) return null;
+export function planForToolEnd(
+  ev: AgentEvent,
+  todos: TodoItem[] | null | undefined,
+): SessionUpdate | null {
+  if (ev.type !== "tool_end" || ev.name !== "todo" || !ev.ok || !todos?.length)
+    return null;
   return planUpdate(todos);
 }
 
-export function toSessionUpdate(ev: AgentEvent, opts: MapOptions): SessionUpdate | null {
+export function toSessionUpdate(
+  ev: AgentEvent,
+  opts: MapOptions,
+): SessionUpdate | null {
   switch (ev.type) {
     case "text":
-      return { sessionUpdate: "agent_message_chunk", content: { type: "text", text: ev.delta } };
+      return {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: ev.delta },
+      };
     case "reasoning":
-      return { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: ev.delta } };
+      return {
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: ev.delta },
+      };
     case "tool_start":
       return {
         sessionUpdate: "tool_call",
@@ -147,7 +169,9 @@ export function toSessionUpdate(ev: AgentEvent, opts: MapOptions): SessionUpdate
         sessionUpdate: "tool_call_update",
         toolCallId: ev.id,
         status: ev.ok ? "completed" : "failed",
-        content: [{ type: "content", content: { type: "text", text: ev.output } }],
+        content: [
+          { type: "content", content: { type: "text", text: ev.output } },
+        ],
         rawOutput: ev.output,
       };
     case "tool_output":
@@ -164,7 +188,10 @@ export function toSessionUpdate(ev: AgentEvent, opts: MapOptions): SessionUpdate
       // or a follow-up the agent picked up. It is a real USER message, and ACP
       // has a vocabulary for exactly that, so the editor can render it. (The
       // prompt's own `user` event is still skipped below: the client sent it.)
-      return { sessionUpdate: "user_message_chunk", content: { type: "text", text: ev.text } };
+      return {
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: ev.text },
+      };
     case "warn":
       // ACP has a vocabulary for harness chatter that is not the model speaking,
       // but only a client that advertised `notices` may receive it

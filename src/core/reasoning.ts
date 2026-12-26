@@ -18,17 +18,28 @@
  * numeric (see THINKING_BUDGET); the OpenAI family takes a NAME and its ladder
  * is the SDK's own enum. Each provider clamps to what it actually accepts.
  */
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ReasoningEffort =
+  "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
 /**
  * The scale, cheapest first. `off` is the absence of reasoning; `xhigh` is the
  * top rung OpenAI exposes. Providers without a rung degrade to the nearest one
  * they have rather than failing the request.
  */
-export const REASONING_EFFORTS: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+export const REASONING_EFFORTS: readonly ReasoningEffort[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+];
 
 export function isReasoningEffort(v: unknown): v is ReasoningEffort {
-  return typeof v === "string" && (REASONING_EFFORTS as readonly string[]).includes(v);
+  return (
+    typeof v === "string" &&
+    (REASONING_EFFORTS as readonly string[]).includes(v)
+  );
 }
 
 /**
@@ -38,7 +49,10 @@ export function isReasoningEffort(v: unknown): v is ReasoningEffort {
  * and Anthropic's practical ceiling is bounded by max_tokens, so asking for
  * more than this ladder's top would be a request the endpoint rejects.
  */
-export const THINKING_BUDGET: Record<Exclude<ReasoningEffort, "off">, number> = {
+export const THINKING_BUDGET: Record<
+  Exclude<ReasoningEffort, "off">,
+  number
+> = {
   minimal: 1_024,
   low: 2_048,
   medium: 8_192,

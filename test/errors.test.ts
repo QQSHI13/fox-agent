@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { classifyProviderError, diagnoseProviderError, isTimeout, ProviderError, ProviderTimeoutError, resetWaitMs } from "../src/core/errors.ts";
+import {
+  classifyProviderError,
+  diagnoseProviderError,
+  isTimeout,
+  ProviderError,
+  ProviderTimeoutError,
+  resetWaitMs,
+} from "../src/core/errors.ts";
 
 describe("classifyProviderError", () => {
   test("passes ProviderError through untouched", () => {
@@ -20,7 +27,9 @@ describe("classifyProviderError", () => {
 
   test("unwraps cause so the real reason survives", () => {
     const e = new TypeError("fetch failed");
-    (e as { cause?: unknown }).cause = new Error("HeadersTimeoutError: Headers Timeout Error");
+    (e as { cause?: unknown }).cause = new Error(
+      "HeadersTimeoutError: Headers Timeout Error",
+    );
     const pe = classifyProviderError(e);
     // previously the cause was dropped and the user saw only "fetch failed"
     expect(pe.message).toContain("fetch failed");
@@ -36,12 +45,18 @@ describe("classifyProviderError", () => {
   test("collapses whitespace and caps length", () => {
     const pe = classifyProviderError(new Error("a\n\n  b\tc"));
     expect(pe.message).toBe("a b c");
-    expect(classifyProviderError(new Error("x".repeat(900))).message.length).toBeLessThanOrEqual(500);
+    expect(
+      classifyProviderError(new Error("x".repeat(900))).message.length,
+    ).toBeLessThanOrEqual(500);
   });
 
   test("non-Error values still classify", () => {
-    expect(classifyProviderError("plain string boom").message).toBe("plain string boom");
-    expect(classifyProviderError(undefined).message).toBe("unknown provider error");
+    expect(classifyProviderError("plain string boom").message).toBe(
+      "plain string boom",
+    );
+    expect(classifyProviderError(undefined).message).toBe(
+      "unknown provider error",
+    );
     expect(classifyProviderError(null).message).toBe("unknown provider error");
   });
 });
@@ -49,7 +64,10 @@ describe("classifyProviderError", () => {
 describe("diagnoseProviderError — the cause and the fix", () => {
   test("names the cause and the action for the common provider failures", () => {
     const cases: [string, string][] = [
-      ["HTTP 400: Invalid max_tokens value, the valid range is [1, 393216]", "output tokens"],
+      [
+        "HTTP 400: Invalid max_tokens value, the valid range is [1, 393216]",
+        "output tokens",
+      ],
       ["HTTP 401: Invalid API key provided", "API key"],
       ["You have exceeded your quota", "quota"],
       ["HTTP 429: Too Many Requests", "rate-limiting"],
@@ -68,7 +86,9 @@ describe("diagnoseProviderError — the cause and the fix", () => {
 
   test("a status alone still diagnoses when the body is unhelpful", () => {
     expect(diagnoseProviderError("forbidden", 403)?.cause).toContain("refused");
-    expect(diagnoseProviderError("not found", 404)?.cause).toContain("path or model");
+    expect(diagnoseProviderError("not found", 404)?.cause).toContain(
+      "path or model",
+    );
     expect(diagnoseProviderError("boom", 500)?.cause).toContain("its side");
   });
 
@@ -89,7 +109,9 @@ describe("diagnoseProviderError — the cause and the fix", () => {
     // The bug: this message contains the word "tool", so the generic
     // tool-schema pattern claimed it and sent the reader to /mcp — where
     // nothing was wrong. It is about transcript ORDER, not tool definitions.
-    const d = diagnoseProviderError("Tool result is missing for tool call tool_uvCzyFQ5rXSRKIwoLWiUmy6Z.");
+    const d = diagnoseProviderError(
+      "Tool result is missing for tool call tool_uvCzyFQ5rXSRKIwoLWiUmy6Z.",
+    );
     expect(d).not.toBeNull();
     expect(d!.cause).toContain("not next to it");
     expect(d!.fix).not.toContain("/mcp");
@@ -116,7 +138,10 @@ describe("code bugs are not disguised as provider faults", () => {
   });
 
   test("ReferenceError and SyntaxError are treated the same way", () => {
-    for (const e of [new ReferenceError("x is not defined"), new SyntaxError("Unexpected token")]) {
+    for (const e of [
+      new ReferenceError("x is not defined"),
+      new SyntaxError("Unexpected token"),
+    ]) {
       const pe = classifyProviderError(e);
       expect(pe.message).toBe("internal error — details saved to the session");
       expect(pe.retriable).toBe(false);
@@ -195,7 +220,9 @@ describe("retriable classification", () => {
   });
 
   test("an ordinary refusal is not retriable", () => {
-    expect(classifyProviderError(new Error("invalid model name")).retriable).toBe(false);
+    expect(
+      classifyProviderError(new Error("invalid model name")).retriable,
+    ).toBe(false);
   });
 });
 
@@ -211,7 +238,9 @@ describe("ProviderTimeoutError", () => {
   });
 
   test("isTimeout only matches our own timeout", () => {
-    expect(isTimeout(new ProviderError("timed out", undefined, true))).toBe(false);
+    expect(isTimeout(new ProviderError("timed out", undefined, true))).toBe(
+      false,
+    );
     const abort = new Error("aborted");
     abort.name = "AbortError";
     expect(isTimeout(abort)).toBe(false);
@@ -231,7 +260,9 @@ describe("status prefix", () => {
     expect(classifyProviderError(e).message).toBe("HTTP 403: 预扣费额度失败");
   });
   test("not doubled when the message already carries it", () => {
-    const e = Object.assign(new Error("429 too many requests"), { status: 429 });
+    const e = Object.assign(new Error("429 too many requests"), {
+      status: 429,
+    });
     expect(classifyProviderError(e).message).toBe("429 too many requests");
   });
 });
@@ -279,20 +310,27 @@ describe("a quota window with a reset time", () => {
 
   test("a Retry-After header wins over the prose reset time", () => {
     const pe = classifyProviderError(
-      sdkShaped(live, { statusCode: 429, responseHeaders: { "retry-after": "30" } }),
+      sdkShaped(live, {
+        statusCode: 429,
+        responseHeaders: { "retry-after": "30" },
+      }),
     );
     expect(pe.retryAfterMs).toBe(30_000);
   });
 
   test("a HARD quota refusal stays fatal — waiting cannot fix an empty account", () => {
     // No window to reopen: the user must top up or switch profiles.
-    const pe = classifyProviderError(sdkShaped("insufficient credit: top up your account"));
+    const pe = classifyProviderError(
+      sdkShaped("insufficient credit: top up your account"),
+    );
     expect(pe.retriable).toBe(false);
     expect(pe.retryAfterMs).toBeUndefined();
   });
 
   test("an ordinary 429 with no reset time keeps the plain retry path", () => {
-    const pe = classifyProviderError(Object.assign(new Error("429 too many requests"), { status: 429 }));
+    const pe = classifyProviderError(
+      Object.assign(new Error("429 too many requests"), { status: 429 }),
+    );
     expect(pe.retriable).toBe(true);
     expect(pe.retryAfterMs).toBeUndefined(); // the loop's own backoff applies
   });

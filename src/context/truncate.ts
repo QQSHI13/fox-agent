@@ -61,7 +61,11 @@ export interface Truncation {
  * Returns null when the text fits — the caller appends no op at all, so a
  * session full of small results carries zero truncation ops.
  */
-export function truncateToolResult(name: string, text: string, cap: number): Truncation | null {
+export function truncateToolResult(
+  name: string,
+  text: string,
+  cap: number,
+): Truncation | null {
   if (NEVER_TRUNCATE.has(name)) return null;
   // a non-positive cap means "no presentation cap"
   if (cap <= 0 || text.length <= cap) return null;

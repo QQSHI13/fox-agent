@@ -25,7 +25,9 @@ export interface UiStep {
    * later step can offer choices that depend on an earlier one (a model list
    * for the provider just picked, say).
    */
-  options?: { value: string; label: string }[] | ((answers: Record<string, string>) => { value: string; label: string }[]);
+  options?:
+    | { value: string; label: string }[]
+    | ((answers: Record<string, string>) => { value: string; label: string }[]);
   /**
    * select: offer an answer that is not in `options` too. An "other…" row is
    * appended to the list (never filtered away — it is how you reach a value
@@ -49,8 +51,13 @@ export interface UiStep {
 }
 
 /** Resolve a possibly-dynamic step field against the answers so far. */
-export function resolveField<T>(field: T | ((answers: Record<string, string>) => T) | undefined, answers: Record<string, string>): T | undefined {
-  return typeof field === "function" ? (field as (a: Record<string, string>) => T)(answers) : field;
+export function resolveField<T>(
+  field: T | ((answers: Record<string, string>) => T) | undefined,
+  answers: Record<string, string>,
+): T | undefined {
+  return typeof field === "function"
+    ? (field as (a: Record<string, string>) => T)(answers)
+    : field;
 }
 
 /**
@@ -83,7 +90,13 @@ export function visibleOptions(
   custom: boolean,
 ): { value: string; label: string }[] {
   const f = filter.trim().toLowerCase();
-  const shown = !f ? options : options.filter((o) => o.label.toLowerCase().includes(f) || o.value.toLowerCase().includes(f));
+  const shown = !f
+    ? options
+    : options.filter(
+        (o) =>
+          o.label.toLowerCase().includes(f) ||
+          o.value.toLowerCase().includes(f),
+      );
   return custom ? [...shown, CUSTOM_OPTION] : shown;
 }
 
@@ -97,9 +110,24 @@ export function visibleOptions(
  */
 export interface UiBridge {
   /** pick one option; resolves to its `value` */
-  select(title: string, options: { value: string; label?: string }[], opts?: { initial?: string }): Promise<string | undefined>;
+  select(
+    title: string,
+    options: { value: string; label?: string }[],
+    opts?: { initial?: string },
+  ): Promise<string | undefined>;
   /** one line of free text */
-  input(title: string, opts?: { initial?: string; hint?: string; secret?: boolean; allowEmpty?: boolean }): Promise<string | undefined>;
+  input(
+    title: string,
+    opts?: {
+      initial?: string;
+      hint?: string;
+      secret?: boolean;
+      allowEmpty?: boolean;
+    },
+  ): Promise<string | undefined>;
   /** a full multi-step wizard; resolves to the answers map */
-  wizard(title: string, steps: UiStep[]): Promise<Record<string, string> | undefined>;
+  wizard(
+    title: string,
+    steps: UiStep[],
+  ): Promise<Record<string, string> | undefined>;
 }

@@ -30,7 +30,7 @@ Inside a session database:
 - **refs** (reverts, forks).
 
 Nothing is ever rewritten. `/undo` is a query over view ops, `/fork` is a copy,
-and compaction only *hides* messages — their text stays in the log, which is what
+and compaction only _hides_ messages — their text stays in the log, which is what
 makes `/undo` able to walk it back.
 
 ## Finding and resuming
@@ -56,7 +56,7 @@ Two things to know:
   working in another session (or deleting one) shifts the numbers. For scripting,
   prefer the id.
 - **The interactive picker differs by scope.** `fox -c` with no argument (and
-  `/sessions` in the TUI) lists *this directory's* sessions by default; press `a`
+  `/sessions` in the TUI) lists _this directory's_ sessions by default; press `a`
   there to widen to all directories. `fox ls` and `fox -c <n>` are always
   all-directories. So "session 3" in the picker can be a different session than
   `fox -c 3` until you press `a`.

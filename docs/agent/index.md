@@ -9,14 +9,14 @@ binary serving them.
 Read the file you need in full — they are short on purpose. Do not read them when
 the user is asking about their own code; they describe fox-agent itself.
 
-| File | Read it when |
-|---|---|
-| `config.md` | Changing config (the user's, or your own provider/model/theme). The cascade, every key, trust rules |
-| `tools.md` | You need the exact contract of a tool — caps, cwd rules, failure modes |
-| `plugins.md` | Writing or managing a plugin; what a hook can and cannot do |
-| `sessions-acp.md` | Sessions on disk, forking/pruning, ACP, headless/`createAgent` |
-| `themes-tui.md` | Themes, TUI internals, keybindings |
-| `hacking.md` | Modifying fox-agent's own source: build, tests, conventions, where features land |
+| File              | Read it when                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `config.md`       | Changing config (the user's, or your own provider/model/theme). The cascade, every key, trust rules |
+| `tools.md`        | You need the exact contract of a tool — caps, cwd rules, failure modes                              |
+| `plugins.md`      | Writing or managing a plugin; what a hook can and cannot do                                         |
+| `sessions-acp.md` | Sessions on disk, forking/pruning, ACP, headless/`createAgent`                                      |
+| `themes-tui.md`   | Themes, TUI internals, keybindings                                                                  |
+| `hacking.md`      | Modifying fox-agent's own source: build, tests, conventions, where features land                    |
 
 The human-facing docs are the same material written for a person — a site built
 from `docs/` by docsforge (`docsforge.yml` at the repo root, `docsforge build`).

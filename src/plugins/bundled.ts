@@ -32,8 +32,14 @@ const ptyPlugin: FoxPlugin = {
   },
 };
 
-const todoPlugin: FoxPlugin = { name: "bundled:todo", tools: [{ def: todoDef, run: todoRun }] };
-const fetchPlugin: FoxPlugin = { name: "bundled:fetch", tools: [{ def: fetchDef, run: fetchRun }] };
+const todoPlugin: FoxPlugin = {
+  name: "bundled:todo",
+  tools: [{ def: todoDef, run: todoRun }],
+};
+const fetchPlugin: FoxPlugin = {
+  name: "bundled:fetch",
+  tools: [{ def: fetchDef, run: fetchRun }],
+};
 
 const replPlugin: FoxPlugin = {
   name: "bundled:repl",
@@ -53,7 +59,18 @@ const taskPlugin: FoxPlugin = {
 
 /** All bundled plugins. Order matters only for shadowing: user plugins load after. */
 export function bundledPlugins(): FoxPlugin[] {
-  return [ptyPlugin, todoPlugin, fetchPlugin, replPlugin, taskPlugin, questionPlugin, lspPlugin, costPlugin, compactionPlugin, restartPlugin];
+  return [
+    ptyPlugin,
+    todoPlugin,
+    fetchPlugin,
+    replPlugin,
+    taskPlugin,
+    questionPlugin,
+    lspPlugin,
+    costPlugin,
+    compactionPlugin,
+    restartPlugin,
+  ];
 }
 
 /**

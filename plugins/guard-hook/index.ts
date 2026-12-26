@@ -39,10 +39,16 @@
  * in the global config. `GUARD_PROTECT` overrides the protected list
  * (colon-separated, default `/etc/hosts`).
  */
-import type { FoxPlugin, BeforeToolContext, BeforeToolPatch } from "fox-agent/sdk";
+import type {
+  FoxPlugin,
+  BeforeToolContext,
+  BeforeToolPatch,
+} from "fox-agent/sdk";
 
 /** Paths this guard refuses to let a command touch. */
-const PROTECTED = (process.env.GUARD_PROTECT ?? "/etc/hosts").split(":").filter(Boolean);
+const PROTECTED = (process.env.GUARD_PROTECT ?? "/etc/hosts")
+  .split(":")
+  .filter(Boolean);
 
 /** Does the command string mention a protected path, in any obvious spelling? */
 function mentionsProtected(cmd: string): string | null {
@@ -52,7 +58,8 @@ function mentionsProtected(cmd: string): string | null {
 }
 
 export const name = "guard-hook";
-export const description = "refuses protected-path deletes from a beforeTool hook — bypassed by code mode";
+export const description =
+  "refuses protected-path deletes from a beforeTool hook — bypassed by code mode";
 
 export const hooks = {
   beforeTool(c: BeforeToolContext): BeforeToolPatch | void {

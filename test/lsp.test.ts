@@ -10,12 +10,31 @@
  * server is installed, because whether one exists is a property of the machine.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encode, FrameReader } from "../src/lsp/codec.ts";
-import { formatDiagnostics, MAX_REPORTED, reportable, SEVERITY, type Diagnostic } from "../src/lsp/types.ts";
-import { BUILTIN_SERVERS, languageId, projectRoot, serverFor } from "../src/lsp/servers.ts";
+import {
+  formatDiagnostics,
+  MAX_REPORTED,
+  reportable,
+  SEVERITY,
+  type Diagnostic,
+} from "../src/lsp/types.ts";
+import {
+  BUILTIN_SERVERS,
+  languageId,
+  projectRoot,
+  serverFor,
+} from "../src/lsp/servers.ts";
 
 let dir: string;
 
@@ -34,7 +53,12 @@ const framed = (o: unknown) => {
   return header + body.toString("utf8");
 };
 
-const diag = (line: number, message: string, severity: number = SEVERITY.error, code?: string | number): Diagnostic => ({
+const diag = (
+  line: number,
+  message: string,
+  severity: number = SEVERITY.error,
+  code?: string | number,
+): Diagnostic => ({
   range: { start: { line, character: 0 }, end: { line, character: 5 } },
   severity,
   code,
@@ -44,22 +68,28 @@ const diag = (line: number, message: string, severity: number = SEVERITY.error, 
 describe("lsp codec", () => {
   test("a whole message in one chunk round trips", () => {
     const r = new FrameReader();
-    expect(r.push(bytes(framed({ jsonrpc: "2.0", id: 1, result: { ok: true } })))).toEqual([
-      { jsonrpc: "2.0", id: 1, result: { ok: true } },
-    ]);
+    expect(
+      r.push(bytes(framed({ jsonrpc: "2.0", id: 1, result: { ok: true } }))),
+    ).toEqual([{ jsonrpc: "2.0", id: 1, result: { ok: true } }]);
   });
 
   test("Content-Length counts bytes, not characters", () => {
     // The bug this pins: `str.length` for a message containing non-ASCII frames
     // short, and then every subsequent message on the connection is misaligned.
     // A diagnostic quoting an identifier with an accent is enough to trigger it.
-    const msg = { jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { message: "café — ünïcode ✓" } };
+    const msg = {
+      jsonrpc: "2.0",
+      method: "textDocument/publishDiagnostics",
+      params: { message: "café — ünïcode ✓" },
+    };
     const { header, body } = encode(msg);
     const declared = Number(/Content-Length: (\d+)/.exec(header)![1]);
     expect(declared).toBe(body.byteLength);
     expect(declared).toBeGreaterThan(JSON.stringify(msg).length); // multi-byte chars present
     // and it still parses when read back, byte-for-byte
-    expect(new FrameReader().push(bytes(header + body.toString("utf8")))).toEqual([msg]);
+    expect(
+      new FrameReader().push(bytes(header + body.toString("utf8"))),
+    ).toEqual([msg]);
   });
 
   test("a message split across chunk boundaries is reassembled", () => {
@@ -69,19 +99,25 @@ describe("lsp codec", () => {
     // with a message boundary
     expect(r.push(bytes(whole.slice(0, 8)))).toEqual([]);
     expect(r.push(bytes(whole.slice(8, 30)))).toEqual([]);
-    expect(r.push(bytes(whole.slice(30)))).toEqual([{ jsonrpc: "2.0", id: 7, result: "split" }]);
+    expect(r.push(bytes(whole.slice(30)))).toEqual([
+      { jsonrpc: "2.0", id: 7, result: "split" },
+    ]);
   });
 
   test("several messages coalesced into one chunk all come back, in order", () => {
     const r = new FrameReader();
-    const got = r.push(bytes(framed({ id: 1 }) + framed({ id: 2 }) + framed({ id: 3 })));
+    const got = r.push(
+      bytes(framed({ id: 1 }) + framed({ id: 2 }) + framed({ id: 3 })),
+    );
     expect(got).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
   });
 
   test("a trailing partial message is held, not lost", () => {
     const r = new FrameReader();
     const next = framed({ id: 2 });
-    expect(r.push(bytes(framed({ id: 1 }) + next.slice(0, 12)))).toEqual([{ id: 1 }]);
+    expect(r.push(bytes(framed({ id: 1 }) + next.slice(0, 12)))).toEqual([
+      { id: 1 },
+    ]);
     expect(r.push(bytes(next.slice(12)))).toEqual([{ id: 2 }]);
   });
 
@@ -95,7 +131,9 @@ describe("lsp codec", () => {
     // There is no way to know where such a frame's body ends, so it is dropped.
     // The failure mode being guarded is an infinite loop on the same bytes.
     const r = new FrameReader();
-    expect(r.push(bytes("Bogus-Header: 1\r\n\r\n" + framed({ id: 4 })))).toEqual([{ id: 4 }]);
+    expect(
+      r.push(bytes("Bogus-Header: 1\r\n\r\n" + framed({ id: 4 }))),
+    ).toEqual([{ id: 4 }]);
   });
 
   test("header casing and extra headers are tolerated", () => {
@@ -134,8 +172,12 @@ describe("lsp server selection", () => {
   test("config wins over a built-in for the same extension, even off PATH", () => {
     // an explicitly named binary is a stronger signal than PATH detection, and
     // the spawn failure it produces is specific rather than silent
-    const configured = { vtsls: { command: "/opt/vtsls", args: ["--stdio"], extensions: [".ts"] } };
-    expect(serverFor("/x/a.ts", configured, never)).toMatchObject({ name: "vtsls" });
+    const configured = {
+      vtsls: { command: "/opt/vtsls", args: ["--stdio"], extensions: [".ts"] },
+    };
+    expect(serverFor("/x/a.ts", configured, never)).toMatchObject({
+      name: "vtsls",
+    });
     // and it does not hijack extensions it never claimed
     expect(serverFor("/x/a.py", configured, always)?.name).toBe("pyright");
   });
@@ -171,7 +213,9 @@ describe("lsp server selection", () => {
     writeFileSync(join(dir, "tsconfig.json"), "{}");
     writeFileSync(join(dir, "pkg", "tsconfig.json"), "{}");
     const file = join(deep, "a.ts");
-    expect(projectRoot(file, BUILTIN_SERVERS.typescript)).toBe(join(dir, "pkg"));
+    expect(projectRoot(file, BUILTIN_SERVERS.typescript)).toBe(
+      join(dir, "pkg"),
+    );
   });
 
   test("projectRoot falls back to the file's own directory with no marker", () => {
@@ -186,20 +230,35 @@ describe("lsp server selection", () => {
     // it. The workspace's own major version picks the native binary, which is
     // also offline — no PATH probe needed.
     const ws = join(dir, "ts7");
-    mkdirSync(join(ws, "node_modules", "typescript", "bin"), { recursive: true });
-    writeFileSync(join(ws, "node_modules", "typescript", "package.json"), JSON.stringify({ name: "typescript", version: "7.0.2" }));
+    mkdirSync(join(ws, "node_modules", "typescript", "bin"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(ws, "node_modules", "typescript", "package.json"),
+      JSON.stringify({ name: "typescript", version: "7.0.2" }),
+    );
     writeFileSync(join(ws, "node_modules", "typescript", "bin", "tsc"), "");
     const chosen = serverFor(join(ws, "a.ts"), {}, () => false);
     expect(chosen?.name).toBe("typescript");
-    expect(chosen?.cfg.command).toBe(join(ws, "node_modules", "typescript", "bin", "tsc"));
+    expect(chosen?.cfg.command).toBe(
+      join(ws, "node_modules", "typescript", "bin", "tsc"),
+    );
     expect(chosen?.cfg.args).toEqual(["--lsp", "--stdio"]);
   });
 
   test("a TS 5 workspace keeps the classic server", () => {
     const ws = join(dir, "ts5");
-    mkdirSync(join(ws, "node_modules", "typescript", "lib"), { recursive: true });
-    writeFileSync(join(ws, "node_modules", "typescript", "package.json"), JSON.stringify({ name: "typescript", version: "5.9.3" }));
-    writeFileSync(join(ws, "node_modules", "typescript", "lib", "tsserver.js"), "");
+    mkdirSync(join(ws, "node_modules", "typescript", "lib"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(ws, "node_modules", "typescript", "package.json"),
+      JSON.stringify({ name: "typescript", version: "5.9.3" }),
+    );
+    writeFileSync(
+      join(ws, "node_modules", "typescript", "lib", "tsserver.js"),
+      "",
+    );
     // No built-in on PATH -> nothing selected, and never the native binary
     expect(serverFor(join(ws, "a.ts"), {}, () => false)).toBeNull();
     const chosen = serverFor(join(ws, "a.ts"), {}, () => true);
@@ -217,20 +276,34 @@ describe("diagnostic formatting", () => {
     expect(reportable(diag(0, "fyi", SEVERITY.information))).toBe(false);
     expect(reportable(diag(0, "unused", SEVERITY.hint))).toBe(false);
     // absent severity is unspecified in LSP; treating it as low would hide real errors
-    expect(reportable({ range: diag(0, "x").range, message: "no severity" })).toBe(true);
+    expect(
+      reportable({ range: diag(0, "x").range, message: "no severity" }),
+    ).toBe(true);
   });
 
   test("nothing to report yields null, not an empty block", () => {
     expect(formatDiagnostics("a.ts", "typescript", [])).toBeNull();
     // a file whose only diagnostics are hints is clean as far as the model is told
-    expect(formatDiagnostics("a.ts", "typescript", [diag(3, "unused", SEVERITY.hint)])).toBeNull();
+    expect(
+      formatDiagnostics("a.ts", "typescript", [
+        diag(3, "unused", SEVERITY.hint),
+      ]),
+    ).toBeNull();
   });
 
   test("line and column are 1-based, matching read's gutter and grep", () => {
     // LSP is 0-based. An off-by-one here is invisible to a substring assertion
     // and infuriating in use, so it is pinned exactly.
     const out = formatDiagnostics("src/a.ts", "typescript", [
-      { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, severity: 1, code: 2322, message: "Type 'number' is not assignable to type 'string'." },
+      {
+        range: {
+          start: { line: 0, character: 0 },
+          end: { line: 0, character: 1 },
+        },
+        severity: 1,
+        code: 2322,
+        message: "Type 'number' is not assignable to type 'string'.",
+      },
     ])!;
     expect(out).toContain("src/a.ts:1:1 error 2322");
     expect(out).not.toContain(":0:");
@@ -248,15 +321,25 @@ describe("diagnostic formatting", () => {
   });
 
   test("output is sorted by position, whatever order the server sent", () => {
-    const out = formatDiagnostics("a.ts", "typescript", [diag(9, "later"), diag(2, "earlier"), diag(5, "middle")])!;
+    const out = formatDiagnostics("a.ts", "typescript", [
+      diag(9, "later"),
+      diag(2, "earlier"),
+      diag(5, "middle"),
+    ])!;
     const lines = out.split("\n").slice(1);
-    expect(lines.map((l) => l.trim().split(" ")[0])).toEqual(["a.ts:3:1", "a.ts:6:1", "a.ts:10:1"]);
+    expect(lines.map((l) => l.trim().split(" ")[0])).toEqual([
+      "a.ts:3:1",
+      "a.ts:6:1",
+      "a.ts:10:1",
+    ]);
   });
 
   test("a flood is capped and the remainder counted", () => {
     // one bad edit to a widely-imported file can produce hundreds; dumping them
     // all would blow the context window the harness exists to protect
-    const many = Array.from({ length: MAX_REPORTED + 8 }, (_, i) => diag(i, `problem ${i}`));
+    const many = Array.from({ length: MAX_REPORTED + 8 }, (_, i) =>
+      diag(i, `problem ${i}`),
+    );
     const out = formatDiagnostics("a.ts", "typescript", many)!;
     expect(out.split("\n")).toHaveLength(MAX_REPORTED + 2); // header + capped rows + summary
     expect(out).toContain(`… and 8 more`);
@@ -266,7 +349,10 @@ describe("diagnostic formatting", () => {
     // TS overload dumps and rustc explanations restate the same thing per
     // candidate; the first line names the problem
     const out = formatDiagnostics("a.ts", "typescript", [
-      diag(0, "No overload matches this call.\n  Overload 1 of 3 gave the following error.\n  Overload 2 of 3 ..."),
+      diag(
+        0,
+        "No overload matches this call.\n  Overload 1 of 3 gave the following error.\n  Overload 2 of 3 ...",
+      ),
     ])!;
     expect(out).toContain("No overload matches this call.");
     expect(out).not.toContain("Overload 1 of 3");
@@ -275,7 +361,9 @@ describe("diagnostic formatting", () => {
 
   test("a diagnostic with no code still renders", () => {
     // rust-analyzer and pyright both omit `code` for some diagnostics
-    const out = formatDiagnostics("a.rs", "rust", [{ range: diag(0, "x").range, severity: 1, message: "mismatched types" }])!;
+    const out = formatDiagnostics("a.rs", "rust", [
+      { range: diag(0, "x").range, severity: 1, message: "mismatched types" },
+    ])!;
     expect(out).toContain("a.rs:1:1 error  mismatched types");
   });
 });
@@ -296,8 +384,19 @@ describe("diagnose: the paths that must never break an edit", () => {
     const { diagnose } = await import("../src/lsp/client.ts");
     const f = join(dir, "a.ts");
     writeFileSync(f, "const x = 1;\n");
-    const servers = { broken: { command: "/nonexistent/definitely-not-a-server", extensions: [".ts"] } };
-    expect(await diagnose(f, "const x = 1;\n", { servers, cwd: dir, timeoutMs: 2_000 })).toBeNull();
+    const servers = {
+      broken: {
+        command: "/nonexistent/definitely-not-a-server",
+        extensions: [".ts"],
+      },
+    };
+    expect(
+      await diagnose(f, "const x = 1;\n", {
+        servers,
+        cwd: dir,
+        timeoutMs: 2_000,
+      }),
+    ).toBeNull();
   });
 
   test("a server that exits immediately degrades to null", async () => {
@@ -306,7 +405,13 @@ describe("diagnose: the paths that must never break an edit", () => {
     writeFileSync(f, "const y = 2;\n");
     // `true` starts, says nothing, exits 0 — the "server crashed on startup" shape
     const servers = { silent: { command: "true", extensions: [".ts"] } };
-    expect(await diagnose(f, "const y = 2;\n", { servers, cwd: dir, timeoutMs: 2_000 })).toBeNull();
+    expect(
+      await diagnose(f, "const y = 2;\n", {
+        servers,
+        cwd: dir,
+        timeoutMs: 2_000,
+      }),
+    ).toBeNull();
   });
 
   test("a server that never answers initialize gives up at the deadline", async () => {
@@ -315,9 +420,17 @@ describe("diagnose: the paths that must never break an edit", () => {
     writeFileSync(f, "const z = 3;\n");
     // holds stdin open, writes nothing: the "hung server" shape. Without a
     // deadline this would block the edit forever.
-    const servers = { hang: { command: "sleep", args: ["30"], extensions: [".ts"] } };
+    const servers = {
+      hang: { command: "sleep", args: ["30"], extensions: [".ts"] },
+    };
     const t0 = Date.now();
-    expect(await diagnose(f, "const z = 3;\n", { servers, cwd: dir, timeoutMs: 1_500 })).toBeNull();
+    expect(
+      await diagnose(f, "const z = 3;\n", {
+        servers,
+        cwd: dir,
+        timeoutMs: 1_500,
+      }),
+    ).toBeNull();
     expect(Date.now() - t0).toBeLessThan(10_000);
   }, 20_000);
 
@@ -352,9 +465,20 @@ setInterval(() => {}, 1000);
 `,
     );
     const servers = {
-      reject: { command: process.execPath, args: [script], extensions: [".ts"], env: { FOX_TEST_PID_FILE: pidFile } },
+      reject: {
+        command: process.execPath,
+        args: [script],
+        extensions: [".ts"],
+        env: { FOX_TEST_PID_FILE: pidFile },
+      },
     };
-    expect(await diagnose(f, "const q = 4;\n", { servers, cwd: dir, timeoutMs: 5_000 })).toBeNull();
+    expect(
+      await diagnose(f, "const q = 4;\n", {
+        servers,
+        cwd: dir,
+        timeoutMs: 5_000,
+      }),
+    ).toBeNull();
 
     let pid = 0;
     for (let i = 0; i < 100 && !pid; i++) {
@@ -372,7 +496,8 @@ setInterval(() => {}, 1000);
         return false;
       }
     };
-    for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 30));
+    for (let i = 0; i < 100 && alive(); i++)
+      await new Promise((r) => setTimeout(r, 30));
     expect(alive()).toBe(false);
     await shutdownLsp();
   }, 15_000);
@@ -393,13 +518,20 @@ const TSLS = Bun.which("typescript-language-server");
 const TS_LIB = join(import.meta.dir, "..", "node_modules", "typescript");
 const TS_MAJOR = (() => {
   try {
-    return Number((JSON.parse(readFileSync(join(TS_LIB, "package.json"), "utf8")) as { version?: string }).version?.split(".")[0]);
+    return Number(
+      (
+        JSON.parse(readFileSync(join(TS_LIB, "package.json"), "utf8")) as {
+          version?: string;
+        }
+      ).version?.split(".")[0],
+    );
   } catch {
     return NaN;
   }
 })();
 const NATIVE_TS7 = TS_MAJOR >= 7 && existsSync(join(TS_LIB, "bin", "tsc"));
-const CAN_RUN = NATIVE_TS7 || (!!TSLS && existsSync(join(TS_LIB, "lib", "tsserver.js")));
+const CAN_RUN =
+  NATIVE_TS7 || (!!TSLS && existsSync(join(TS_LIB, "lib", "tsserver.js")));
 
 /**
  * A temp project a real tsserver will actually analyze. Both halves are load-bearing,
@@ -414,77 +546,106 @@ function tsProject(): string {
   writeFileSync(
     join(dir, "tsconfig.json"),
     JSON.stringify({
-      compilerOptions: { strict: true, noEmit: true, target: "esnext", module: "esnext", moduleResolution: "bundler" },
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        target: "esnext",
+        module: "esnext",
+        moduleResolution: "bundler",
+      },
       include: ["."],
     }),
   );
   return dir;
 }
 
-describe.skipIf(!CAN_RUN)("diagnose: end to end against typescript-language-server", () => {
-  test("reports a real type error, then reports it fixed", async () => {
-    const { diagnose, shutdownLsp } = await import("../src/lsp/client.ts");
-    tsProject();
-    const f = join(dir, "sub.ts");
-    const broken = "export function f(n: number): string {\n  return n;\n}\n";
-    writeFileSync(f, broken);
+describe.skipIf(!CAN_RUN)(
+  "diagnose: end to end against typescript-language-server",
+  () => {
+    test("reports a real type error, then reports it fixed", async () => {
+      const { diagnose, shutdownLsp } = await import("../src/lsp/client.ts");
+      tsProject();
+      const f = join(dir, "sub.ts");
+      const broken = "export function f(n: number): string {\n  return n;\n}\n";
+      writeFileSync(f, broken);
 
-    try {
-      const out = await diagnose(f, broken, { cwd: dir });
-      expect(out).not.toBeNull();
-      expect(out).toContain("sub.ts:2:3");
-      expect(out).toMatch(/2322/); // not assignable
-      expect(out).toContain("diagnostics (typescript,");
+      try {
+        const out = await diagnose(f, broken, { cwd: dir });
+        expect(out).not.toBeNull();
+        expect(out).toContain("sub.ts:2:3");
+        expect(out).toMatch(/2322/); // not assignable
+        expect(out).toContain("diagnostics (typescript,");
 
-      // and the same server, warm, sees the fix. Verified by sabotage: force the
-      // didChange branch to send didOpen instead and this line fails with the
-      // stale error still reported — i.e. the model gets told its fix did not take.
-      const fixed = "export function f(n: number): string {\n  return String(n);\n}\n";
-      writeFileSync(f, fixed);
-      expect(await diagnose(f, fixed, { cwd: dir })).toBeNull();
-    } finally {
-      await shutdownLsp();
-    }
-  }, 60_000);
+        // and the same server, warm, sees the fix. Verified by sabotage: force the
+        // didChange branch to send didOpen instead and this line fails with the
+        // stale error still reported — i.e. the model gets told its fix did not take.
+        const fixed =
+          "export function f(n: number): string {\n  return String(n);\n}\n";
+        writeFileSync(f, fixed);
+        expect(await diagnose(f, fixed, { cwd: dir })).toBeNull();
+      } finally {
+        await shutdownLsp();
+      }
+    }, 60_000);
 
-  test("edit surfaces diagnostics in its tool result", async () => {
-    // the actual user-visible behavior: the model edits, and the result tells it
-    // what broke, without being asked
-    const F = await import("../src/tools/files.ts");
-    const { shutdownLsp } = await import("../src/lsp/client.ts");
-    tsProject();
-    const rel = "target.ts";
-    writeFileSync(join(dir, rel), "export const n: number = 1;\n");
-    let pty: unknown;
-    const ctx = {
-      sessionId: "s", cwd: dir, 
-      get pty() { return pty; }, set pty(v: unknown) { pty = v; },
-    } as any;
+    test("edit surfaces diagnostics in its tool result", async () => {
+      // the actual user-visible behavior: the model edits, and the result tells it
+      // what broke, without being asked
+      const F = await import("../src/tools/files.ts");
+      const { shutdownLsp } = await import("../src/lsp/client.ts");
+      tsProject();
+      const rel = "target.ts";
+      writeFileSync(join(dir, rel), "export const n: number = 1;\n");
+      let pty: unknown;
+      const ctx = {
+        sessionId: "s",
+        cwd: dir,
+        get pty() {
+          return pty;
+        },
+        set pty(v: unknown) {
+          pty = v;
+        },
+      } as any;
 
-    try {
-      const r = await F.editRun({ path: rel, oldString: "= 1;", newString: '= "not a number";' }, ctx);
-      expect(r.ok).toBe(true); // the edit succeeded; diagnostics are information, not failure
-      expect(r.output).toContain("edited target.ts");
-      expect(r.output).toContain("diagnostics (typescript,");
-      expect(r.output).toMatch(/target\.ts:1:14/);
-    } finally {
-      await shutdownLsp();
-    }
-  }, 60_000);
+      try {
+        const r = await F.editRun(
+          { path: rel, oldString: "= 1;", newString: '= "not a number";' },
+          ctx,
+        );
+        expect(r.ok).toBe(true); // the edit succeeded; diagnostics are information, not failure
+        expect(r.output).toContain("edited target.ts");
+        expect(r.output).toContain("diagnostics (typescript,");
+        expect(r.output).toMatch(/target\.ts:1:14/);
+      } finally {
+        await shutdownLsp();
+      }
+    }, 60_000);
 
-  test("diagnostics: false skips the server entirely", async () => {
-    const F = await import("../src/tools/files.ts");
-    const { liveServerCount } = await import("../src/lsp/client.ts");
-    tsProject();
-    const rel = "off.ts";
-    let pty: unknown;
-    const ctx = {
-      sessionId: "s", cwd: dir,  diagnostics: false,
-      get pty() { return pty; }, set pty(v: unknown) { pty = v; },
-    } as any;
-    const r = await F.writeRun({ path: rel, content: "export const s: string = 42;\n" }, ctx);
-    expect(r.ok).toBe(true);
-    expect(r.output).not.toContain("diagnostics (");
-    expect(liveServerCount()).toBe(0);
-  });
-});
+    test("diagnostics: false skips the server entirely", async () => {
+      const F = await import("../src/tools/files.ts");
+      const { liveServerCount } = await import("../src/lsp/client.ts");
+      tsProject();
+      const rel = "off.ts";
+      let pty: unknown;
+      const ctx = {
+        sessionId: "s",
+        cwd: dir,
+        diagnostics: false,
+        get pty() {
+          return pty;
+        },
+        set pty(v: unknown) {
+          pty = v;
+        },
+      } as any;
+      const r = await F.writeRun(
+        { path: rel, content: "export const s: string = 42;\n" },
+        ctx,
+      );
+      expect(r.ok).toBe(true);
+      expect(r.output).not.toContain("diagnostics (");
+      expect(liveServerCount()).toBe(0);
+    });
+  },
+);

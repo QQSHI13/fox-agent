@@ -37,7 +37,8 @@ export interface CliStyle {
 
 /** The palette used by help, lists and CLI messages. Pure: takes its own flag. */
 export function cliStyle(color: boolean): CliStyle {
-  const p = (code: string) => (s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
+  const p = (code: string) => (s: string) =>
+    color ? `\x1b[${code}m${s}\x1b[0m` : s;
   const example = (line: string) => {
     if (!color) return line;
     // `fox` reads as the program (cyan bold); the rest keeps its shape, with
@@ -83,23 +84,42 @@ export function hintsFor(message: string): string[] {
   if (/no API key configured/i.test(head) && !/\/login/i.test(head)) {
     add("run /login inside a session, or export FOX_AGENT_API_KEY");
   }
-  if (/invalid api key|incorrect api key|unauthorized|\b401\b|authentication/i.test(head) && !/\/login/i.test(head)) {
+  if (
+    /invalid api key|incorrect api key|unauthorized|\b401\b|authentication/i.test(
+      head,
+    ) &&
+    !/\/login/i.test(head)
+  ) {
     add("check the API key and profile with /login");
   }
   if (/unknown provider/i.test(head) && !/\/login/i.test(head)) {
-    add("pass --provider <name> with one of the names it lists, or fix 'provider' in config.toml");
+    add(
+      "pass --provider <name> with one of the names it lists, or fix 'provider' in config.toml",
+    );
   }
-  if (/no model configured|unknown model|model[^\n]*(?:not found|does not exist)/i.test(head)) {
+  if (
+    /no model configured|unknown model|model[^\n]*(?:not found|does not exist)/i.test(
+      head,
+    )
+  ) {
     add("pick a model with --model <id>, or /model inside a session");
   }
   if (/config file not found/i.test(head)) {
     add("check the path passed to --config; omit it to use the global config");
   }
-  if (/needs a value/i.test(head)) add("run 'fox --help' for flag names and examples");
-  if (/expects a (?:fraction|non-negative|whole)/i.test(head) && !/for example/i.test(message)) {
+  if (/needs a value/i.test(head))
+    add("run 'fox --help' for flag names and examples");
+  if (
+    /expects a (?:fraction|non-negative|whole)/i.test(head) &&
+    !/for example/i.test(message)
+  ) {
     add("run 'fox --help' for each flag's accepted range");
   }
-  if (/a turn is already (?:running|started)|prompt is already running/i.test(head)) {
+  if (
+    /a turn is already (?:running|started)|prompt is already running/i.test(
+      head,
+    )
+  ) {
     add("wait for it to finish, or fork the session with /fork");
   }
   if (/owner daemon|owner speaks protocol|no owner|owner refused/i.test(head)) {
@@ -111,7 +131,11 @@ export function hintsFor(message: string): string[] {
         : "restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0",
     );
   }
-  if (/ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|socket hang up/i.test(head)) {
+  if (
+    /ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|socket hang up/i.test(
+      head,
+    )
+  ) {
     add("check baseUrl / FOX_AGENT_BASE_URL and your network");
   }
   if (/timed? ?out|timeout/i.test(head)) {
@@ -138,11 +162,16 @@ export function withHints(message: string): string {
  * Piped output stays byte-plain.
  */
 export function formatErr(message: string, color = stderrColor()): string {
-  const stripped = message.startsWith("fox-agent:") ? message.slice("fox-agent:".length).trimStart() : message;
+  const stripped = message.startsWith("fox-agent:")
+    ? message.slice("fox-agent:".length).trimStart()
+    : message;
   const bare = withHints(stripped);
   if (!color) return `fox-agent: ${bare}`;
   const [first, ...rest] = bare.split("\n");
-  const lines = [`\x1b[1;31mfox-agent:\x1b[0m ${first}`, ...rest.map((l) => (l.trim() ? `\x1b[2m${l}\x1b[0m` : l))];
+  const lines = [
+    `\x1b[1;31mfox-agent:\x1b[0m ${first}`,
+    ...rest.map((l) => (l.trim() ? `\x1b[2m${l}\x1b[0m` : l)),
+  ];
   return lines.join("\n");
 }
 

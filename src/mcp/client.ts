@@ -30,8 +30,12 @@ const FACE_DESC_BUDGET = 2_400;
 
 /** Accept both catalog shapes: rich entries, or legacy bare name strings
  *  (a pool daemon from before the rich catalog upgrade still speaks those). */
-export function toolInfos(list: readonly (McpToolInfo | string)[]): McpToolInfo[] {
-  return list.map((t) => (typeof t === "string" ? { name: t, description: t } : t));
+export function toolInfos(
+  list: readonly (McpToolInfo | string)[],
+): McpToolInfo[] {
+  return list.map((t) =>
+    typeof t === "string" ? { name: t, description: t } : t,
+  );
 }
 
 /** Live clients + the per-server tool table, so the single `mcp` tool routes. */
@@ -47,7 +51,11 @@ interface ServerTool {
   name: string;
   description: string;
   schema: Record<string, unknown>;
-  call: (args: unknown, onProgress?: (delta: string) => void, retried?: boolean) => Promise<ToolResult>;
+  call: (
+    args: unknown,
+    onProgress?: (delta: string) => void,
+    retried?: boolean,
+  ) => Promise<ToolResult>;
 }
 
 /**
@@ -99,13 +107,23 @@ const MCP_BACKOFF_BASE_MS = 1_000;
 const MCP_BACKOFF_MAX_MS = 60_000;
 
 /** Await `p`, but fail after `ms` naming which deadline bit. */
-async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+async function withTimeout<T>(
+  p: Promise<T>,
+  ms: number,
+  what: string,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       p,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s`)), ms);
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(`${what} timed out after ${Math.round(ms / 1000)}s`),
+            ),
+          ms,
+        );
         (timer as { unref?: () => void }).unref?.();
       }),
     ]);
@@ -126,7 +144,8 @@ function backoffMs(failures: number): number {
  * used to arrive — megabytes of base64 as plain text).
  */
 function toResult(content: unknown, isError: boolean): ToolResult {
-  const parts = content as { type?: string; text?: string; data?: string; mimeType?: string }[] | null;
+  const parts = content as
+    { type?: string; text?: string; data?: string; mimeType?: string }[] | null;
   if (!Array.isArray(parts)) {
     const s = JSON.stringify(content ?? {});
     return isError ? fail(s) : ok(s);
@@ -142,7 +161,9 @@ function toResult(content: unknown, isError: boolean): ToolResult {
       text.push(JSON.stringify(p));
     }
   }
-  const base = isError ? fail(text.join("\n").slice(0, OUT_CAP_MCP)) : ok(text.join("\n").slice(0, OUT_CAP_MCP));
+  const base = isError
+    ? fail(text.join("\n").slice(0, OUT_CAP_MCP))
+    : ok(text.join("\n").slice(0, OUT_CAP_MCP));
   return media.length ? { ...base, media } : base;
 }
 
@@ -156,7 +177,8 @@ export async function mcpTools(
   servers: Record<string, McpServerConfig>,
 ): Promise<{ tools: Map<string, Tool>; warnings: string[] }> {
   const key = JSON.stringify(servers);
-  if (cache?.key === key) return { tools: cache.tools, warnings: cache.warnings };
+  if (cache?.key === key)
+    return { tools: cache.tools, warnings: cache.warnings };
   // config changed — drop the old children before standing up new ones
   // (fire-and-forget: the cache is cleared synchronously so the new pool
   // builds fresh; the old children's SIGKILL reap runs in the background)
@@ -164,7 +186,14 @@ export async function mcpTools(
 
   const warnings: string[] = [];
   const slots = new Map<string, ServerSlot>();
-  const pool: McpPool = { key, warnings, clients: [], servers: new Map(), slots, tools: new Map() };
+  const pool: McpPool = {
+    key,
+    warnings,
+    clients: [],
+    servers: new Map(),
+    slots,
+    tools: new Map(),
+  };
 
   // dial every server in parallel: N cold npx starts used to run in sequence,
   // so three servers meant three handshakes end to end
@@ -182,7 +211,10 @@ export async function mcpTools(
       };
       slots.set(name, slot);
       const up = await dialSlot(pool, slot);
-      if (!up && slot.lastError) warnings.push(`mcp server '${name}' unavailable: ${slot.lastError.slice(0, 200)}`);
+      if (!up && slot.lastError)
+        warnings.push(
+          `mcp server '${name}' unavailable: ${slot.lastError.slice(0, 200)}`,
+        );
     }),
   );
 
@@ -204,15 +236,16 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
   if (slot.dialing) return slot.dialing;
   const attempt = (async () => {
     try {
-      const sdk = await import("@modelcontextprotocol/sdk/client/index.js").catch((e) => {
-        // The SDK is an optional dependency: fox-agent runs without it, but an
-        // MCP config without the SDK used to fail with a raw "Cannot find
-        // module" and no way forward.
-        throw new Error(
-          `the @modelcontextprotocol/sdk package is not installed (${(e as Error).message?.split("\n")[0] ?? e}) — ` +
-            `run 'bun add @modelcontextprotocol/sdk' in the fox-agent directory`,
-        );
-      });
+      const sdk =
+        await import("@modelcontextprotocol/sdk/client/index.js").catch((e) => {
+          // The SDK is an optional dependency: fox-agent runs without it, but an
+          // MCP config without the SDK used to fail with a raw "Cannot find
+          // module" and no way forward.
+          throw new Error(
+            `the @modelcontextprotocol/sdk package is not installed (${(e as Error).message?.split("\n")[0] ?? e}) — ` +
+              `run 'bun add @modelcontextprotocol/sdk' in the fox-agent directory`,
+          );
+        });
       const client = new sdk.Client({ name: "fox-agent", version: VERSION });
       // Our own progress tokens, not the SDK's `onprogress` option: the SDK
       // deletes its progress handler synchronously in `_onresponse`, while it
@@ -222,18 +255,31 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       // last progress line and the result back-to-back, so this hit often
       // enough to flake a test.) The handler below stays registered for the
       // client's lifetime; only the per-call token is removed.
-      const progressCallbacks = new Map<string, (p: { progress?: number; total?: number; message?: string }) => void>();
+      const progressCallbacks = new Map<
+        string,
+        (p: { progress?: number; total?: number; message?: string }) => void
+      >();
       let progressSeq = 0;
 
       // one entry is one transport: remote (streamable HTTP) or local (stdio child)
-      let transport: { connect: (t: unknown) => Promise<void>; close?: () => Promise<void> } & Record<string, unknown>;
+      let transport: {
+        connect: (t: unknown) => Promise<void>;
+        close?: () => Promise<void>;
+      } & Record<string, unknown>;
       if (slot.cfg.url) {
-        const http = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-        transport = new http.StreamableHTTPClientTransport(new URL(slot.cfg.url), {
-          requestInit: slot.cfg.headers ? { headers: slot.cfg.headers } : undefined,
-        }) as never;
+        const http =
+          await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+        transport = new http.StreamableHTTPClientTransport(
+          new URL(slot.cfg.url),
+          {
+            requestInit: slot.cfg.headers
+              ? { headers: slot.cfg.headers }
+              : undefined,
+          },
+        ) as never;
       } else {
-        if (!slot.cfg.command?.trim()) throw new Error("needs a 'command' (stdio) or 'url' (remote)");
+        if (!slot.cfg.command?.trim())
+          throw new Error("needs a 'command' (stdio) or 'url' (remote)");
         const stdio = await import("@modelcontextprotocol/sdk/client/stdio.js");
         transport = new stdio.StdioClientTransport({
           command: slot.cfg.command,
@@ -250,7 +296,11 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       // created after connect so the pid is real: the pre-connect value is
       // always undefined (stdio spawns in start()), which used to quietly
       // disable closeClients' SIGKILL fallback for wedged children
-      const live: LiveClient = { close: () => client.close(), pid: undefined, alive: true };
+      const live: LiveClient = {
+        close: () => client.close(),
+        pid: undefined,
+        alive: true,
+      };
       const markDead = () => {
         live.alive = false;
         if (slot.client === live) slot.client = null;
@@ -258,17 +308,31 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       transport.onclose = markDead;
       transport.onerror = markDead;
 
-      await withTimeout(client.connect(transport as never), MCP_DIAL_TIMEOUT_MS, `mcp '${slot.name}' connect`);
+      await withTimeout(
+        client.connect(transport as never),
+        MCP_DIAL_TIMEOUT_MS,
+        `mcp '${slot.name}' connect`,
+      );
       live.pid = (transport as { pid?: number | null }).pid ?? undefined;
-      const res = await withTimeout(client.listTools(), MCP_DIAL_TIMEOUT_MS, `mcp '${slot.name}' listTools`);
+      const res = await withTimeout(
+        client.listTools(),
+        MCP_DIAL_TIMEOUT_MS,
+        `mcp '${slot.name}' listTools`,
+      );
 
       // Register our lifetime progress handler once per connection. Tokens are
       // ours (not the SDK's numeric message ids), so a notification that lands
       // after the response still finds its callback — or at worst a deleted one.
       try {
-        const { ProgressNotificationSchema } = await import("@modelcontextprotocol/sdk/types.js");
+        const { ProgressNotificationSchema } =
+          await import("@modelcontextprotocol/sdk/types.js");
         client.setNotificationHandler(ProgressNotificationSchema, async (n) => {
-          const p = n.params as { progressToken?: string | number; progress?: number; total?: number; message?: string };
+          const p = n.params as {
+            progressToken?: string | number;
+            progress?: number;
+            total?: number;
+            message?: string;
+          };
           if (p.progressToken === undefined) return;
           progressCallbacks.get(String(p.progressToken))?.(p);
         });
@@ -282,12 +346,23 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
         list.map((tool) => ({
           name: tool.name,
           description: tool.description ?? tool.name,
-          schema: (tool.inputSchema as Record<string, unknown>) ?? { type: "object" },
-          call: async (args: unknown, onProgress?: (delta: string) => void, retried = false): Promise<ToolResult> => {
-            const token = onProgress ? `fox-progress-${++progressSeq}` : undefined;
+          schema: (tool.inputSchema as Record<string, unknown>) ?? {
+            type: "object",
+          },
+          call: async (
+            args: unknown,
+            onProgress?: (delta: string) => void,
+            retried = false,
+          ): Promise<ToolResult> => {
+            const token = onProgress
+              ? `fox-progress-${++progressSeq}`
+              : undefined;
             if (token && onProgress) {
               progressCallbacks.set(token, (p) => {
-                const frac = typeof p.progress === "number" ? `${p.progress}/${p.total ?? "?"}` : "";
+                const frac =
+                  typeof p.progress === "number"
+                    ? `${p.progress}/${p.total ?? "?"}`
+                    : "";
                 const msg = [frac, p.message].filter(Boolean).join(" ");
                 if (msg) onProgress(`mcp ${slot.name}/${tool.name}: ${msg}\n`);
               });
@@ -316,17 +391,22 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
               // usually recover within a second. Observed death also bypasses
               // the backoff gate — waiting gains nothing when we already know
               // the child is gone (the opencode lesson).
-              const expired = !!slot.cfg.url && /session/i.test((e as Error).message ?? "");
+              const expired =
+                !!slot.cfg.url && /session/i.test((e as Error).message ?? "");
               if (retried || (live.alive && !expired)) {
                 if (!live.alive && slot.client === live) slot.client = null;
-                return fail(`error: mcp '${slot.name}/${tool.name}' call failed: ${(e as Error).message}`);
+                return fail(
+                  `error: mcp '${slot.name}/${tool.name}' call failed: ${(e as Error).message}`,
+                );
               }
               if (slot.client === live) slot.client = null;
               void Promise.resolve(live.close()).catch(() => {});
               const up = await dialSlot(pool, slot);
               const fresh = slot.tools.find((t) => t.name === tool.name);
               if (up && fresh) return fresh.call(args, onProgress, true);
-              return fail(`error: mcp '${slot.name}/${tool.name}' call failed: ${(e as Error).message}`);
+              return fail(
+                `error: mcp '${slot.name}/${tool.name}' call failed: ${(e as Error).message}`,
+              );
             } finally {
               if (token) progressCallbacks.delete(token);
             }
@@ -339,17 +419,25 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       // the capability); refresh the slot's table and face in place instead of
       // waiting for the next reconnect to notice
       try {
-        const { ToolListChangedNotificationSchema } = await import("@modelcontextprotocol/sdk/types.js");
-        client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
-          if (slot.client !== live) return; // a newer dial owns the slot now
-          try {
-            const fresh = await withTimeout(client.listTools(), MCP_DIAL_TIMEOUT_MS, `mcp '${slot.name}' listTools`);
-            slot.tools = mapTools(fresh.tools);
-            rebuildToolFace(pool);
-          } catch {
-            slot.client = null; // list failed on a live client: reconnect on next call
-          }
-        });
+        const { ToolListChangedNotificationSchema } =
+          await import("@modelcontextprotocol/sdk/types.js");
+        client.setNotificationHandler(
+          ToolListChangedNotificationSchema,
+          async () => {
+            if (slot.client !== live) return; // a newer dial owns the slot now
+            try {
+              const fresh = await withTimeout(
+                client.listTools(),
+                MCP_DIAL_TIMEOUT_MS,
+                `mcp '${slot.name}' listTools`,
+              );
+              slot.tools = mapTools(fresh.tools);
+              rebuildToolFace(pool);
+            } catch {
+              slot.client = null; // list failed on a live client: reconnect on next call
+            }
+          },
+        );
       } catch {
         // an SDK without the schema export: catalog refresh is a no-op, calls still work
       }
@@ -384,7 +472,11 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
  * `nextAttemptAt` the caller is told the server is down (with the last real
  * error) instead of paying another dial.
  */
-async function ensureSlot(pool: McpPool, slot: ServerSlot, force = false): Promise<boolean> {
+async function ensureSlot(
+  pool: McpPool,
+  slot: ServerSlot,
+  force = false,
+): Promise<boolean> {
   if (slot.client?.alive) return true;
   if (!force && Date.now() < slot.nextAttemptAt) return false;
   return dialSlot(pool, slot);
@@ -393,14 +485,16 @@ async function ensureSlot(pool: McpPool, slot: ServerSlot, force = false): Promi
 /** Rebuild the single `mcp` tool so its description and enums match the live set. */
 function rebuildToolFace(pool: McpPool): void {
   pool.servers = new Map();
-  for (const [name, slot] of pool.slots) if (slot.tools.length) pool.servers.set(name, slot.tools);
+  for (const [name, slot] of pool.slots)
+    if (slot.tools.length) pool.servers.set(name, slot.tools);
   pool.tools = buildMcpToolMap(pool);
 }
 
 /** Server name -> its advertised tools, descriptions included. */
 export function mcpCatalog(): Record<string, McpToolInfo[]> {
   const out: Record<string, McpToolInfo[]> = {};
-  for (const [srv, list] of cache?.servers ?? []) out[srv] = list.map((t) => ({ name: t.name, description: t.description }));
+  for (const [srv, list] of cache?.servers ?? [])
+    out[srv] = list.map((t) => ({ name: t.name, description: t.description }));
   return out;
 }
 
@@ -416,14 +510,19 @@ export interface McpSlotStatus {
   lastError: string | null;
   nextAttemptInMs: number;
 }
-export function mcpStatus(only?: readonly string[]): Record<string, McpSlotStatus> {
+export function mcpStatus(
+  only?: readonly string[],
+): Record<string, McpSlotStatus> {
   const out: Record<string, McpSlotStatus> = {};
   for (const [name, slot] of cache?.slots ?? []) {
     if (only && !only.includes(name)) continue;
     out[name] = {
       connected: !!slot.client?.alive,
       transport: slot.cfg.url ? "remote" : "stdio",
-      tools: slot.tools.map((t) => ({ name: t.name, description: t.description })),
+      tools: slot.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+      })),
       lastError: slot.lastError,
       nextAttemptInMs: Math.max(0, slot.nextAttemptAt - Date.now()),
     };
@@ -433,7 +532,12 @@ export function mcpStatus(only?: readonly string[]): Record<string, McpSlotStatu
 
 /** `name — one-line description` lines for error messages; bounded. */
 function toolListing(tools: ServerTool[]): string {
-  return tools.map((t) => `- ${t.name}${t.description && t.description !== t.name ? ` — ${t.description.slice(0, 120)}` : ""}`).join("\n");
+  return tools
+    .map(
+      (t) =>
+        `- ${t.name}${t.description && t.description !== t.name ? ` — ${t.description.slice(0, 120)}` : ""}`,
+    )
+    .join("\n");
 }
 
 /**
@@ -449,9 +553,19 @@ function toolListing(tools: ServerTool[]): string {
  * leaves every other slot untouched. Returns one warning per server that could
  * not come up.
  */
-export async function mcpAddServers(incoming: Record<string, McpServerConfig>): Promise<string[]> {
+export async function mcpAddServers(
+  incoming: Record<string, McpServerConfig>,
+): Promise<string[]> {
   const warnings: string[] = [];
-  if (!cache) cache = { key: "", warnings: [], clients: [], servers: new Map(), slots: new Map(), tools: new Map() };
+  if (!cache)
+    cache = {
+      key: "",
+      warnings: [],
+      clients: [],
+      servers: new Map(),
+      slots: new Map(),
+      tools: new Map(),
+    };
   const pool = cache;
 
   const toDial: [string, McpServerConfig][] = [];
@@ -473,10 +587,22 @@ export async function mcpAddServers(incoming: Record<string, McpServerConfig>): 
 
   await Promise.all(
     toDial.map(async ([name, cfg]) => {
-      const slot: ServerSlot = { name, cfg, client: null, tools: [], lastError: null, failures: 0, nextAttemptAt: 0, dialing: null };
+      const slot: ServerSlot = {
+        name,
+        cfg,
+        client: null,
+        tools: [],
+        lastError: null,
+        failures: 0,
+        nextAttemptAt: 0,
+        dialing: null,
+      };
       pool.slots.set(name, slot);
       const up = await dialSlot(pool, slot);
-      if (!up && slot.lastError) warnings.push(`mcp server '${name}' unavailable: ${slot.lastError.slice(0, 200)}`);
+      if (!up && slot.lastError)
+        warnings.push(
+          `mcp server '${name}' unavailable: ${slot.lastError.slice(0, 200)}`,
+        );
     }),
   );
 
@@ -500,7 +626,9 @@ export async function mcpAddServers(incoming: Record<string, McpServerConfig>): 
  * Removal is therefore explicit, and the daemon's config owner passes the
  * names it no longer declares. Unknown names (or an absent pool) are a no-op.
  */
-export async function mcpRemoveServers(names: readonly string[]): Promise<void> {
+export async function mcpRemoveServers(
+  names: readonly string[],
+): Promise<void> {
   const pool = cache;
   if (!pool) return;
   const closed: LiveClient[] = [];
@@ -556,10 +684,14 @@ export async function mcpRunTool(
   const up = await ensureSlot(pool, slot);
   if (!up) {
     const wait = Math.max(0, slot.nextAttemptAt - Date.now());
-    const why = slot.lastError ? `last error: ${slot.lastError}` : "not connected";
+    const why = slot.lastError
+      ? `last error: ${slot.lastError}`
+      : "not connected";
     return fail(
       `error: mcp server '${server}' is down — ${why}` +
-        (wait > 0 ? `; next reconnect attempt in ${Math.ceil(wait / 1000)}s` : ""),
+        (wait > 0
+          ? `; next reconnect attempt in ${Math.ceil(wait / 1000)}s`
+          : ""),
     );
   }
   const st = slot.tools.find((t) => t.name === tool);
@@ -583,7 +715,9 @@ export async function mcpRunTool(
  * rides with a one-line description excerpt — names alone made the model guess
  * what a tool does and what arguments it takes.
  */
-export function mcpToolDef(catalog: Record<string, readonly (McpToolInfo | string)[]>): ToolDef {
+export function mcpToolDef(
+  catalog: Record<string, readonly (McpToolInfo | string)[]>,
+): ToolDef {
   const servers = Object.keys(catalog);
   const lines: string[] = [];
   let budget = FACE_DESC_BUDGET;
@@ -591,7 +725,10 @@ export function mcpToolDef(catalog: Record<string, readonly (McpToolInfo | strin
   for (const s of servers) {
     for (const raw of catalog[s] ?? []) {
       const t = typeof raw === "string" ? { name: raw, description: "" } : raw;
-      const desc = t.description && t.description !== t.name ? ` — ${t.description.slice(0, FACE_DESC_PER_TOOL)}` : "";
+      const desc =
+        t.description && t.description !== t.name
+          ? ` — ${t.description.slice(0, FACE_DESC_PER_TOOL)}`
+          : "";
       const line = `- ${s}/${t.name}${desc}`;
       if (budget - line.length < 0) {
         omitted++;
@@ -601,7 +738,9 @@ export function mcpToolDef(catalog: Record<string, readonly (McpToolInfo | strin
       lines.push(line);
     }
   }
-  const roster = lines.join("\n") + (omitted ? `\n… and ${omitted} more (see the server's own docs)` : "");
+  const roster =
+    lines.join("\n") +
+    (omitted ? `\n… and ${omitted} more (see the server's own docs)` : "");
   return {
     name: "mcp",
     description:
@@ -611,9 +750,17 @@ export function mcpToolDef(catalog: Record<string, readonly (McpToolInfo | strin
     parameters: {
       type: "object",
       properties: {
-        server: { type: "string", enum: servers, description: "which MCP server to call" },
+        server: {
+          type: "string",
+          enum: servers,
+          description: "which MCP server to call",
+        },
         tool: { type: "string", description: "the tool name on that server" },
-        arguments: { type: "object", description: "the tool's arguments (per its schema)", additionalProperties: true },
+        arguments: {
+          type: "object",
+          description: "the tool's arguments (per its schema)",
+          additionalProperties: true,
+        },
       },
       required: ["server", "tool"],
     },
@@ -629,12 +776,19 @@ function buildMcpToolMap(pool: McpPool): Map<string, Tool> {
   // pick among them without guessing names; the `server`/`tool` params are
   // also typed as enums for the same reason
   const catalog: Record<string, McpToolInfo[]> = {};
-  for (const [srv, list] of pool.servers) catalog[srv] = list.map((t) => ({ name: t.name, description: t.description }));
+  for (const [srv, list] of pool.servers)
+    catalog[srv] = list.map((t) => ({
+      name: t.name,
+      description: t.description,
+    }));
   const def: ToolDef = mcpToolDef(catalog);
 
   tools.set(def.name, {
     def,
-    run: async (args: { server?: string; tool?: string; arguments?: unknown }, ctx?: ToolContext): Promise<ToolResult> => {
+    run: async (
+      args: { server?: string; tool?: string; arguments?: unknown },
+      ctx?: ToolContext,
+    ): Promise<ToolResult> => {
       const srv = args?.server;
       const toolName = args?.tool;
       if (typeof srv !== "string" || typeof toolName !== "string") {
@@ -658,10 +812,14 @@ function buildMcpToolMap(pool: McpPool): Map<string, Tool> {
       const up = await ensureSlot(pool, slot);
       if (!up) {
         const wait = Math.max(0, slot.nextAttemptAt - Date.now());
-        const why = slot.lastError ? `last error: ${slot.lastError}` : "not connected";
+        const why = slot.lastError
+          ? `last error: ${slot.lastError}`
+          : "not connected";
         return fail(
           `error: mcp server '${srv}' is down — ${why}` +
-            (wait > 0 ? `; next reconnect attempt in ${Math.ceil(wait / 1000)}s` : ""),
+            (wait > 0
+              ? `; next reconnect attempt in ${Math.ceil(wait / 1000)}s`
+              : ""),
         );
       }
 
@@ -676,7 +834,11 @@ function buildMcpToolMap(pool: McpPool): Map<string, Tool> {
       }
       // MCP progress notifications stream to the UI as tool_output deltas, so a
       // long call (browser navigation) shows its heartbeat instead of silence.
-      const emit = ctx?.emit && ctx.callId ? (delta: string) => ctx.emit!({ type: "tool_output", id: ctx.callId!, delta }) : undefined;
+      const emit =
+        ctx?.emit && ctx.callId
+          ? (delta: string) =>
+              ctx.emit!({ type: "tool_output", id: ctx.callId!, delta })
+          : undefined;
       return st.call(args.arguments ?? {}, emit);
     },
   });

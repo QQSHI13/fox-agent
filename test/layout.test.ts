@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { chipGutter, contentOrigin, contentOriginForChip, contentWidth, scrollPositionLabel } from "../src/tui/layout.ts";
+import {
+  chipGutter,
+  contentOrigin,
+  contentOriginForChip,
+  contentWidth,
+  scrollPositionLabel,
+} from "../src/tui/layout.ts";
 
 // The [N] marker's gutter used to be re-derived in five places (the wrap width
 // in itemRows, the wrap width in streamRows, the paint loop's content offset,
@@ -22,7 +28,9 @@ describe("marker gutter: one geometry, three consumers", () => {
       expect(contentOrigin(seq)).toBe(gutter);
       expect(contentWidth(W, seq)).toBe(W - gutter + 1);
       // the invariant that was violated: the last painted column stays inside
-      expect(contentOrigin(seq) + contentWidth(W, seq) - 1).toBeLessThanOrEqual(W);
+      expect(contentOrigin(seq) + contentWidth(W, seq) - 1).toBeLessThanOrEqual(
+        W,
+      );
     }
   });
 
@@ -34,8 +42,11 @@ describe("marker gutter: one geometry, three consumers", () => {
     const W = 80;
     const seq = 12;
     const firstW = contentWidth(W, seq);
-    const lines = wrapSegs([{ t: "word ".repeat(200).trim() }], W, undefined, { firstReserve: W - firstW });
-    const lineWidth = (segs: { t: string }[]) => segs.reduce((n, s) => n + s.t.length, 0);
+    const lines = wrapSegs([{ t: "word ".repeat(200).trim() }], W, undefined, {
+      firstReserve: W - firstW,
+    });
+    const lineWidth = (segs: { t: string }[]) =>
+      segs.reduce((n, s) => n + s.t.length, 0);
     const widths = lines.map(lineWidth);
     // the chip row lives inside its narrow budget...
     expect(widths[0]).toBeLessThanOrEqual(firstW);
@@ -68,7 +79,7 @@ describe("marker gutter: one geometry, three consumers", () => {
     // the floor: no negative or zero width, however big the chip
     expect(contentWidth(4, 1000)).toBeGreaterThanOrEqual(8);
     expect(contentWidth(0, 1)).toBeGreaterThanOrEqual(8);
-  });  // A tool BODY carries its head's seq (they are one message) but paints no
+  }); // A tool BODY carries its head's seq (they are one message) but paints no
   // chip, so it must reserve no gutter. The app decides this with a rowSeq()
   // predicate rather than reading seq directly — these tests pin the geometry
   // the predicate implies, so 'the line after the marker is also clickable' and
@@ -86,23 +97,45 @@ describe("marker gutter: one geometry, three consumers", () => {
     expect(contentOrigin(undefined)).toBeLessThan(contentOrigin(HEAD_SEQ));
   });
 });
-import { computeFrame, itemEdgeSpan, scrollbarGeom, scrollbarScrollTop, viewportHeight, type FrameInput, type Row } from "../src/tui/layout.ts";
+import {
+  computeFrame,
+  itemEdgeSpan,
+  scrollbarGeom,
+  scrollbarScrollTop,
+  viewportHeight,
+  type FrameInput,
+  type Row,
+} from "../src/tui/layout.ts";
 import { renderMarkdown } from "../src/tui/markdown.ts";
 import { wrapSegs } from "../src/tui/wrap.ts";
 
 const base: FrameInput = {
-  W: 100, H: 30, scrollTop: 0, stick: true, scrollbar: true,
-  items: [], streamText: null,
-  renderItem: (it: any, w: number) => [{ segs: [{ t: `x`.repeat(Math.min(20, w)) }] }],
+  W: 100,
+  H: 30,
+  scrollTop: 0,
+  stick: true,
+  scrollbar: true,
+  items: [],
+  streamText: null,
+  renderItem: (it: any, w: number) => [
+    { segs: [{ t: `x`.repeat(Math.min(20, w)) }] },
+  ],
   countItem: (_it: any, _w: number) => 1,
-  renderStream: (text: string, w: number) => text.split("\n").map((l: string) => ({ segs: [{ t: l.slice(0, w) }] })),
+  renderStream: (text: string, w: number) =>
+    text.split("\n").map((l: string) => ({ segs: [{ t: l.slice(0, w) }] })),
   countStream: (text: string) => text.split("\n").length,
-  inputRows: 1, caretRow: 0, INPUT_MAX_ROWS: 8, pendingCount: 0,
+  inputRows: 1,
+  caretRow: 0,
+  INPUT_MAX_ROWS: 8,
+  pendingCount: 0,
 };
 
 describe("computeFrame", () => {
   test("content fits: no scrollbar, full width", () => {
-    const fr = computeFrame({ ...base, items: [1,2,3].map((k) => ({ kind: "md", k })) });
+    const fr = computeFrame({
+      ...base,
+      items: [1, 2, 3].map((k) => ({ kind: "md", k })),
+    });
     expect(fr.sbShowing).toBe(false);
     expect(fr.contentWidth).toBe(100);
     // 3 content rows + one blank between each pair; blanks own -1 so the
@@ -146,8 +179,18 @@ describe("computeFrame", () => {
   });
 
   test("queue rows shrink the viewport and lift the dock", () => {
-    const a = viewportHeight({ H: 30, inputRows: 1, INPUT_MAX_ROWS: 8, pendingCount: 0 });
-    const b = viewportHeight({ H: 30, inputRows: 1, INPUT_MAX_ROWS: 8, pendingCount: 3 });
+    const a = viewportHeight({
+      H: 30,
+      inputRows: 1,
+      INPUT_MAX_ROWS: 8,
+      pendingCount: 0,
+    });
+    const b = viewportHeight({
+      H: 30,
+      inputRows: 1,
+      INPUT_MAX_ROWS: 8,
+      pendingCount: 3,
+    });
     expect(b).toBe(a - 3);
     const fr = computeFrame({ ...base, pendingCount: 3 });
     expect(fr.queueH).toBe(3);
@@ -168,16 +211,23 @@ describe("computeFrame", () => {
     // exactly the shape that used to be counted stripped and painted whole,
     // which shorted `total` by a row per message and left the tail unreachable
     const mdRows = (text: string, w: number): Row[] =>
-      renderMarkdown(text).flatMap((m) => wrapSegs(m, w).map((segs) => ({ segs })));
+      renderMarkdown(text).flatMap((m) =>
+        wrapSegs(m, w).map((segs) => ({ segs })),
+      );
     const both = (it: any, w: number) => {
       const rows = mdRows(it.text, w);
       const [a, b] = itemEdgeSpan(rows);
       return rows.slice(a, b);
     };
-    const items = Array.from({ length: 100 }, (_, k) => ({ kind: "md", k, text: `message ${k}\n` }));
+    const items = Array.from({ length: 100 }, (_, k) => ({
+      kind: "md",
+      k,
+      text: `message ${k}\n`,
+    }));
     // what paint would lay down if every item were built whole: bodies + one
     // blank between each pair
-    const trueRows = items.reduce((a, it) => a + both(it, 78).length, 0) + (items.length - 1);
+    const trueRows =
+      items.reduce((a, it) => a + both(it, 78).length, 0) + (items.length - 1);
 
     const fr = computeFrame({
       ...base,
@@ -209,7 +259,10 @@ describe("computeFrame", () => {
     const rowsOf = (k: number): Row[] => {
       let rows = cache.get(k);
       if (!rows) {
-        rows = Array.from({ length: 5 }, (_, r) => ({ segs: [{ t: `item ${k} row ${r}` }], bg: 196 }));
+        rows = Array.from({ length: 5 }, (_, r) => ({
+          segs: [{ t: `item ${k} row ${r}` }],
+          bg: 196,
+        }));
         cache.set(k, rows);
       }
       return rows;
@@ -255,7 +308,10 @@ describe("computeFrame", () => {
       items,
       scrollTop: 38, // with base's vh=28, the window starts at absolute row 10
       stick: false,
-      renderItem: (it: any) => { rendered.push(it.k); return body; },
+      renderItem: (it: any) => {
+        rendered.push(it.k);
+        return body;
+      },
       countItem: () => 10,
     });
 
@@ -282,7 +338,9 @@ describe("computeFrame", () => {
     expect(itemEdgeSpan([{ segs: [], marker: chip }])).toEqual([0, 1]); // kept
     expect(itemEdgeSpan([{ segs: [] }])).toEqual([1, 1]); // a blank without a chip still trims
     // a chip row bracketed by blanks keeps only itself
-    expect(itemEdgeSpan([{ segs: [] }, { segs: [], marker: chip }, { segs: [] }])).toEqual([1, 2]);
+    expect(
+      itemEdgeSpan([{ segs: [] }, { segs: [], marker: chip }, { segs: [] }]),
+    ).toEqual([1, 2]);
   });
 
   test("the window holds the transcript's real rows, at every scroll position", () => {
@@ -291,13 +349,19 @@ describe("computeFrame", () => {
     // read as "the scrollbar says the bottom, the screen shows something else".
     // So compare the painted window against the rows built whole.
     const mdRows = (text: string, w: number): Row[] =>
-      renderMarkdown(text).flatMap((m) => wrapSegs(m, w).map((segs) => ({ segs })));
+      renderMarkdown(text).flatMap((m) =>
+        wrapSegs(m, w).map((segs) => ({ segs })),
+      );
     const strip = (it: any, w: number) => {
       const rows = mdRows(it.text, w);
       const [a, b] = itemEdgeSpan(rows);
       return rows.slice(a, b);
     };
-    const items = Array.from({ length: 100 }, (_, k) => ({ kind: "md", k, text: `message ${k} body\n` }));
+    const items = Array.from({ length: 100 }, (_, k) => ({
+      kind: "md",
+      k,
+      text: `message ${k} body\n`,
+    }));
     const truth: Row[] = [];
     items.forEach((it, i) => {
       if (i) truth.push({ segs: [] }); // assemble's separator blank
@@ -315,9 +379,12 @@ describe("computeFrame", () => {
     const vh = viewportHeight(inp);
     const at = (scrollTop: number, stick: boolean) => {
       const fr = computeFrame({ ...inp, scrollTop, stick });
-      return fr.rows.slice(fr.winOffset, fr.winOffset + fr.vh).map((r) => r.segs.map((s) => s.t).join(""));
+      return fr.rows
+        .slice(fr.winOffset, fr.winOffset + fr.vh)
+        .map((r) => r.segs.map((s) => s.t).join(""));
     };
-    const want = (from: number) => truth.slice(from, from + vh).map((r) => r.segs.map((s) => s.t).join(""));
+    const want = (from: number) =>
+      truth.slice(from, from + vh).map((r) => r.segs.map((s) => s.t).join(""));
 
     const max = truth.length - vh;
     for (const scrollTop of [0, Math.floor(max / 2), max]) {
@@ -369,28 +436,52 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
   // item's row count. Measured at 8000 items: 2.68 ms/token without the memo,
   // 0.17 ms with it, and countItem calls drop from 16000 to 0.
   function rig(nItems: number) {
-    const items = Array.from({ length: nItems }, (_, i) => ({ kind: i % 3 === 0 ? "user" : "md", k: i }));
+    const items = Array.from({ length: nItems }, (_, i) => ({
+      kind: i % 3 === 0 ? "user" : "md",
+      k: i,
+    }));
     let rev = 0;
     let calls = 0;
     const inp: any = {
-      W: 120, H: 40, scrollTop: 1e9, stick: true, scrollbar: true,
+      W: 120,
+      H: 40,
+      scrollTop: 1e9,
+      stick: true,
+      scrollbar: true,
       items,
       streamText: null,
       renderItem: () => [{ segs: [{ t: "x" }] }, { segs: [{ t: "y" }] }],
-      countItem: () => { calls++; return 2; },
+      countItem: () => {
+        calls++;
+        return 2;
+      },
       renderStream: (t: string) => [{ segs: [{ t: t.slice(0, 20) }] }],
       countStream: (t: string) => Math.ceil(t.length / 120),
-      inputRows: 1, caretRow: 0, INPUT_MAX_ROWS: 8, pendingCount: 0,
+      inputRows: 1,
+      caretRow: 0,
+      INPUT_MAX_ROWS: 8,
+      pendingCount: 0,
       countCache: { version: () => rev, at: new Map() },
     };
-    return { computeFrame, inp, bump: () => rev++, calls: () => calls, resetCalls: () => { calls = 0; } };
+    return {
+      computeFrame,
+      inp,
+      bump: () => rev++,
+      calls: () => calls,
+      resetCalls: () => {
+        calls = 0;
+      },
+    };
   }
 
   test("a streaming token does not recount items", () => {
     const g = rig(500);
     for (let i = 0; i < 10; i++) g.computeFrame(g.inp);
     g.resetCalls();
-    for (let i = 0; i < 20; i++) { g.inp.streamText = "z".repeat(500 + i * 20); g.computeFrame(g.inp); }
+    for (let i = 0; i < 20; i++) {
+      g.inp.streamText = "z".repeat(500 + i * 20);
+      g.computeFrame(g.inp);
+    }
     expect(g.calls()).toBe(0);
   });
 
@@ -409,7 +500,10 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
     // screenful exactly the way the old count/paint mismatch did.
     const g = rig(300);
     const first = g.computeFrame(g.inp).total;
-    for (let i = 0; i < 5; i++) { g.inp.streamText = "z".repeat(100 * (i + 1)); g.computeFrame(g.inp); }
+    for (let i = 0; i < 5; i++) {
+      g.inp.streamText = "z".repeat(100 * (i + 1));
+      g.computeFrame(g.inp);
+    }
     const withStream = g.computeFrame(g.inp).total;
     expect(withStream).toBe(first + Math.ceil(500 / 120));
   });

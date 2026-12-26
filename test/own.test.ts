@@ -53,7 +53,10 @@ ${body}
 `,
   );
   // -q quiet, -e return the child's exit code; this gives the probe a real pty
-  Bun.spawnSync(["script", "-qec", `bun ${JSON.stringify(file)}`, "/dev/null"], { stdout: "ignore", stderr: "ignore" });
+  Bun.spawnSync(
+    ["script", "-qec", `bun ${JSON.stringify(file)}`, "/dev/null"],
+    { stdout: "ignore", stderr: "ignore" },
+  );
   try {
     return JSON.parse(readFileSync(verdictFile, "utf8"));
   } catch {
@@ -64,16 +67,19 @@ ${body}
 }
 
 describe("ownTerminal: one writer, structurally", () => {
-  probeTest("a child that INHERITS stdout/stderr is captured, not printed", async () => {
-    const v = await probe(`
+  probeTest(
+    "a child that INHERITS stdout/stderr is captured, not printed",
+    async () => {
+      const v = await probe(`
 await Bun.spawn(["bash","-c","printf 'INH-ERR\\\\n' >&2; printf 'INH-OUT\\\\n' >&1"], { stdout: "inherit", stderr: "inherit" }).exited;
 await Bun.sleep(100);
 const cap = own.drain();
 report({ err: cap.includes("INH-ERR"), out: cap.includes("INH-OUT") });
 `);
-    expect(v.err).toBe(true);
-    expect(v.out).toBe(true);
-  });
+      expect(v.err).toBe(true);
+      expect(v.out).toBe(true);
+    },
+  );
 
   probeTest("a grandchild's write is captured too", async () => {
     const v = await probe(`
@@ -84,36 +90,45 @@ report({ got: own.drain().includes("GRAND-MARK") });
     expect(v.got).toBe(true);
   });
 
-  probeTest("a write to fd 1 from this process is captured, not drawn", async () => {
-    const v = await probe(`
+  probeTest(
+    "a write to fd 1 from this process is captured, not drawn",
+    async () => {
+      const v = await probe(`
 process.stdout.write("SELF-STDOUT\\n");
 await Bun.sleep(60);
 report({ got: own.drain().includes("SELF-STDOUT") });
 `);
-    expect(v.got).toBe(true);
-  });
+      expect(v.got).toBe(true);
+    },
+  );
 
-  probeTest("the owner's own frame write is NOT captured — it reaches the terminal", async () => {
-    const v = await probe(`
+  probeTest(
+    "the owner's own frame write is NOT captured — it reaches the terminal",
+    async () => {
+      const v = await probe(`
 own.write("OWNER-FRAME\\n");
 own.flush();
 await Bun.sleep(60);
 report({ captured: own.drain().includes("OWNER-FRAME") });
 `);
-    expect(v.captured).toBe(false);
-  });
+      expect(v.captured).toBe(false);
+    },
+  );
 
-  probeTest("restore() returns what was not drained yet, and is idempotent", async () => {
-    const v = await probe(`
+  probeTest(
+    "restore() returns what was not drained yet, and is idempotent",
+    async () => {
+      const v = await probe(`
 process.stdout.write("PRE-RESTORE\\n");
 await Bun.sleep(60);
 const first = own.restore();
 const second = own.restore();
 report({ first: first.includes("PRE-RESTORE"), secondEmpty: second === "" });
 `);
-    expect(v.first).toBe(true);
-    expect(v.secondEmpty).toBe(true);
-  });
+      expect(v.first).toBe(true);
+      expect(v.secondEmpty).toBe(true);
+    },
+  );
 
   // The bug: restore() gave fd 1 back and left fd 2 pointing at the capture
   // file, which it then unlinked. Everything printed AFTER the TUI comes down —
@@ -121,8 +136,10 @@ report({ first: first.includes("PRE-RESTORE"), secondEmpty: second === "" });
   // stderr, so all of it was written into a deleted file and the user saw none
   // of it. term.ts's own comment says fd 2 "is still the capture file until this
   // restores it"; it never was restored.
-  probeTest("restore() hands back BOTH descriptors, so post-exit stderr is visible", async () => {
-    const v = await probe(`
+  probeTest(
+    "restore() hands back BOTH descriptors, so post-exit stderr is visible",
+    async () => {
+      const v = await probe(`
 import { readlinkSync } from "node:fs";
 const readFd = (n) => { try { return readlinkSync("/proc/self/fd/" + n); } catch { return "(unreadable)"; } };
 const before = { fd1: readFd(1), fd2: readFd(2) };
@@ -133,14 +150,15 @@ const after = { fd1: readFd(1), fd2: readFd(2) };
 console.error("POST-EXIT-MARKER");
 report({ before, after, capturedStillExists: (() => { try { return require("node:fs").existsSync(own.capturePath); } catch { return false; } })() });
 `);
-    // both must be the SAME device after restore (the pty), not the capture file
-    const before = v.before as { fd1: string; fd2: string };
-    const after = v.after as { fd1: string; fd2: string };
-    expect(after.fd2).toBe(after.fd1);
-    expect(after.fd2).not.toContain("fox-capture");
-    expect(before.fd2).toContain("fox-capture");
-    expect(v.capturedStillExists).toBe(false);
-  });
+      // both must be the SAME device after restore (the pty), not the capture file
+      const before = v.before as { fd1: string; fd2: string };
+      const after = v.after as { fd1: string; fd2: string };
+      expect(after.fd2).toBe(after.fd1);
+      expect(after.fd2).not.toContain("fox-capture");
+      expect(before.fd2).toContain("fox-capture");
+      expect(v.capturedStillExists).toBe(false);
+    },
+  );
 
   probeTest("the capture file is removed on restore", async () => {
     const v = await probe(`
@@ -183,10 +201,15 @@ writeFileSync(${JSON.stringify(verdictFile)}, JSON.stringify({ took: own !== nul
 `,
     );
     // stdout/stderr piped (the default): the child sees no terminal
-    const proc = Bun.spawnSync(["bun", file], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawnSync(["bun", file], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     try {
       expect(proc.exitCode).toBe(0);
-      expect(JSON.parse(readFileSync(verdictFile, "utf8"))).toEqual({ took: false });
+      expect(JSON.parse(readFileSync(verdictFile, "utf8"))).toEqual({
+        took: false,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

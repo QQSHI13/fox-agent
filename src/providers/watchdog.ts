@@ -26,7 +26,10 @@ export interface Watchdog {
   done(): void;
 }
 
-export function startWatchdog(idleMs: number | undefined, caller?: AbortSignal): Watchdog {
+export function startWatchdog(
+  idleMs: number | undefined,
+  caller?: AbortSignal,
+): Watchdog {
   // 0/undefined disables the timeout; then we just pass the caller's signal through
   if (!idleMs || idleMs <= 0) {
     return {
@@ -59,7 +62,8 @@ export function startWatchdog(idleMs: number | undefined, caller?: AbortSignal):
   let unlink: (() => void) | null = null;
   let signal: AbortSignal;
   if (!caller) signal = ac.signal;
-  else if (typeof AbortSignal.any === "function") signal = AbortSignal.any([caller, ac.signal]);
+  else if (typeof AbortSignal.any === "function")
+    signal = AbortSignal.any([caller, ac.signal]);
   else {
     const onAbort = () => ac.abort();
     if (caller.aborted) ac.abort();

@@ -221,7 +221,7 @@ describe("Screen.flush: sparse row with trailing styled cell (scrollbar)", () =>
     // track is drawn AFTER it). The old code emitted a trailing K AFTER the
     // track, erasing what it had just drawn.
     const tail = term.buf.slice(term.buf.lastIndexOf("hello") + 5);
-    expect(tail).toContain("\x1b[1;20H");     // explicit CUP to the track column
+    expect(tail).toContain("\x1b[1;20H"); // explicit CUP to the track column
     expect(tail).toContain("48;2;46;51;80m"); // the track cell's background
     expect(tail.endsWith("\x1b[K")).toBe(false); // and NO trailing erase after it
   });
@@ -264,7 +264,7 @@ describe("planes", () => {
     const { Screen } = await import("../src/tui/screen.ts");
     const scr = new Screen({ write: () => {} } as any);
     scr.resize(10, 1);
-    const lateButLow = scr.createPlane("late", 0);   // created second...
+    const lateButLow = scr.createPlane("late", 0); // created second...
     const earlyButHigh = scr.createPlane("early", 5); // ...but lower z... wait, reversed on purpose
     earlyButLowText(lateButLow, earlyButHigh, scr);
     scr.composite();
@@ -324,7 +324,9 @@ describe("planes", () => {
     p.text(0, 0, "hello", st);
 
     scr.resize(10, 2); // same dims, but resize must still reset prevHash
-    expect((p.chars as (string | undefined)[]).slice(0, 5).join("")).toBe("hello");
+    expect((p.chars as (string | undefined)[]).slice(0, 5).join("")).toBe(
+      "hello",
+    );
   });
 });
 
@@ -362,7 +364,9 @@ describe("damage tracking: composite rebuilds only touched rows", () => {
 
     // every emitted CUP must address row 10 (1-based), i.e. no other row was
     // emitted at all
-    const cups = [...term.buf.matchAll(/\x1b\[(\d+);1H/g)].map((m) => Number(m[1]));
+    const cups = [...term.buf.matchAll(/\x1b\[(\d+);1H/g)].map((m) =>
+      Number(m[1]),
+    );
     expect(cups).toEqual([10]);
   });
 
@@ -442,7 +446,9 @@ describe("damage tracking: composite rebuilds only touched rows", () => {
     // and every other row is byte-identical (not re-derived differently)
     for (let y = 0; y < 20; y++) {
       if (y === 5) continue;
-      expect(after.slice(y * 20, y * 20 + 20)).toEqual(before.slice(y * 20, y * 20 + 20) as never);
+      expect(after.slice(y * 20, y * 20 + 20)).toEqual(
+        before.slice(y * 20, y * 20 + 20) as never,
+      );
     }
   });
 
@@ -460,9 +466,15 @@ describe("damage tracking: composite rebuilds only touched rows", () => {
     high.text(0, 0, "TOP", st); // covers 3 cells, rest transparent
     scr.markAllDirty();
     scr.composite();
-    expect(((scr as any).chars as string[]).slice(0, 10).join("")).toBe("TOPerneath");
+    expect(((scr as any).chars as string[]).slice(0, 10).join("")).toBe(
+      "TOPerneath",
+    );
     // a row no plane covers is empty, not stale
-    expect(((scr as any).chars as (string | undefined)[]).slice(5 * 12, 6 * 12).every((c) => c === undefined)).toBe(true);
+    expect(
+      ((scr as any).chars as (string | undefined)[])
+        .slice(5 * 12, 6 * 12)
+        .every((c) => c === undefined),
+    ).toBe(true);
   });
 });
 
@@ -482,12 +494,21 @@ describe("PushCompositor.pushFrame: the landing callback contract", () => {
   // These two tests pin that contract from both sides.
   test("a paint-only landing callback derives exactly once", async () => {
     const { PushCompositor } = await import("../src/tui/screen.ts");
-    const comp = new PushCompositor({ write: () => {}, flush: () => {} } as any);
+    const comp = new PushCompositor({
+      write: () => {},
+      flush: () => {},
+    } as any);
     let derives = 0;
     let painted = 0;
     // stands in for requestPaint: flags what needs showing, pushes nothing
-    const onLanded = () => { painted++; };
-    void comp.pushFrame(() => ++derives, () => {}, onLanded);
+    const onLanded = () => {
+      painted++;
+    };
+    void comp.pushFrame(
+      () => ++derives,
+      () => {},
+      onLanded,
+    );
     await new Promise((r) => setTimeout(r, 50));
     expect(derives).toBe(1);
     expect(painted).toBe(1);
@@ -499,10 +520,23 @@ describe("PushCompositor.pushFrame: the landing callback contract", () => {
     // documented and visible — if someone re-wires onLanded to markDirty, this
     // test passing is the reminder that the compositor will happily spin.
     const { PushCompositor } = await import("../src/tui/screen.ts");
-    const comp = new PushCompositor({ write: () => {}, flush: () => {} } as any);
+    const comp = new PushCompositor({
+      write: () => {},
+      flush: () => {},
+    } as any);
     let derives = 0;
-    const onLanded = () => { void comp.pushFrame(() => ++derives, () => {}, onLanded); };
-    void comp.pushFrame(() => ++derives, () => {}, onLanded);
+    const onLanded = () => {
+      void comp.pushFrame(
+        () => ++derives,
+        () => {},
+        onLanded,
+      );
+    };
+    void comp.pushFrame(
+      () => ++derives,
+      () => {},
+      onLanded,
+    );
     await new Promise((r) => setTimeout(r, 30));
     // More than one pass = the loop re-entered, which is the whole hazard: from
     // there it never drains. Asserting a threshold like "> 5" made this test
@@ -545,8 +579,14 @@ describe("plane touched-row clearing", () => {
     p.clearRows(0, 4);
     expect(marked).toEqual([2]); // rows 0,1,3 were never written
     scr.composite();
-    expect((p.chars as (string | undefined)[]).every((c) => c === undefined)).toBe(true);
-    expect(((scr as any).chars as (string | undefined)[]).every((c) => c === undefined)).toBe(true);
+    expect(
+      (p.chars as (string | undefined)[]).every((c) => c === undefined),
+    ).toBe(true);
+    expect(
+      ((scr as any).chars as (string | undefined)[]).every(
+        (c) => c === undefined,
+      ),
+    ).toBe(true);
   });
 
   test("clearRows after fillRow clears only the written row", async () => {
@@ -611,7 +651,9 @@ describe("plane touched-row clearing", () => {
     const marked = markSpy(scr);
     p.clearRows(0, 4);
     expect(marked).toEqual([0]);
-    expect((p.chars as (string | undefined)[]).every((c) => c === undefined)).toBe(true);
+    expect(
+      (p.chars as (string | undefined)[]).every((c) => c === undefined),
+    ).toBe(true);
 
     // and a write after the resize still re-arms the damage map
     p.fillRow(2, 0, 10, st);
@@ -660,7 +702,10 @@ describe("restyle memoization", () => {
 describe("PushCompositor.pushFrame: error containment", () => {
   test("a throwing derive is reported via onError and the loop keeps going", async () => {
     const { PushCompositor } = await import("../src/tui/screen.ts");
-    const comp = new PushCompositor({ write: () => {}, flush: () => {} } as any);
+    const comp = new PushCompositor({
+      write: () => {},
+      flush: () => {},
+    } as any);
     let derives = 0;
     const errors: string[] = [];
     let stamped = 0;
@@ -696,7 +741,10 @@ describe("PushCompositor.pushFrame: error containment", () => {
 
   test("a throwing stamp is contained the same way", async () => {
     const { PushCompositor } = await import("../src/tui/screen.ts");
-    const comp = new PushCompositor({ write: () => {}, flush: () => {} } as any);
+    const comp = new PushCompositor({
+      write: () => {},
+      flush: () => {},
+    } as any);
     const errors: string[] = [];
     let landed = 0;
     await comp.pushFrame(

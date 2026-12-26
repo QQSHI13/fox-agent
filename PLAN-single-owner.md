@@ -12,12 +12,12 @@ other devices next. Which MCP/session architecture survives that?
 Four assumptions are local-only. Every one of them breaks the moment a second
 machine is involved:
 
-| assumption | where | survives a second device? |
-|---|---|---|
-| turn lock = PID liveness | `src/store/lock.ts` → `process.kill(pid,0)` (`src/core/proc.ts:15`) | **no** |
-| MCP pool = unix socket | `src/mcp/pool.ts:68` — `agentHome()/mcp-pool.sock` | **no** |
-| session = a local sqlite file | `src/core/paths.ts:30` — `sessionDbPath()` | **no** |
-| the turn runs inside the frontend | `runTurnCore` called from `tui/app.ts`, `app.ts`, `acp/server.ts` | **no** |
+| assumption                        | where                                                               | survives a second device? |
+| --------------------------------- | ------------------------------------------------------------------- | ------------------------- |
+| turn lock = PID liveness          | `src/store/lock.ts` → `process.kill(pid,0)` (`src/core/proc.ts:15`) | **no**                    |
+| MCP pool = unix socket            | `src/mcp/pool.ts:68` — `agentHome()/mcp-pool.sock`                  | **no**                    |
+| session = a local sqlite file     | `src/core/paths.ts:30` — `sessionDbPath()`                          | **no**                    |
+| the turn runs inside the frontend | `runTurnCore` called from `tui/app.ts`, `app.ts`, `acp/server.ts`   | **no**                    |
 
 The lock is the load-bearing one. Two frontends on one session today arbitrate by
 writing a PID to a file and checking whether that PID is alive. Across devices PIDs
@@ -79,12 +79,12 @@ split that produces them stops existing.
 
 So the split cannot be "client renders, owner serves rows". It must be:
 
-| stays in the client | moves behind the boundary |
-|---|---|
+| stays in the client                                          | moves behind the boundary                   |
+| ------------------------------------------------------------ | ------------------------------------------- |
 | `VirtualTranscript`, `computeFrame`, wrap/markdown/highlight | turn execution (7 `runTurnCore` call sites) |
-| `lineCache`, row memo, plane painting | the turn lock (`lock.ts`) |
-| session *reading* (local, read-only replica) | appends (owner is the only writer) |
-| input, keys, pickers, picker UI | MCP children (folds into the owner) |
+| `lineCache`, row memo, plane painting                        | the turn lock (`lock.ts`)                   |
+| session _reading_ (local, read-only replica)                 | appends (owner is the only writer)          |
+| input, keys, pickers, picker UI                              | MCP children (folds into the owner)         |
 
 The client keeps a **local read replica** and is notified when rows land. This
 preserves synchronous rendering, and it is also what makes a browser client possible
@@ -134,7 +134,7 @@ landed on this branch, each with its own test file.
 
 ### Phase 1 — split the turn from its rendering, still in-process
 
-**The finding that reshapes this phase.** The current architecture is already *partly*
+**The finding that reshapes this phase.** The current architecture is already _partly_
 inverted, and that inversion is the actual obstacle:
 
 ```ts
@@ -149,14 +149,14 @@ const stream =
 steered turns, **the client drives the loop and renders in the same function** — 354
 lines mixing ownership with painting:
 
-| inside `turnStream` | count | belongs where |
-|---|---|---|
-| `push(` (transcript items) | 25 | client |
-| `reconcileNode` (anchor live→stored) | 9 | client |
-| `touch(` / `bumpItems` | 7 | client |
-| `createSession` | 1 | **owner** |
-| `pinSession` | 1 | **owner** |
-| `attachTuiHost` | 1 | **owner** |
+| inside `turnStream`                  | count | belongs where |
+| ------------------------------------ | ----- | ------------- |
+| `push(` (transcript items)           | 25    | client        |
+| `reconcileNode` (anchor live→stored) | 9     | client        |
+| `touch(` / `bumpItems`               | 7     | client        |
+| `createSession`                      | 1     | **owner**     |
+| `pinSession`                         | 1     | **owner**     |
+| `attachTuiHost`                      | 1     | **owner**     |
 
 Good news: **storage is already in core.** `runTurnCore` appends the rows itself
 (`turn.ts:660, 718, 770, 782`), so the owner already owns writes. And `acp/server.ts:365`
@@ -167,7 +167,7 @@ invent a boundary.
 **Phase 1 is therefore: stop the inversion, not add a layer.**
 
 1. Delete the `host.turn?.()` escape hatch in `steer.ts:431` — core always runs the turn.
-   The TUI keeps its rendering by *consuming* the event stream it already consumes
+   The TUI keeps its rendering by _consuming_ the event stream it already consumes
    (`for await (const ev of runTurnCore(...))`), exactly as `app.ts:503` and
    `acp/server.ts:365` do today.
 2. Move the three ownership calls out of `turnStream` into the owner's turn entry:
@@ -194,22 +194,22 @@ stale/wrong frame), which took a session to find.
 
 **Shipped** (all on `design/single-owner`, suite green 1539 pass / 4 skip / 0 fail):
 
-| commit | what |
-|---|---|
-| `1493113` | `renderEvent(ev)` extracted out of `turnStream` — pure rendering, one branch per event |
-| `59a45d5` | `SessionHost.sink` may be async and `startTurn` awaits it (so ACP notifies stay ordered) |
+| commit    | what                                                                                                                                                                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `1493113` | `renderEvent(ev)` extracted out of `turnStream` — pure rendering, one branch per event                                                                                      |
+| `59a45d5` | `SessionHost.sink` may be async and `startTurn` awaits it (so ACP notifies stay ordered)                                                                                    |
 | `2dffcba` | `renderEvent` hoisted to `startTui` scope; `beginTurnRender` / `endTurnRender` bracket a turn; per-turn scratch (`trMd`, `trLabels`, `trArgs`, `trUserItem`) reset per turn |
-| `aec0569` | `ensureSession()` owns session creation + pin + host attach; `turnStream` no longer creates sessions |
-| `a271ada` | ACP `attachSteer` supplies an awaited `sink` (notifyEvent factored out of `turnEvents`) |
-| `b3ddd33` | CLI mini: `attachMiniHost` supplies `sink` + `onTurnStart/End`; SIGINT calls `abortTurn` instead of a local `currentAbort` |
-| `2c693b0` | TUI `attachTuiHost` supplies `sink` + hooks; typed and steered turns share `renderEvent` |
-| `d0dddca` | `SessionHost.turn` deleted; `startTurn` runs `runTurnCore` unconditionally; `steer.test.ts` and `turn-lock.test.ts` migrated off the fake-turn seam |
+| `aec0569` | `ensureSession()` owns session creation + pin + host attach; `turnStream` no longer creates sessions                                                                        |
+| `a271ada` | ACP `attachSteer` supplies an awaited `sink` (notifyEvent factored out of `turnEvents`)                                                                                     |
+| `b3ddd33` | CLI mini: `attachMiniHost` supplies `sink` + `onTurnStart/End`; SIGINT calls `abortTurn` instead of a local `currentAbort`                                                  |
+| `2c693b0` | TUI `attachTuiHost` supplies `sink` + hooks; typed and steered turns share `renderEvent`                                                                                    |
+| `d0dddca` | `SessionHost.turn` deleted; `startTurn` runs `runTurnCore` unconditionally; `steer.test.ts` and `turn-lock.test.ts` migrated off the fake-turn seam                         |
 
 **Why the fake-turn seam could go:** `startTurn` already passed `host.chat` to
 `runTurnCore`, so the tests now drive a REAL turn with a scripted chat instead of a
 hand-rolled generator — a stronger test (it exercises lock, append, event order).
 
-**Not done in Phase 1* (deliberate):** `pinSession` still lives in the per-frontend
+_*Not done in Phase 1* (deliberate):_* `pinSession` still lives in the per-frontend
 host/turn code (ACP's `turnEvents` pins; the TUI pins in `ensureSession`) rather than
 moving into `startTurn`; the `runTurn` facade (`loop/agent.ts`) stays for the TUI typed
 path because it pins `lockKind: "tui"`/`source: "tui"` while `startTurn` uses
@@ -258,16 +258,16 @@ Idle exit: none by default ("always on"); optional `daemonIdleExitMs` later.
 The daemon is long-lived, so "new config / new plugin" must not mean "restart".
 Partition everything by where it is read from:
 
-| what | read when | hot reload? |
-|---|---|---|
-| config values (model, retryLimit, compaction thresholds, caps, statusBar, theme) | per turn / per request, off `state.config` | **yes** — replace `state.config`, bump stats |
-| plugin set (tools, hooks, commands, providers, mcpServers, agents, themes) | on reload | **yes** — re-import + rebuild active set (works in TUI today after `a41b982`) |
-| plugin code | module instance | **yes** — `reloadPlugins()` sets `forceFresh`, new module instance on next import |
-| skills (`SKILL.md`) | cached on dir list | **yes** — `resetSkills()` |
-| MCP servers | pool slots | **add/change yes; REMOVE is a bug** — see below |
-| plugin host API (`globalThis.foxHost`) | captured **by value** at boot (`installHostApi`, `host.ts:107-111`) | **no** — bug: never re-installed on reload; must re-install after applying config |
-| serving plugins (listeners) | at plugin load | **yes, if the plugin can stop** — see "Serving plugins" |
-| daemon binary (new code) | at exec | **NO** — this is the only genuine "needs restart" case |
+| what                                                                             | read when                                                           | hot reload?                                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| config values (model, retryLimit, compaction thresholds, caps, statusBar, theme) | per turn / per request, off `state.config`                          | **yes** — replace `state.config`, bump stats                                      |
+| plugin set (tools, hooks, commands, providers, mcpServers, agents, themes)       | on reload                                                           | **yes** — re-import + rebuild active set (works in TUI today after `a41b982`)     |
+| plugin code                                                                      | module instance                                                     | **yes** — `reloadPlugins()` sets `forceFresh`, new module instance on next import |
+| skills (`SKILL.md`)                                                              | cached on dir list                                                  | **yes** — `resetSkills()`                                                         |
+| MCP servers                                                                      | pool slots                                                          | **add/change yes; REMOVE is a bug** — see below                                   |
+| plugin host API (`globalThis.foxHost`)                                           | captured **by value** at boot (`installHostApi`, `host.ts:107-111`) | **no** — bug: never re-installed on reload; must re-install after applying config |
+| serving plugins (listeners)                                                      | at plugin load                                                      | **yes, if the plugin can stop** — see "Serving plugins"                           |
+| daemon binary (new code)                                                         | at exec                                                             | **NO** — this is the only genuine "needs restart" case                            |
 
 **Rule: the only thing that truly needs a restart is the binary itself.** Config and
 plugins should always hot-apply; any config key that appears to need a restart is
@@ -416,7 +416,7 @@ in Phase 3 should be verified on macOS before it is relied on.
    through the socket. Needs an explicit column policy.
 3. **Phase 1 is still a large diff** — it deletes an escape hatch three frontends have
    grown to depend on, and `turnStream` is 354 lines to dismantle. But it is now
-   *bounded*: one function split, one delegation removed, three ownership calls moved.
+   _bounded_: one function split, one delegation removed, three ownership calls moved.
    It needs its own session and a written test list before the first edit.
 4. **Memory is a separate, already-measured problem** that Phase 2 should not be asked
    to solve. On a 3,629-message session: `allMessages` (`SELECT *`) costs +150 MiB,

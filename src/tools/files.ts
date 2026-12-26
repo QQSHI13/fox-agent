@@ -1,4 +1,12 @@
-import { mkdirSync, readFileSync, readdirSync, statSync, lstatSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  lstatSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -23,9 +31,17 @@ export const MAX_READ_BYTES = 10_000_000;
  * configured, not installed, or silent — without it, a `.py` edit on a machine
  * with no pyright would lose the one check fox-agent used to do.
  */
-async function afterWrite(path: string, absPath: string, content: string, ctx: ToolContext): Promise<string> {
+async function afterWrite(
+  path: string,
+  absPath: string,
+  content: string,
+  ctx: ToolContext,
+): Promise<string> {
   if (ctx.diagnostics !== false) {
-    const diags = await diagnose(absPath, content, { servers: ctx.lsp, cwd: ctx.cwd });
+    const diags = await diagnose(absPath, content, {
+      servers: ctx.lsp,
+      cwd: ctx.cwd,
+    });
     if (diags) return `\n${diags}`;
   }
   const warn = syntaxWarning(path, content);
@@ -74,7 +90,13 @@ function mediaTypeOf(p: string): [MediaKind, string] | null {
 export function modelAcceptsMedia(kind: MediaKind, ctx: ToolContext): boolean {
   if (!ctx.providerCfg?.model) return false;
   const info = lookupModel(ctx.providerCfg.model);
-  return kind === "image" ? !!info.vision : kind === "video" ? !!info.video : kind === "audio" ? !!info.audio : !!info.pdf;
+  return kind === "image"
+    ? !!info.vision
+    : kind === "video"
+      ? !!info.video
+      : kind === "audio"
+        ? !!info.audio
+        : !!info.pdf;
 }
 
 // ---------- read ----------
@@ -88,14 +110,25 @@ export const readDef: ToolDef = {
     properties: {
       path: { type: "string", description: "File path" },
       offset: { type: "number", description: "1-based start line" },
-      limit: { type: "number", description: "Max lines to return; honoured exactly — a window the caller sized is never re-capped" },
-      full: { type: "boolean", description: "Read the entire file regardless of size, bypassing every cap and guard" },
+      limit: {
+        type: "number",
+        description:
+          "Max lines to return; honoured exactly — a window the caller sized is never re-capped",
+      },
+      full: {
+        type: "boolean",
+        description:
+          "Read the entire file regardless of size, bypassing every cap and guard",
+      },
     },
     required: ["path"],
   },
 };
 
-export async function readRun(args: { path: string; offset?: number; limit?: number; full?: boolean }, ctx: ToolContext): Promise<ToolResult> {
+export async function readRun(
+  args: { path: string; offset?: number; limit?: number; full?: boolean },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const p = resolve(ctx.cwd, args.path);
   const full = args.full === true;
   let buf: Buffer;
@@ -103,7 +136,10 @@ export async function readRun(args: { path: string; offset?: number; limit?: num
     const st = statSync(p);
     if (st.isDirectory()) return fail(`error: ${args.path} is a directory`);
     // full=true bypasses the byte cap: the caller explicitly asked for everything
-    if (!full && st.size > MAX_READ_BYTES) return fail(`error: ${args.path} is ${(st.size / 1e6).toFixed(1)}MB — too large for read; use exec to slice it`);
+    if (!full && st.size > MAX_READ_BYTES)
+      return fail(
+        `error: ${args.path} is ${(st.size / 1e6).toFixed(1)}MB — too large for read; use exec to slice it`,
+      );
     buf = readFileSync(p);
   } catch (e) {
     return fail(`error: cannot read ${args.path}: ${(e as Error).message}`);
@@ -120,10 +156,13 @@ export async function readRun(args: { path: string; offset?: number; limit?: num
     return {
       ok: true,
       output: `${args.path}: ${mimeType}, ${(buf.length / 1024).toFixed(1)} KB — attached as ${kind} content below`,
-      media: [{ mimeType, data: buf.toString("base64"), filename: basename(p) }],
+      media: [
+        { mimeType, data: buf.toString("base64"), filename: basename(p) },
+      ],
     };
   }
-  if (sniffBinary(buf)) return fail(`error: ${args.path} is binary (${buf.length} bytes)`);
+  if (sniffBinary(buf))
+    return fail(`error: ${args.path} is binary (${buf.length} bytes)`);
 
   const raw = buf.toString("utf8");
   let lines = raw.split("\n");
@@ -133,11 +172,16 @@ export async function readRun(args: { path: string; offset?: number; limit?: num
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
   const total = lines.length;
   const requested = args.offset ?? 1;
-  const off = Math.max(1, Number.isFinite(requested) ? Math.floor(requested) : 1);
+  const off = Math.max(
+    1,
+    Number.isFinite(requested) ? Math.floor(requested) : 1,
+  );
   if (off > total) {
     // "offset past the end" used to return "(empty file)", which reads as a
     // zero-byte file and sends the caller looking for a bug that is not there
-    return ok(`${args.path}: offset ${off} is past the end (${total} line${total === 1 ? "" : "s"} in the file)`);
+    return ok(
+      `${args.path}: offset ${off} is past the end (${total} line${total === 1 ? "" : "s"} in the file)`,
+    );
   }
   lines = lines.slice(off - 1);
   // The caller's limit is the budget — honoured exactly, never re-capped. It
@@ -145,7 +189,8 @@ export async function readRun(args: { path: string; offset?: number; limit?: num
   // and looked complete. An explicit limit means the caller sized what it can
   // afford; the soft caps in the loop below stay out of its way and only apply
   // to a read with no limit at all.
-  const asked = args.limit && args.limit > 0 ? Math.floor(args.limit) : undefined;
+  const asked =
+    args.limit && args.limit > 0 ? Math.floor(args.limit) : undefined;
   if (asked !== undefined) lines = lines.slice(0, asked);
 
   let out = "";
@@ -155,7 +200,11 @@ export async function readRun(args: { path: string; offset?: number; limit?: num
   // runaway or unbounded read. An explicit limit is caller-sized and is honoured
   // even above those soft budgets — `read({limit: 5000})` returns all 5000 lines
   // rather than an unexplained ~600. full=true bypasses every budget.
-  const soft = full ? Infinity : asked !== undefined ? Infinity : Math.min(ctx.readCap ?? 50_000, ctx.toolOutputCap ?? 30_000);
+  const soft = full
+    ? Infinity
+    : asked !== undefined
+      ? Infinity
+      : Math.min(ctx.readCap ?? 50_000, ctx.toolOutputCap ?? 30_000);
   let shown = 0;
   for (let i = 0; i < lines.length; i++) {
     const l = `${off + i}: ${lines[i]}\n`;
@@ -170,8 +219,12 @@ export async function readRun(args: { path: string; offset?: number; limit?: num
   // name what was held back and how to get it — a bare "(N lines total)" after
   // a cut listing reads as the whole file to a model that is skimming
   const notes = [
-    stoppedEarly ? `… truncated at line ${off + shown} of ${total} total — soft budget; re-read with full:true or a smaller limit` : "",
-    more && !stoppedEarly ? `${total} lines total; showed through line ${lastShown} — continue with offset: ${lastShown + 1}` : "",
+    stoppedEarly
+      ? `… truncated at line ${off + shown} of ${total} total — soft budget; re-read with full:true or a smaller limit`
+      : "",
+    more && !stoppedEarly
+      ? `${total} lines total; showed through line ${lastShown} — continue with offset: ${lastShown + 1}`
+      : "",
   ].filter(Boolean);
   const result = ok(notes.length ? `${body}\n(${notes.join("; ")})` : body);
   // tell the framework this result is caller-sized: no harness re-cap, no
@@ -196,13 +249,18 @@ export const writeDef: ToolDef = {
   },
 };
 
-export async function writeRun(args: { path: string; content: string }, ctx: ToolContext): Promise<ToolResult> {
+export async function writeRun(
+  args: { path: string; content: string },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const p = resolve(ctx.cwd, args.path);
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, args.content);
   // write used to report nothing about what it produced, so a newly created file
   // with a type error looked identical to a clean one
-  return ok(`wrote ${args.path} (${Buffer.byteLength(args.content)} bytes)${await afterWrite(args.path, p, args.content, ctx)}`);
+  return ok(
+    `wrote ${args.path} (${Buffer.byteLength(args.content)} bytes)${await afterWrite(args.path, p, args.content, ctx)}`,
+  );
 }
 
 // ---------- edit ----------
@@ -222,7 +280,10 @@ export const editDef: ToolDef = {
           properties: {
             oldString: { type: "string", description: "Exact text to find" },
             newString: { type: "string", description: "Replacement text" },
-            replaceAll: { type: "boolean", description: "Replace every occurrence instead of the first" },
+            replaceAll: {
+              type: "boolean",
+              description: "Replace every occurrence instead of the first",
+            },
           },
           required: ["oldString", "newString"],
         },
@@ -237,7 +298,13 @@ export const editDef: ToolDef = {
 };
 
 export async function editRun(
-  args: { path: string; edits?: EditOp[]; oldString?: string; newString?: string; replaceAll?: boolean },
+  args: {
+    path: string;
+    edits?: EditOp[];
+    oldString?: string;
+    newString?: string;
+    replaceAll?: boolean;
+  },
   ctx: ToolContext,
 ): Promise<ToolResult> {
   const p = resolve(ctx.cwd, args.path);
@@ -246,7 +313,13 @@ export async function editRun(
     args.edits && args.edits.length
       ? args.edits
       : args.oldString !== undefined && args.newString !== undefined
-        ? [{ oldString: args.oldString, newString: args.newString, replaceAll: args.replaceAll }]
+        ? [
+            {
+              oldString: args.oldString,
+              newString: args.newString,
+              replaceAll: args.replaceAll,
+            },
+          ]
         : [];
   if (!ops.length) return fail("error: provide edits[] or oldString+newString");
 
@@ -264,7 +337,11 @@ export async function editRun(
       `edited ${args.path} (${applied} replacement${applied === 1 ? "" : "s"}${fuzzy ? `, ${fuzzy} via whitespace-tolerant match` : ""})${await afterWrite(args.path, p, content, ctx)}`,
     );
   } catch (e) {
-    return fail((e as Error).message.startsWith("edit:") ? (e as Error).message : `error: edit failed: ${(e as Error).message}`);
+    return fail(
+      (e as Error).message.startsWith("edit:")
+        ? (e as Error).message
+        : `error: edit failed: ${(e as Error).message}`,
+    );
   }
 }
 
@@ -272,13 +349,21 @@ export async function editRun(
 
 export const globDef: ToolDef = {
   name: "glob",
-  description: "Find files by wildcard pattern (e.g. src/**/*.ts). Pass limit to cap the number of results (default from config searchLimit, 500). Dotfiles are included only when config searchHidden is on.",
+  description:
+    "Find files by wildcard pattern (e.g. src/**/*.ts). Pass limit to cap the number of results (default from config searchLimit, 500). Dotfiles are included only when config searchHidden is on.",
   parameters: {
     type: "object",
     properties: {
-      pattern: { type: "string", description: "Wildcard pattern, e.g. src/**/*.ts" },
+      pattern: {
+        type: "string",
+        description: "Wildcard pattern, e.g. src/**/*.ts",
+      },
       path: { type: "string", description: "Base dir (default cwd)" },
-      limit: { type: "number", description: "Max results to return; defaults to config searchLimit (500)" },
+      limit: {
+        type: "number",
+        description:
+          "Max results to return; defaults to config searchLimit (500)",
+      },
     },
     required: ["pattern"],
   },
@@ -295,10 +380,16 @@ export const globDef: ToolDef = {
  */
 const SEARCH_LIMIT_DEFAULT = 500;
 
-export async function globRun(args: { pattern: string; path?: string; limit?: number }, ctx: ToolContext): Promise<ToolResult> {
+export async function globRun(
+  args: { pattern: string; path?: string; limit?: number },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const base = resolve(ctx.cwd, args.path ?? ".");
   const g = new Bun.Glob(args.pattern);
-  const limit = Math.max(1, Math.floor(args.limit ?? ctx.searchLimit ?? SEARCH_LIMIT_DEFAULT));
+  const limit = Math.max(
+    1,
+    Math.floor(args.limit ?? ctx.searchLimit ?? SEARCH_LIMIT_DEFAULT),
+  );
   const found: string[] = [];
   let truncated = false;
   for await (const f of g.scan({ cwd: base, dot: ctx.searchHidden === true })) {
@@ -310,27 +401,39 @@ export async function globRun(args: { pattern: string; path?: string; limit?: nu
   }
   found.sort();
   if (!found.length) return ok("(no matches)");
-  return ok(truncated ? `${found.join("\n")}\n… (truncated at ${limit} results — narrow the pattern or raise limit)` : found.join("\n"));
+  return ok(
+    truncated
+      ? `${found.join("\n")}\n… (truncated at ${limit} results — narrow the pattern or raise limit)`
+      : found.join("\n"),
+  );
 }
 
 // ---------- grep ----------
 
 export const grepDef: ToolDef = {
   name: "grep",
-  description: "Search file contents with a regex. Output 'path:line: match'. Uses ripgrep when available. Pass limit to cap matches; defaults to config searchLimit (500). Dotfiles are searched only when config searchHidden is on.",
+  description:
+    "Search file contents with a regex. Output 'path:line: match'. Uses ripgrep when available. Pass limit to cap matches; defaults to config searchLimit (500). Dotfiles are searched only when config searchHidden is on.",
   parameters: {
     type: "object",
     properties: {
       pattern: { type: "string", description: "Regex to match" },
       path: { type: "string", description: "Dir or file (default cwd)" },
       include: { type: "string", description: "Glob filter e.g. '*.ts'" },
-      limit: { type: "number", description: "Max matches to return; defaults to config searchLimit (500)" },
+      limit: {
+        type: "number",
+        description:
+          "Max matches to return; defaults to config searchLimit (500)",
+      },
     },
     required: ["pattern"],
   },
 };
 
-export async function grepRun(args: { pattern: string; path?: string; include?: string; limit?: number }, ctx: ToolContext): Promise<ToolResult> {
+export async function grepRun(
+  args: { pattern: string; path?: string; include?: string; limit?: number },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   const p = resolve(ctx.cwd, args.path ?? ".");
   let re: RegExp;
   try {
@@ -338,11 +441,21 @@ export async function grepRun(args: { pattern: string; path?: string; include?: 
   } catch (e) {
     return fail(`error: bad pattern: ${(e as Error).message}`);
   }
-  const limit = Math.max(1, Math.floor(args.limit ?? ctx.searchLimit ?? SEARCH_LIMIT_DEFAULT));
+  const limit = Math.max(
+    1,
+    Math.floor(args.limit ?? ctx.searchLimit ?? SEARCH_LIMIT_DEFAULT),
+  );
 
   const rg = Bun.which("rg");
   if (rg) {
-    const argv = ["--line-number", "--no-heading", "--color", "never", "--glob", "!.git"];
+    const argv = [
+      "--line-number",
+      "--no-heading",
+      "--color",
+      "never",
+      "--glob",
+      "!.git",
+    ];
     // dotfiles are searched only when config searchHidden is on; `.git` stays out
     if (ctx.searchHidden === true) argv.push("--hidden");
     // node_modules is never interesting, with or without an include glob
@@ -352,7 +465,10 @@ export async function grepRun(args: { pattern: string; path?: string; include?: 
     // `-e` so a pattern starting with `-` is always a pattern.
     argv.push("-e", args.pattern, "--", p);
     try {
-      const { stdout } = await execFileP(rg, argv, { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 });
+      const { stdout } = await execFileP(rg, argv, {
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: 30_000,
+      });
       // one pass, then slice: rg's own `--max-count` is PER FILE, so it cannot
       // bound a whole-repo search. The listing is cut at the caller's limit and
       // says so — an unannounced cut reads as "that is all of them", which is
@@ -360,7 +476,9 @@ export async function grepRun(args: { pattern: string; path?: string; include?: 
       const lines = stdout.split("\n").filter(Boolean);
       if (!lines.length) return ok("(no matches)");
       if (lines.length <= limit) return ok(lines.join("\n"));
-      return ok(`${lines.slice(0, limit).join("\n")}\n… (truncated at ${limit} of ${lines.length}+ matches — narrow the pattern, add include, or raise limit)`);
+      return ok(
+        `${lines.slice(0, limit).join("\n")}\n… (truncated at ${limit} of ${lines.length}+ matches — narrow the pattern, add include, or raise limit)`,
+      );
     } catch (e) {
       if ((e as { code?: number }).code === 1) return ok("(no matches)");
       // fall through to walker on other failures
@@ -369,10 +487,25 @@ export async function grepRun(args: { pattern: string; path?: string; include?: 
   return ok(walkGrep(re, p, args.include, limit, ctx.searchHidden === true));
 }
 
-const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next"]);
+const SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  "dist",
+  "build",
+  ".next",
+]);
 
 /** Exported for tests: the offline fallback's include-glob semantics. */
-export function walkGrep(re: RegExp, root: string, include: string | undefined, limit: number, hidden = false): string {
+export function walkGrep(
+  re: RegExp,
+  root: string,
+  include: string | undefined,
+  limit: number,
+  hidden = false,
+): string {
   const out: string[] = [];
   let truncated = false; // a further match existed past `limit` — say so, like the rg path
   const includeRe = include ? new Bun.Glob(include) : null;
@@ -419,7 +552,8 @@ export function walkGrep(re: RegExp, root: string, include: string | undefined, 
           continue;
         }
       } else if (st.isDirectory()) {
-        if (!SKIP_DIRS.has(name) && (hidden || !name.startsWith("."))) walk(full, depth + 1);
+        if (!SKIP_DIRS.has(name) && (hidden || !name.startsWith(".")))
+          walk(full, depth + 1);
         continue;
       } else if (!st.isFile() || st.size > 2_000_000) {
         continue;
@@ -428,14 +562,16 @@ export function walkGrep(re: RegExp, root: string, include: string | undefined, 
       // (so `src/**/*.ts` works), with the basename as the fallback (so the
       // common `*.ts` does too — a glob without `**` does not match a path).
       const rel = relative(root, full).split("\\").join("/");
-      if (includeRe && !includeRe.match(rel) && !includeRe.match(name)) continue;
+      if (includeRe && !includeRe.match(rel) && !includeRe.match(name))
+        continue;
       try {
         const buf = readFileSync(full);
         if (sniffBinary(buf.subarray(0, 4000))) continue;
         const lines = buf.toString("utf8").split("\n");
         for (let i = 0; i < lines.length; i++) {
           if (!re.test(lines[i])) continue;
-          if (out.length < limit) out.push(`${full}:${i + 1}: ${lines[i].trim().slice(0, 300)}`);
+          if (out.length < limit)
+            out.push(`${full}:${i + 1}: ${lines[i].trim().slice(0, 300)}`);
           else truncated = true; // a match existed past the cap: the result is incomplete
         }
       } catch {}
@@ -451,7 +587,8 @@ export function walkGrep(re: RegExp, root: string, include: string | undefined, 
           .split("\n")
           .forEach((l, i) => {
             if (!re.test(l)) return;
-            if (out.length < limit) out.push(`${root}:${i + 1}: ${l.trim().slice(0, 300)}`);
+            if (out.length < limit)
+              out.push(`${root}:${i + 1}: ${l.trim().slice(0, 300)}`);
             else truncated = true; // a match existed past the cap: incomplete
           });
       }

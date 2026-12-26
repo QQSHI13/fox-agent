@@ -47,7 +47,11 @@ export interface PromptState {
  *  IS the host's input buffer, so the wizard reads/writes it through these. */
 export interface WizardDeps {
   /** host input char buffer + cursor; the wizard borrows these while open */
-  getBuf(): { buf: { c: string; lit?: boolean }[]; cur: number; inputRev: number };
+  getBuf(): {
+    buf: { c: string; lit?: boolean }[];
+    cur: number;
+    inputRev: number;
+  };
   setBuf(buf: { c: string; lit?: boolean }[], cur: number): void;
   /** set the buffer to a string (answer prefill / clear) */
   chsSet(text: string): void;
@@ -71,9 +75,16 @@ export interface WizardDeps {
 /** The wizard's public handle — what the host drives and reads. */
 export interface Wizard {
   /** Open a command-driven prompt (a PromptRequest from a slash command). */
-  start(req: { title: string; steps: UiStep[]; run: (a: Record<string, string>, s: unknown) => unknown }): void;
+  start(req: {
+    title: string;
+    steps: UiStep[];
+    run: (a: Record<string, string>, s: unknown) => unknown;
+  }): void;
   /** Ask a question (the UiBridge path); resolves to the answers map. */
-  ask(title: string, steps: UiStep[]): Promise<Record<string, string> | undefined>;
+  ask(
+    title: string,
+    steps: UiStep[],
+  ): Promise<Record<string, string> | undefined>;
   /** True while a prompt is open (the host routes keys/clicks here first). */
   active(): boolean;
   state(): PromptState | null;
@@ -86,14 +97,25 @@ export interface Wizard {
 
 export function createWizard(deps: WizardDeps): Wizard {
   let prompt: PromptState | null = null;
-  const askQueue: { title: string; steps: UiStep[]; resolve: (a: Record<string, string> | undefined) => void }[] = [];
+  const askQueue: {
+    title: string;
+    steps: UiStep[];
+    resolve: (a: Record<string, string> | undefined) => void;
+  }[] = [];
 
   /** The filtered option list of the current select step (all on a text step). */
   function promptOptions(): { value: string; label: string }[] {
     const p = prompt!;
     const st = p.steps[p.idx];
-    const all = (p.snap && p.snap.idx === p.idx ? p.snap.opts : resolveField(st.options, p.answers)) ?? [];
-    return visibleOptions(all, p.filter, st.kind === "select" && st.custom === true);
+    const all =
+      (p.snap && p.snap.idx === p.idx
+        ? p.snap.opts
+        : resolveField(st.options, p.answers)) ?? [];
+    return visibleOptions(
+      all,
+      p.filter,
+      st.kind === "select" && st.custom === true,
+    );
   }
 
   function enterPromptStep() {
@@ -119,7 +141,9 @@ export function createWizard(deps: WizardDeps): Wizard {
       void b;
       if (prefill !== null) deps.chsSet(prefill);
     } else {
-      deps.chsSet(p.answers[st.key] ?? resolveField(st.initial, p.answers) ?? "");
+      deps.chsSet(
+        p.answers[st.key] ?? resolveField(st.initial, p.answers) ?? "",
+      );
     }
     deps.markDirty();
   }
@@ -129,7 +153,10 @@ export function createWizard(deps: WizardDeps): Wizard {
     prompt = null;
     // restore the half-typed command the wizard's answer box borrowed the buffer
     // for — never a plain clear, which used to eat the user's draft on every wizard
-    deps.setBuf(p.savedBuf as { c: string; lit?: boolean }[], Math.min(p.savedCur, p.savedBuf.length));
+    deps.setBuf(
+      p.savedBuf as { c: string; lit?: boolean }[],
+      Math.min(p.savedCur, p.savedBuf.length),
+    );
     deps.markDirty();
     p.done(answers);
   }
@@ -138,7 +165,11 @@ export function createWizard(deps: WizardDeps): Wizard {
   function commitStep(): boolean {
     const p = prompt!;
     const st = p.steps[p.idx];
-    if (st.kind === "select" && !p.entering && isCustomOption(promptOptions()[p.sel])) {
+    if (
+      st.kind === "select" &&
+      !p.entering &&
+      isCustomOption(promptOptions()[p.sel])
+    ) {
       // The row is a request to type, never an answer of its own — reaching it
       // by any commit route (enter, a second click, pagedown, a menu with no
       // other row) has to end in the box, or the sentinel would be recorded as
@@ -160,7 +191,10 @@ export function createWizard(deps: WizardDeps): Wizard {
       p.answers[st.key] = typed;
       return true;
     }
-    const value = st.kind === "select" ? (promptOptions()[p.sel]?.value ?? "") : deps.display().trim();
+    const value =
+      st.kind === "select"
+        ? (promptOptions()[p.sel]?.value ?? "")
+        : deps.display().trim();
     if (st.kind === "text" && !value && st.allowEmpty === false) {
       deps.flash("required — esc cancels");
       return false;
@@ -173,18 +207,26 @@ export function createWizard(deps: WizardDeps): Wizard {
   function nextLiveStep(from: number, dir: 1 | -1): number {
     const p = prompt!;
     let i = from;
-    while (i >= 0 && i < p.steps.length && p.steps[i].skipIf?.(p.answers)) i += dir;
+    while (i >= 0 && i < p.steps.length && p.steps[i].skipIf?.(p.answers))
+      i += dir;
     return i;
   }
 
-  function promptRows(): { rows: PromptRow[]; menuTop: number; start: number; end: number } {
+  function promptRows(): {
+    rows: PromptRow[];
+    menuTop: number;
+    start: number;
+    end: number;
+  } {
     const p = prompt!;
     const st = p.steps[p.idx];
     const W = deps.width();
     const hint = resolveField(st.hint, p.answers);
     const stepPos = p.steps.length > 1 ? ` ${p.idx + 1}/${p.steps.length}` : "";
     const header = `${p.title}${stepPos} — ${st.label}${hint ? ` (${hint})` : ""} · esc cancels`;
-    const rows: PromptRow[] = deps.wrapText(header, W - 2).map((t) => ({ text: t, opt: -1, sel: false }));
+    const rows: PromptRow[] = deps
+      .wrapText(header, W - 2)
+      .map((t) => ({ text: t, opt: -1, sel: false }));
     const menuTop = deps.dockTop();
     let start = 0;
     let end = 0;
@@ -194,22 +236,37 @@ export function createWizard(deps: WizardDeps): Wizard {
       // the custom answer box is open: the dock is a TEXT field now, so a
       // rendered option list contradicts the placeholder and hides what is
       // being typed. The list comes back on escape.
-      rows.push({ text: "  (option list hidden — esc to go back)", opt: -1, sel: false });
+      rows.push({
+        text: "  (option list hidden — esc to go back)",
+        opt: -1,
+        sel: false,
+      });
       return { rows, menuTop, start, end };
     }
     if (!opts.length) {
-      rows.push({ text: "  no matches — backspace to widen", opt: -1, sel: false });
+      rows.push({
+        text: "  no matches — backspace to widen",
+        opt: -1,
+        sel: false,
+      });
       return { rows, menuTop, start, end };
     }
     // the window shrinks to leave room for the WRAPPED header
     const MAX = Math.max(1, Math.min(5, menuTop - rows.length));
-    start = opts.length <= MAX ? 0 : Math.max(0, Math.min(p.sel - Math.floor(MAX / 2), opts.length - MAX));
+    start =
+      opts.length <= MAX
+        ? 0
+        : Math.max(0, Math.min(p.sel - Math.floor(MAX / 2), opts.length - MAX));
     end = Math.min(opts.length, start + MAX);
-    if (start > 0) rows.push({ text: `  … ${start} more above`, opt: -2, sel: false });
+    if (start > 0)
+      rows.push({ text: `  … ${start} more above`, opt: -2, sel: false });
     for (let i = start; i < end; i++) {
       const mark = i === p.sel ? "›" : " ";
       const lead = ` ${mark} `;
-      const parts = deps.wrapText(opts[i].label, Math.max(8, W - 2 - lead.length));
+      const parts = deps.wrapText(
+        opts[i].label,
+        Math.max(8, W - 2 - lead.length),
+      );
       for (let k = 0; k < parts.length; k++) {
         rows.push({
           text: k === 0 ? lead + parts[k] : " ".repeat(lead.length) + parts[k],
@@ -218,7 +275,12 @@ export function createWizard(deps: WizardDeps): Wizard {
         });
       }
     }
-    if (end < opts.length) rows.push({ text: `  … ${opts.length - end} more below`, opt: -3, sel: false });
+    if (end < opts.length)
+      rows.push({
+        text: `  … ${opts.length - end} more below`,
+        opt: -3,
+        sel: false,
+      });
     // A wrapped label can take several rows, so a nominal 5-option window can
     // still overflow the dock and paint above row 0. Drop trailing options
     // until the whole menu fits — bounded by start + 1 so one option always
@@ -284,7 +346,11 @@ export function createWizard(deps: WizardDeps): Wizard {
     });
   }
 
-  function open(title: string, steps: UiStep[], done: (answers: Record<string, string> | null) => void) {
+  function open(
+    title: string,
+    steps: UiStep[],
+    done: (answers: Record<string, string> | null) => void,
+  ) {
     const b = deps.getBuf();
     prompt = {
       title,
@@ -381,7 +447,13 @@ export function createWizard(deps: WizardDeps): Wizard {
         // horizontal tilt has nowhere else to go (see isWheel's note).
         // tuiScrollStep rows per notch, like every other scroll surface
         const back = name === "wheelup" || name === "wheelleft";
-        p.sel = Math.max(0, Math.min(Math.max(0, n - 1), p.sel + (back ? -SCROLL_STEP : SCROLL_STEP)));
+        p.sel = Math.max(
+          0,
+          Math.min(
+            Math.max(0, n - 1),
+            p.sel + (back ? -SCROLL_STEP : SCROLL_STEP),
+          ),
+        );
         deps.markDirty();
       } else if (name === "backspace") {
         if (p.filter) {
@@ -402,7 +474,10 @@ export function createWizard(deps: WizardDeps): Wizard {
         try {
           deps.run(answers);
         } catch (e) {
-          deps.reportError(`prompt run failed: ${(e as Error).message ?? e}`, e);
+          deps.reportError(
+            `prompt run failed: ${(e as Error).message ?? e}`,
+            e,
+          );
         }
       });
     },

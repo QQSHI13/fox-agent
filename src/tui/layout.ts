@@ -21,7 +21,8 @@ export interface Row {
    * paint loop stamps the chip in column 0 — outside the content margin — so
    * the marker hugs the very-left edge while content keeps its gutter.
    */
-  marker?: { label: string; bg: string; fg: string; w: number } | { indent: number };
+  marker?:
+    { label: string; bg: string; fg: string; w: number } | { indent: number };
 }
 
 /**
@@ -94,7 +95,9 @@ export interface TranscriptSourceItem {
  * without materializing an item, and `rowsAt` / `indexOfKey` / `itemByKey` give
  * hit-testing and paint the same view without reaching back into the host.
  */
-export interface TranscriptSource<T extends TranscriptSourceItem = TranscriptSourceItem> {
+export interface TranscriptSource<
+  T extends TranscriptSourceItem = TranscriptSourceItem,
+> {
   readonly length: number;
   itemAt(index: number): T;
   /** metadata-only kind; the count pass reads this instead of `itemAt` */
@@ -246,7 +249,10 @@ export function computeFrame(inp: FrameInput): Frame {
   const inputTop = inp.H - 1 - shownCount;
   let firstShown = 0;
   if (inp.inputRows > shownCount) {
-    firstShown = Math.max(0, Math.min(inp.caretRow - (shownCount - 1), inp.inputRows - shownCount));
+    firstShown = Math.max(
+      0,
+      Math.min(inp.caretRow - (shownCount - 1), inp.inputRows - shownCount),
+    );
     if (inp.caretRow < firstShown) firstShown = inp.caretRow;
   }
   // queued/steering stack lives directly above the input box, capped to the
@@ -270,9 +276,33 @@ export function computeFrame(inp: FrameInput): Frame {
   const stick = scrollTop >= Math.max(0, grand - vh) ? true : inp.stick;
   if (stick) scrollTop = Math.max(0, grand - vh);
 
-  const { rows, owner, winOffset } = assemble(inp, w, counted, grand, vh, scrollTop, src);
+  const { rows, owner, winOffset } = assemble(
+    inp,
+    w,
+    counted,
+    grand,
+    vh,
+    scrollTop,
+    src,
+  );
   const sb = scrollbarGeom(grand, vh, scrollTop);
-  return { contentWidth: w, sbShowing, sb, scrollTop, stick, winOffset, vh, rows, owner, rowCount: rows.length, total: grand, inputTop, shownCount, firstShown, queueH };
+  return {
+    contentWidth: w,
+    sbShowing,
+    sb,
+    scrollTop,
+    stick,
+    winOffset,
+    vh,
+    rows,
+    owner,
+    rowCount: rows.length,
+    total: grand,
+    inputTop,
+    shownCount,
+    firstShown,
+    queueH,
+  };
 }
 
 /** Absolute row geometry for one counted width, excluding the streaming tail. */
@@ -313,7 +343,11 @@ export interface CountCache {
  *  The per-item counts ride along because pass 2 needs the same offsets, and
  *  `countItem` is cached app-side — calling it twice per item costs a lookup,
  *  so counts are computed once and shared. */
-function countRows(inp: FrameInput, w: number, src: TranscriptSource): CountSnapshot {
+function countRows(
+  inp: FrameInput,
+  w: number,
+  src: TranscriptSource,
+): CountSnapshot {
   const cache = inp.countCache;
   const version = cache ? cache.version() : 0;
   const hit = cache?.at.get(w);
@@ -321,7 +355,8 @@ function countRows(inp: FrameInput, w: number, src: TranscriptSource): CountSnap
   // width was last counted — the common case during streaming, where only the
   // tail grows.
   if (hit && hit.version === version) {
-    const tail = inp.streamText !== null ? inp.countStream(inp.streamText, w) : 0;
+    const tail =
+      inp.streamText !== null ? inp.countStream(inp.streamText, w) : 0;
     return {
       windowIndex: hit.windowIndex,
       hasBlank: hit.hasBlank,
@@ -335,8 +370,12 @@ function countRows(inp: FrameInput, w: number, src: TranscriptSource): CountSnap
   // the item count is unchanged, refill the same typed arrays instead of
   // allocating a new geometry set for every expand/collapse or ctx op.
   const prior = cache?.at.get(w);
-  const reusable = prior !== undefined && prior.windowIndex.length === length * 2 && prior.hasBlank.length === length;
-  const windowIndex = prior && reusable ? prior.windowIndex : new Uint32Array(length * 2);
+  const reusable =
+    prior !== undefined &&
+    prior.windowIndex.length === length * 2 &&
+    prior.hasBlank.length === length;
+  const windowIndex =
+    prior && reusable ? prior.windowIndex : new Uint32Array(length * 2);
   const hasBlank = prior && reusable ? prior.hasBlank : new Uint8Array(length);
   let total = 0;
   let prevKind: string | null = null;
@@ -518,7 +557,8 @@ export function itemEdgeSpan(rows: readonly Row[]): [number, number] {
   // entirely, making its marker vanish: the transcript jumped [2] think -> [4]
   // tool with [3] gone. The chip IS content (it is the node's address, the
   // thing you click to view or revert it), so it keeps the row.
-  const blank = (r: Row): boolean => !r.segs.length && !(r.marker && "label" in r.marker);
+  const blank = (r: Row): boolean =>
+    !r.segs.length && !(r.marker && "label" in r.marker);
   let a = 0;
   let b = rows.length;
   while (a < b && blank(rows[a])) a++;
@@ -532,11 +572,20 @@ export interface ScrollbarGeom {
   ty: number;
   th: number;
 }
-export function scrollbarGeom(rows: number, vh: number, scrollTop: number): ScrollbarGeom {
+export function scrollbarGeom(
+  rows: number,
+  vh: number,
+  scrollTop: number,
+): ScrollbarGeom {
   if (rows <= vh || vh < 4) return { showing: false, ty: 0, th: vh };
   const th = Math.max(1, Math.floor((vh * vh) / rows));
   const maxScroll = rows - vh;
-  const ty = maxScroll > 0 ? Math.floor((Math.max(0, Math.min(scrollTop, maxScroll)) / maxScroll) * (vh - th)) : 0;
+  const ty =
+    maxScroll > 0
+      ? Math.floor(
+          (Math.max(0, Math.min(scrollTop, maxScroll)) / maxScroll) * (vh - th),
+        )
+      : 0;
   return { showing: true, ty, th };
 }
 
@@ -546,7 +595,11 @@ export function scrollbarGeom(rows: number, vh: number, scrollTop: number): Scro
  * frame is already at the newest row. The bottom test is `>=`, not `==`, so a
  * near-bottom frame does not flicker between a percentage and no label.
  */
-export function scrollPositionLabel(total: number, scrollTop: number, vh: number): string | null {
+export function scrollPositionLabel(
+  total: number,
+  scrollTop: number,
+  vh: number,
+): string | null {
   if (vh < 1 || total <= vh) return null;
   const max = total - vh;
   if (scrollTop >= max) return null;
@@ -562,23 +615,38 @@ export function scrollPositionLabel(total: number, scrollTop: number, vh: number
  * the TUI's pre-paint dockGeom) must derive from this one helper or a short
  * window overcommits rows — the dock's bottom landed on the status bar.
  */
-export function dockRows(H: number, inputRows: number, INPUT_MAX_ROWS: number): number {
+export function dockRows(
+  H: number,
+  inputRows: number,
+  INPUT_MAX_ROWS: number,
+): number {
   const wrapped = Math.max(1, Math.min(INPUT_MAX_ROWS, inputRows));
   return Math.max(1, Math.min(wrapped, Math.max(1, H - 1 - 3)));
 }
 
 /** Inverse for the mouse scrub: a press at viewport row `y` maps to a scroll offset. */
-export function scrollbarScrollTop(rows: number, vh: number, y: number): number {
+export function scrollbarScrollTop(
+  rows: number,
+  vh: number,
+  y: number,
+): number {
   const g = scrollbarGeom(rows, vh, 0);
   if (!g.showing || rows <= vh) return 0;
-  return Math.round((Math.max(0, Math.min(vh - 1, y)) / Math.max(1, vh - 1)) * (rows - vh));
+  return Math.round(
+    (Math.max(0, Math.min(vh - 1, y)) / Math.max(1, vh - 1)) * (rows - vh),
+  );
 }
 
 /** Transcript viewport height before a frame is built (scroll keys, clamps). */
-export function viewportHeight(inp: Pick<FrameInput, "H" | "inputRows" | "INPUT_MAX_ROWS" | "pendingCount">): number {
+export function viewportHeight(
+  inp: Pick<FrameInput, "H" | "inputRows" | "INPUT_MAX_ROWS" | "pendingCount">,
+): number {
   const n = dockRows(inp.H, inp.inputRows, inp.INPUT_MAX_ROWS);
   const pend = inp.pendingCount;
-  const qH = pend ? Math.min(pend, Math.max(1, inp.H - n - 5)) + (pend > Math.max(1, inp.H - n - 5) ? 1 : 0) : 0;
+  const qH = pend
+    ? Math.min(pend, Math.max(1, inp.H - n - 5)) +
+      (pend > Math.max(1, inp.H - n - 5) ? 1 : 0)
+    : 0;
   // matches computeFrame: -1 status bar, no spacer row
   return Math.max(3, inp.H - 1 - n - qH);
 }

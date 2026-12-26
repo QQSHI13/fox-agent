@@ -29,7 +29,9 @@ function parseIpv4(h: string): [number, number, number, number] | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (!m) return null;
   const parts = m.slice(1, 5).map(Number);
-  return parts.every((n) => n <= 255) ? (parts as [number, number, number, number]) : null;
+  return parts.every((n) => n <= 255)
+    ? (parts as [number, number, number, number])
+    : null;
 }
 
 /**
@@ -71,7 +73,9 @@ function ipv6Groups(host: string): number[] | null {
   if (v4) {
     const p = v4.slice(1, 5).map(Number);
     if (p.some((n) => n > 255)) return null;
-    h = h.slice(0, v4.index) + `${((p[0] << 8) | p[1]).toString(16)}:${((p[2] << 8) | p[3]).toString(16)}`;
+    h =
+      h.slice(0, v4.index) +
+      `${((p[0] << 8) | p[1]).toString(16)}:${((p[2] << 8) | p[3]).toString(16)}`;
   }
   const halves = h.split("::");
   if (halves.length > 2) return null;
@@ -82,7 +86,9 @@ function ipv6Groups(host: string): number[] | null {
   const groups = [...head, ...new Array(fill).fill("0"), ...tail];
   if (groups.length !== 8) return null;
   const out = groups.map((g) => parseInt(g, 16));
-  return out.every((n) => Number.isInteger(n) && n >= 0 && n <= 0xffff) ? out : null;
+  return out.every((n) => Number.isInteger(n) && n >= 0 && n <= 0xffff)
+    ? out
+    : null;
 }
 
 /**
@@ -99,10 +105,14 @@ function privateIpv6(h: string): boolean {
   if (!g) return true;
   const [g0, g1, _g2, _g3, _g4, g5, g6, g7] = g;
   // `::` (unspecified) and `::1` (loopback)
-  if (g.slice(0, 7).every((x) => x === 0) && (g7 === 0 || g7 === 1)) return true;
+  if (g.slice(0, 7).every((x) => x === 0) && (g7 === 0 || g7 === 1))
+    return true;
   // IPv4-mapped ::ffff:0:0/96 and the NAT64 well-known prefix 64:ff9b::/96 both
   // carry a real IPv4 address in their last 32 bits — judge it by the IPv4 rules
-  if ((g.slice(0, 5).every((x) => x === 0) && g5 === 0xffff) || (g0 === 0x64 && g1 === 0xff9b && g.slice(2, 6).every((x) => x === 0))) {
+  if (
+    (g.slice(0, 5).every((x) => x === 0) && g5 === 0xffff) ||
+    (g0 === 0x64 && g1 === 0xff9b && g.slice(2, 6).every((x) => x === 0))
+  ) {
     return privateIpv4(g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff);
   }
   if ((g0 & 0xffc0) === 0xfe80) return true; // link-local /10
@@ -129,15 +139,21 @@ function privateHostname(host: string): boolean {
 
 /** SSRF gate: only http(s), no loopback/private/metadata unless explicitly allowed. Exported for the offline gate tests in test/security.test.ts. */
 export function checkUrl(u: URL): string | null {
-  if (!/^https?:$/.test(u.protocol)) return "error: only http(s) URLs are supported";
-  if (privateHostname(u.hostname) && process.env.FOX_AGENT_ALLOW_PRIVATE_FETCH !== "1") {
+  if (!/^https?:$/.test(u.protocol))
+    return "error: only http(s) URLs are supported";
+  if (
+    privateHostname(u.hostname) &&
+    process.env.FOX_AGENT_ALLOW_PRIVATE_FETCH !== "1"
+  ) {
     return `error: refusing private/local URL ${u.hostname} (set FOX_AGENT_ALLOW_PRIVATE_FETCH=1 to allow)`;
   }
   return null;
 }
 
 /** One DNS answer for a hostname. Injected in tests so the gate stays offline. */
-export type ResolveHost = (hostname: string) => Promise<{ address: string; family: number }[]>;
+export type ResolveHost = (
+  hostname: string,
+) => Promise<{ address: string; family: number }[]>;
 
 const resolveHost: ResolveHost = (hostname) => lookup(hostname, { all: true });
 
@@ -167,7 +183,8 @@ export async function checkResolved(
   if (process.env.FOX_AGENT_ALLOW_PRIVATE_FETCH === "1") return null;
   const host = u.hostname.toLowerCase();
   // IP literals were already judged by checkUrl; there is nothing to resolve.
-  const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  const bare =
+    host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   if (bare.includes(":") || parseIpv4(bare.replace(/\.$/, ""))) return null;
   let answers: { address: string; family: number }[];
   try {
@@ -181,7 +198,11 @@ export async function checkResolved(
 }
 
 /** Read a body stream with a byte cap; returns { bytes, truncated }. */
-async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number, signal: AbortSignal): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+async function readCapped(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   if (!body) return { bytes: new Uint8Array(0), truncated: false };
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -220,11 +241,38 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: num
 
 /** Block-level tags: an opening one becomes a newline; every tag is dropped. */
 const BLOCK_OPEN = new Set([
-  "br", "p", "div", "li", "tr", "td", "th", "section", "article", "header", "footer",
-  "blockquote", "pre", "ul", "ol", "table", "h1", "h2", "h3", "h4", "h5", "h6",
+  "br",
+  "p",
+  "div",
+  "li",
+  "tr",
+  "td",
+  "th",
+  "section",
+  "article",
+  "header",
+  "footer",
+  "blockquote",
+  "pre",
+  "ul",
+  "ol",
+  "table",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
 ]);
 /** Contents are never text: skipped whole, from open tag to close tag. */
-const SKIP_TAGS = new Set(["script", "style", "noscript", "template", "svg", "canvas"]);
+const SKIP_TAGS = new Set([
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "svg",
+  "canvas",
+]);
 
 function htmlToText(html: string): string {
   // A small state machine instead of regexes over tag structure — regex
@@ -275,23 +323,37 @@ function htmlToText(html: string): string {
   // numeric (decimal/hex) references, unknown names left untouched (no double
   // unescaping: "&amp;lt;" stays "&lt;")
   const NAMED: Record<string, string> = {
-    amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
-    mdash: "—", ndash: "–", hellip: "…", copy: "©", reg: "®", trade: "™",
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    mdash: "—",
+    ndash: "–",
+    hellip: "…",
+    copy: "©",
+    reg: "®",
+    trade: "™",
   };
   out = out.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, ent: string) => {
     const e = ent.toLowerCase();
     if (e.startsWith("#")) {
-      const num = e[1] === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(num) && num > 0 && num <= 0x10ffff ? String.fromCodePoint(num) : whole;
+      const num =
+        e[1] === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(num) && num > 0 && num <= 0x10ffff
+        ? String.fromCodePoint(num)
+        : whole;
     }
     return NAMED[e] ?? whole;
   });
-  return out
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return out.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export async function fetchRun(args: { url?: string }, ctx: ToolContext): Promise<ToolResult> {
+export async function fetchRun(
+  args: { url?: string },
+  ctx: ToolContext,
+): Promise<ToolResult> {
   let url: URL;
   try {
     url = new URL(args.url ?? "");
@@ -311,8 +373,13 @@ export async function fetchRun(args: { url?: string }, ctx: ToolContext): Promis
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const r = await fetch(current, {
         redirect: "manual",
-        signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(ctx.signal ? [ctx.signal] : [])]),
-        headers: { "user-agent": `fox-agent/${VERSION} (+https://github.com/QQSHI13/fox-agent)` },
+        signal: AbortSignal.any([
+          AbortSignal.timeout(20_000),
+          ...(ctx.signal ? [ctx.signal] : []),
+        ]),
+        headers: {
+          "user-agent": `fox-agent/${VERSION} (+https://github.com/QQSHI13/fox-agent)`,
+        },
       });
       if (r.status >= 300 && r.status < 400 && r.headers.get("location")) {
         const next = new URL(r.headers.get("location")!, current);
@@ -330,41 +397,78 @@ export async function fetchRun(args: { url?: string }, ctx: ToolContext): Promis
     }
     if (!res) return fail(`error: too many redirects for ${url}`);
     url = current;
-    if (!res.ok) return fail(`error: HTTP ${res.status} ${res.statusText} for ${url}`);
-    const ctype = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!res.ok)
+      return fail(`error: HTTP ${res.status} ${res.statusText} for ${url}`);
+    const ctype = (res.headers.get("content-type") ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
     const lenHeader = Number(res.headers.get("content-length") ?? "");
     // Binary media: attach for a capable model rather than dumping bytes as text
-    const mediaKind = /^(image|audio|video)$/.exec(ctype.split("/")[0] ?? "")?.[0] as "image" | "audio" | "video" | undefined;
+    const mediaKind = /^(image|audio|video)$/.exec(
+      ctype.split("/")[0] ?? "",
+    )?.[0] as "image" | "audio" | "video" | undefined;
     if (mediaKind) {
       if (!modelAcceptsMedia(mediaKind, ctx)) {
         try {
           await res.body?.cancel();
         } catch {}
-        return fail(`error: ${url} is ${mediaKind} (${ctype}) and the current model (${ctx.providerCfg?.model ?? "unknown"}) does not accept ${mediaKind} input`);
+        return fail(
+          `error: ${url} is ${mediaKind} (${ctype}) and the current model (${ctx.providerCfg?.model ?? "unknown"}) does not accept ${mediaKind} input`,
+        );
       }
       if (Number.isFinite(lenHeader) && lenHeader > MAX_READ_BYTES) {
         try {
           await res.body?.cancel();
         } catch {}
-        return fail(`error: ${url} is ${(lenHeader / 1e6).toFixed(1)}MB — too large to attach (cap ${MAX_READ_BYTES / 1e6}MB)`);
+        return fail(
+          `error: ${url} is ${(lenHeader / 1e6).toFixed(1)}MB — too large to attach (cap ${MAX_READ_BYTES / 1e6}MB)`,
+        );
       }
-      const signal = AbortSignal.any([AbortSignal.timeout(20_000), ...(ctx.signal ? [ctx.signal] : [])]);
-      const { bytes } = await readCapped(res.body, Math.min(MAX_READ_BYTES + 1, MAX_MEDIA_BUFFER), signal);
+      const signal = AbortSignal.any([
+        AbortSignal.timeout(20_000),
+        ...(ctx.signal ? [ctx.signal] : []),
+      ]);
+      const { bytes } = await readCapped(
+        res.body,
+        Math.min(MAX_READ_BYTES + 1, MAX_MEDIA_BUFFER),
+        signal,
+      );
       const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      if (buf.length > MAX_READ_BYTES) return fail(`error: ${url} is ${(buf.length / 1e6).toFixed(1)}MB — too large to attach (cap ${MAX_READ_BYTES / 1e6}MB)`);
+      if (buf.length > MAX_READ_BYTES)
+        return fail(
+          `error: ${url} is ${(buf.length / 1e6).toFixed(1)}MB — too large to attach (cap ${MAX_READ_BYTES / 1e6}MB)`,
+        );
       return {
         ok: true,
         output: `${url}: ${ctype}, ${(buf.length / 1024).toFixed(1)} KB — attached as ${mediaKind} content below`,
-        media: [{ mimeType: ctype, data: buf.toString("base64"), filename: url.pathname.split("/").pop() || undefined }],
+        media: [
+          {
+            mimeType: ctype,
+            data: buf.toString("base64"),
+            filename: url.pathname.split("/").pop() || undefined,
+          },
+        ],
       };
     }
     // readCapped bounds the body either way; the Content-Length header is
     // advisory (chunked/gzip responses have none), so no pre-flight refusal.
-    const signal = AbortSignal.any([AbortSignal.timeout(20_000), ...(ctx.signal ? [ctx.signal] : [])]);
+    const signal = AbortSignal.any([
+      AbortSignal.timeout(20_000),
+      ...(ctx.signal ? [ctx.signal] : []),
+    ]);
     const { bytes } = await readCapped(res.body, MAX_TEXT_BUFFER, signal);
-    let body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
+    let body = Buffer.from(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength,
+    ).toString("utf8");
     if (ctype.includes("html")) body = htmlToText(body);
-    return ok(body.length > CAP ? `${body.slice(0, CAP)}\n… (truncated)` : body || "(empty response)");
+    return ok(
+      body.length > CAP
+        ? `${body.slice(0, CAP)}\n… (truncated)`
+        : body || "(empty response)",
+    );
   } catch (e) {
     return fail(`error: fetch failed: ${(e as Error).message}`);
   }

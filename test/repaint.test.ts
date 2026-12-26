@@ -15,7 +15,11 @@
  * height until an unrelated event repainted them.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { requestRepaint, setRepaintHandler, type RepaintRegion } from "../src/plugins/load.ts";
+import {
+  requestRepaint,
+  setRepaintHandler,
+  type RepaintRegion,
+} from "../src/plugins/load.ts";
 
 beforeEach(() => {
   setRepaintHandler(null);

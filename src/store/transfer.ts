@@ -10,11 +10,28 @@
  * itself is copied verbatim — sessions are self-contained SQLite files by
  * design (the index is a rebuildable cache), so that copy IS the session.
  */
-import { existsSync, readFileSync, writeFileSync, rmSync, chmodSync, renameSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  chmodSync,
+  renameSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { Database } from "bun:sqlite";
-import { zipFilesTo, unzipEntry, unzipEntryToFile, zipHasEntry, isZip } from "./zip.ts";
-import { sessionDbPath, sessionsDir, assertSafeSessionId } from "../core/paths.ts";
+import {
+  zipFilesTo,
+  unzipEntry,
+  unzipEntryToFile,
+  zipHasEntry,
+  isZip,
+} from "./zip.ts";
+import {
+  sessionDbPath,
+  sessionsDir,
+  assertSafeSessionId,
+} from "../core/paths.ts";
 import { indexDb, getSession, closeSessionHandle, sessionDb } from "./db.ts";
 
 const MANIFEST = "manifest.json";
@@ -41,12 +58,17 @@ interface Manifest {
  * WAL is checkpointed into the file first — an open session's newest messages
  * live in `-wal`, and copying only the main db would silently drop them.
  */
-export async function exportSession(sessionId: string, outPath?: string, foxVersion = ""): Promise<string> {
+export async function exportSession(
+  sessionId: string,
+  outPath?: string,
+  foxVersion = "",
+): Promise<string> {
   assertSafeSessionId(sessionId);
   const s = getSession(sessionId);
   if (!s) throw new Error(`no session ${sessionId}`);
   const path = sessionDbPath(sessionId);
-  if (!existsSync(path)) throw new Error(`session ${sessionId} has no database file`);
+  if (!existsSync(path))
+    throw new Error(`session ${sessionId} has no database file`);
   checkpointWal(sessionId);
 
   const db = new Database(path, { readonly: true });
@@ -56,7 +78,9 @@ export async function exportSession(sessionId: string, outPath?: string, foxVers
   // so a multi-GB session exports on a machine with little to spare
   const mfPath = join(sessionDbPath(sessionId) + ".manifest.tmp");
   try {
-    const n = db.query("SELECT COUNT(*) AS n FROM messages WHERE session_id = ?").get(sessionId) as { n: number };
+    const n = db
+      .query("SELECT COUNT(*) AS n FROM messages WHERE session_id = ?")
+      .get(sessionId) as { n: number };
     // manifest fields come from the index row (the per-session db has no
     // `sessions` table — that lives in index.db), which `getSession` read above
     const manifest: Manifest = {
@@ -124,37 +148,66 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
   // zip that is not a session export" (someone else's archive). Reading only the
   // manifest out of the map would have reported the second as the first.
   if (!zipHasEntry(raw, MANIFEST)) {
-    if (!isZip(raw)) throw new Error(`${basename(zipPath)} is not a readable session archive: not a zip file`);
-    throw new Error(`${basename(zipPath)} is missing ${MANIFEST} or ${DB_ENTRY} — not a fox-agent session export`);
+    if (!isZip(raw))
+      throw new Error(
+        `${basename(zipPath)} is not a readable session archive: not a zip file`,
+      );
+    throw new Error(
+      `${basename(zipPath)} is missing ${MANIFEST} or ${DB_ENTRY} — not a fox-agent session export`,
+    );
   }
   let mf: Manifest;
   try {
-    mf = JSON.parse(new TextDecoder().decode(unzipEntry(raw, MANIFEST))) as Manifest;
+    mf = JSON.parse(
+      new TextDecoder().decode(unzipEntry(raw, MANIFEST)),
+    ) as Manifest;
   } catch (e) {
     // an unreadable or absent manifest entry: same "not our archive" refusal
-    throw new Error(`${basename(zipPath)}: unreadable manifest (${(e as Error).message})`, { cause: e });
+    throw new Error(
+      `${basename(zipPath)}: unreadable manifest (${(e as Error).message})`,
+      { cause: e },
+    );
   }
-  if (mf.format !== FORMAT) throw new Error(`${basename(zipPath)}: format ${mf.format} not understood (this fox reads ${FORMAT})`);
+  if (mf.format !== FORMAT)
+    throw new Error(
+      `${basename(zipPath)}: format ${mf.format} not understood (this fox reads ${FORMAT})`,
+    );
   assertSafeSessionId(mf.id);
 
   // Stream the db entry out to a temp file, then probe THAT: the messages-table
   // check and the manifest/row count cross-check both need a real file, and
   // this is the only copy in memory the import never holds.
-  const probePath = join(sessionsDir(), `.import-probe-${process.pid}-${Date.now()}.db`);
+  const probePath = join(
+    sessionsDir(),
+    `.import-probe-${process.pid}-${Date.now()}.db`,
+  );
   try {
     await unzipEntryToFile(raw, DB_ENTRY, probePath);
   } catch (e) {
     rmSync(probePath, { force: true });
-    throw new Error(`${basename(zipPath)}: ${(e as Error).message}`, { cause: e });
+    throw new Error(`${basename(zipPath)}: ${(e as Error).message}`, {
+      cause: e,
+    });
   }
   const probe = new Database(probePath, { readonly: true });
   try {
-    const t = probe.query("SELECT name FROM sqlite_master WHERE type='table' AND name='messages'").get() as { name: string } | null;
-    if (!t) throw new Error(`${basename(zipPath)}: the database has no messages table — not a session export`);
-    const n = probe.query("SELECT COUNT(*) AS n FROM messages WHERE session_id = ?").get(mf.id) as { n: number };
+    const t = probe
+      .query(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='messages'",
+      )
+      .get() as { name: string } | null;
+    if (!t)
+      throw new Error(
+        `${basename(zipPath)}: the database has no messages table — not a session export`,
+      );
+    const n = probe
+      .query("SELECT COUNT(*) AS n FROM messages WHERE session_id = ?")
+      .get(mf.id) as { n: number };
     if (n.n !== mf.messages) {
       // manifest/rows disagree: the archive is mixed content — refuse
-      throw new Error(`${basename(zipPath)}: manifest says ${mf.messages} messages, db holds ${n.n} — refusing a broken archive`);
+      throw new Error(
+        `${basename(zipPath)}: manifest says ${mf.messages} messages, db holds ${n.n} — refusing a broken archive`,
+      );
     }
   } catch (e) {
     probe.close();
@@ -166,7 +219,8 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
   const existed = !!getSession(mf.id);
   if (existed) closeSessionHandle(mf.id);
   const dest = join(sessionsDir(), `${mf.id}.db`);
-  for (const p of [dest, `${dest}-wal`, `${dest}-shm`]) rmSync(p, { force: true });
+  for (const p of [dest, `${dest}-wal`, `${dest}-shm`])
+    rmSync(p, { force: true });
   // install by RENAME, not a copy: the probe file is already the right bytes
   // on the same filesystem, so this is a metadata operation and never doubles
   // the session's size on disk
@@ -184,6 +238,17 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
     .prepare(
       "INSERT OR REPLACE INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .run(mf.id, mf.cwd, mf.model, mf.title, mf.created_at, mf.updated_at, 0, 0, 0, null);
+    .run(
+      mf.id,
+      mf.cwd,
+      mf.model,
+      mf.title,
+      mf.created_at,
+      mf.updated_at,
+      0,
+      0,
+      0,
+      null,
+    );
   return { id: mf.id, messages: mf.messages, replaced: existed };
 }

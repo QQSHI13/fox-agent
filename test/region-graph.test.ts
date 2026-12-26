@@ -19,7 +19,14 @@
  * point: the graph becomes reviewable in a diff instead of implicit.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { computed, effect, flushNow, setScheduler, signal, type Disposable } from "../src/tui/reactive.ts";
+import {
+  computed,
+  effect,
+  flushNow,
+  setScheduler,
+  signal,
+  type Disposable,
+} from "../src/tui/reactive.ts";
 
 interface Harness {
   runs: Record<string, number>;
@@ -36,16 +43,30 @@ interface Harness {
  * not time, because runs are what scale.
  */
 function buildGraph(): Harness {
-  const itemsV = signal(0), streamV = signal(0), scrollV = signal(0), bufV = signal(0);
-  const sizeV = signal({ w: 120, h: 40 }, { equals: (a, b) => a.w === b.w && a.h === b.h });
-  const scrollbarV = signal(true), themeV = signal("default");
-  const highlightV = signal(0), statsV = signal(0), cmdOutV = signal(0);
-  const hintSelV = signal(0), overlayV = signal(0), promptV = signal(0);
+  const itemsV = signal(0),
+    streamV = signal(0),
+    scrollV = signal(0),
+    bufV = signal(0);
+  const sizeV = signal(
+    { w: 120, h: 40 },
+    { equals: (a, b) => a.w === b.w && a.h === b.h },
+  );
+  const scrollbarV = signal(true),
+    themeV = signal("default");
+  const highlightV = signal(0),
+    statsV = signal(0),
+    cmdOutV = signal(0);
+  const hintSelV = signal(0),
+    overlayV = signal(0),
+    promptV = signal(0);
   const paintedV = signal("");
-  const splitV = computed(() => {
-    paintedV();
-    return paintedV().split(":").slice(0, 3).join(":");
-  }, { label: "split" });
+  const splitV = computed(
+    () => {
+      paintedV();
+      return paintedV().split(":").slice(0, 3).join(":");
+    },
+    { label: "split" },
+  );
 
   // The dock's wrapped row count — cheap, and the ONLY dock state the
   // transcript depends on.
@@ -57,29 +78,113 @@ function buildGraph(): Harness {
   // character WOULD have to resize the transcript. The model has to behave like
   // the thing it stands in for, or it tests the wrong property.
   const textLength = signal(0);
-  const inputRowsV = computed(() => {
-    textLength();
-    sizeV();
-    promptV();
-    return Math.max(1, Math.ceil(textLength() / sizeV().w));
-  }, { label: "inputRows" });
+  const inputRowsV = computed(
+    () => {
+      textLength();
+      sizeV();
+      promptV();
+      return Math.max(1, Math.ceil(textLength() / sizeV().w));
+    },
+    { label: "inputRows" },
+  );
 
-  const runs: Record<string, number> = { transcript: 0, dock: 0, floats: 0, overlay: 0, status: 0 };
+  const runs: Record<string, number> = {
+    transcript: 0,
+    dock: 0,
+    floats: 0,
+    overlay: 0,
+    status: 0,
+  };
   const disposers: Disposable[] = [];
   const region = (label: string, deps: () => void, paint: () => void) =>
-    disposers.push(effect(() => { deps(); paint(); }, { label }));
+    disposers.push(
+      effect(
+        () => {
+          deps();
+          paint();
+        },
+        { label },
+      ),
+    );
 
-  region("transcript", () => {
-    itemsV(); streamV(); scrollV(); sizeV(); scrollbarV();
-    themeV(); highlightV(); promptV(); cmdOutV(); inputRowsV();
-  }, () => { runs.transcript++; });
-  region("dock", () => { bufV(); promptV(); splitV(); sizeV(); themeV(); }, () => { runs.dock++; });
-  region("floats", () => { promptV(); cmdOutV(); hintSelV(); bufV(); splitV(); sizeV(); themeV(); }, () => { runs.floats++; });
-  region("overlay", () => { overlayV(); splitV(); sizeV(); themeV(); }, () => { runs.overlay++; });
-  region("status", () => { statsV(); busyVish(); flashVish(); sizeV(); themeV(); }, () => { runs.status++; });
+  region(
+    "transcript",
+    () => {
+      itemsV();
+      streamV();
+      scrollV();
+      sizeV();
+      scrollbarV();
+      themeV();
+      highlightV();
+      promptV();
+      cmdOutV();
+      inputRowsV();
+    },
+    () => {
+      runs.transcript++;
+    },
+  );
+  region(
+    "dock",
+    () => {
+      bufV();
+      promptV();
+      splitV();
+      sizeV();
+      themeV();
+    },
+    () => {
+      runs.dock++;
+    },
+  );
+  region(
+    "floats",
+    () => {
+      promptV();
+      cmdOutV();
+      hintSelV();
+      bufV();
+      splitV();
+      sizeV();
+      themeV();
+    },
+    () => {
+      runs.floats++;
+    },
+  );
+  region(
+    "overlay",
+    () => {
+      overlayV();
+      splitV();
+      sizeV();
+      themeV();
+    },
+    () => {
+      runs.overlay++;
+    },
+  );
+  region(
+    "status",
+    () => {
+      statsV();
+      busyVish();
+      flashVish();
+      sizeV();
+      themeV();
+    },
+    () => {
+      runs.status++;
+    },
+  );
 
-  function busyVish() { return statsV(); }
-  function flashVish() { return statsV(); }
+  function busyVish() {
+    return statsV();
+  }
+  function flashVish() {
+    return statsV();
+  }
 
   return {
     runs,
@@ -87,7 +192,10 @@ function buildGraph(): Harness {
       items: () => itemsV(itemsV.peek() + 1),
       stream: () => streamV(streamV.peek() + 1),
       scroll: () => scrollV(scrollV.peek() + 1),
-      buf: () => { bufV(bufV.peek() + 1); textLength(textLength.peek() + 1); },
+      buf: () => {
+        bufV(bufV.peek() + 1);
+        textLength(textLength.peek() + 1);
+      },
       size: () => sizeV({ w: sizeV.peek().w + 1, h: sizeV.peek().h }),
       theme: () => themeV(themeV.peek() === "default" ? "other" : "default"),
       stats: () => statsV(statsV.peek() + 1),
@@ -109,7 +217,13 @@ beforeEach(() => {
 describe("region dependency graph", () => {
   test("every region paints once at boot", () => {
     const g = buildGraph();
-    expect(g.runs).toEqual({ transcript: 1, dock: 1, floats: 1, overlay: 1, status: 1 });
+    expect(g.runs).toEqual({
+      transcript: 1,
+      dock: 1,
+      floats: 1,
+      overlay: 1,
+      status: 1,
+    });
     g.dispose();
   });
 
@@ -156,7 +270,13 @@ describe("region dependency graph", () => {
     const before = { ...g.runs };
     g.bump.size();
     flushNow();
-    for (const k of ["transcript", "dock", "floats", "overlay", "status"] as const) {
+    for (const k of [
+      "transcript",
+      "dock",
+      "floats",
+      "overlay",
+      "status",
+    ] as const) {
       expect(g.runs[k]).toBeGreaterThan(before[k]);
     }
     g.dispose();

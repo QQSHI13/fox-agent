@@ -43,7 +43,11 @@ describe("toModelMessages", () => {
 
   test("assistant with tool_calls and empty text omits text part", () => {
     const msgs: ChatMessage[] = [
-      { role: "assistant", content: "", tool_calls: [{ id: "x", name: "t", arguments: "{}" }] },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [{ id: "x", name: "t", arguments: "{}" }],
+      },
     ];
     const parts = (toModelMessages(msgs)[0] as any).content as unknown[];
     expect(parts.every((p: any) => p.type !== "text")).toBe(true);
@@ -51,7 +55,11 @@ describe("toModelMessages", () => {
 
   test("tool result maps tool_call_id and looks up name from preceding assistant", () => {
     const msgs: ChatMessage[] = [
-      { role: "assistant", content: "", tool_calls: [{ id: "tc2", name: "echo", arguments: '{"say":"yo"}' }] },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [{ id: "tc2", name: "echo", arguments: '{"say":"yo"}' }],
+      },
       { role: "tool", content: "echo: yo", tool_call_id: "tc2" },
     ];
     const out = toModelMessages(msgs);
@@ -66,14 +74,20 @@ describe("toModelMessages", () => {
   });
 
   test("tool result with unknown id still produces a result (falls back to 'unknown')", () => {
-    const msgs: ChatMessage[] = [{ role: "tool", content: "x", tool_call_id: "orphan" }];
+    const msgs: ChatMessage[] = [
+      { role: "tool", content: "x", tool_call_id: "orphan" },
+    ];
     const out = toModelMessages(msgs);
     expect((out[0] as any).content[0].toolName).toBe("unknown");
   });
 
   test("malformed tool_calls arguments fall back to {} not a throw", () => {
     const msgs: ChatMessage[] = [
-      { role: "assistant", content: "", tool_calls: [{ id: "bad", name: "t", arguments: "{invalid" }] },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [{ id: "bad", name: "t", arguments: "{invalid" }],
+      },
     ];
     const parts = (toModelMessages(msgs)[0] as any).content as any[];
     const call = parts.find((p: any) => p.type === "tool-call");

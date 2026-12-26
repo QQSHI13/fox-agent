@@ -1,6 +1,11 @@
 import { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "node:fs";
-import { ensureLayout, agentHome, indexDbPath, sessionDbPath } from "../core/paths.ts";
+import {
+  ensureLayout,
+  agentHome,
+  indexDbPath,
+  sessionDbPath,
+} from "../core/paths.ts";
 
 export type Role = "system" | "user" | "assistant" | "tool" | "think";
 
@@ -136,7 +141,8 @@ const INDEX_SCHEMA = `
 `;
 
 /** Every listing/lookup projects the same columns, in SessionRow order. */
-const SESSION_COLS = "id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview";
+const SESSION_COLS =
+  "id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview";
 
 /**
  * One database per session. `session_id` columns are kept even though the file
@@ -253,7 +259,10 @@ let _home: string | null = null;
  * finds its cached statements valid; entries for evicted sessions are dropped in
  * `closeAll`/evict to bound memory.
  */
-const _stmtCache = new Map<string, { d: Database; stmt: ReturnType<Database["prepare"]> }>();
+const _stmtCache = new Map<
+  string,
+  { d: Database; stmt: ReturnType<Database["prepare"]> }
+>();
 const INDEX_KEY = "__index__";
 
 function dbKey(d: Database): string {
@@ -313,7 +322,12 @@ export function indexDb(): Database {
   _index = open(indexDbPath(), INDEX_SCHEMA);
   // token totals were added after the first index databases existed
   ensureColumn(_index, "sessions", "prompt_tokens", "prompt_tokens INTEGER");
-  ensureColumn(_index, "sessions", "completion_tokens", "completion_tokens INTEGER");
+  ensureColumn(
+    _index,
+    "sessions",
+    "completion_tokens",
+    "completion_tokens INTEGER",
+  );
   ensureColumn(_index, "sessions", "cached_tokens", "cached_tokens INTEGER");
   ensureColumn(_index, "sessions", "preview", "preview TEXT");
   return _index;
@@ -343,9 +357,17 @@ export function sessionDb(sessionId: string): Database {
  * NOT EXISTS` only shapes *new* files; an existing session db opened after an
  * upgrade would otherwise throw `no such column` on the first media insert.
  */
-function ensureColumn(d: Database, table: string, column: string, ddl: string): void {
-  const cols = prep(d, `PRAGMA table_info(${table})`).all() as { name: string }[];
-  if (!cols.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+function ensureColumn(
+  d: Database,
+  table: string,
+  column: string,
+  ddl: string,
+): void {
+  const cols = prep(d, `PRAGMA table_info(${table})`).all() as {
+    name: string;
+  }[];
+  if (!cols.some((c) => c.name === column))
+    d.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 
 /**
@@ -411,9 +433,9 @@ export function closeAll(): void {
 /** Drop every cached statement belonging to one handle (by db identity). */
 function dropStmts(idOrIndex: string): void {
   const prefix = idOrIndex + "\0";
-  for (const k of [..._stmtCache.keys()]) if (k.startsWith(prefix)) _stmtCache.delete(k);
+  for (const k of [..._stmtCache.keys()])
+    if (k.startsWith(prefix)) _stmtCache.delete(k);
 }
-
 
 export function rid(): string {
   // sortable id: timestamp + unbiased random suffix (randomUUID hex — a modulo
@@ -455,18 +477,25 @@ export function createSession(cwd: string, model: string): SessionRow {
     cached_tokens: 0,
     preview: null,
   };
-  prep(indexDb(), "INSERT INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  prep(
+    indexDb(),
+    "INSERT INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  )
     // explicit columns: a migrated index has `preview` as its LAST column, so a
     // positional VALUES would write completion_tokens into it
     .run(s.id, s.cwd, s.model, s.title, s.created_at, s.updated_at, 0, 0, 0);
-  prep(sessionDb(s.id), "INSERT OR IGNORE INTO refs VALUES (?, 'main', NULL, ?)").run(s.id, Date.now());
+  prep(
+    sessionDb(s.id),
+    "INSERT OR IGNORE INTO refs VALUES (?, 'main', NULL, ?)",
+  ).run(s.id, Date.now());
   return s;
 }
 
 export function getSession(id: string): SessionRow | null {
-  return prep(indexDb(), 
-    `SELECT ${SESSION_COLS} FROM sessions WHERE id = ?`)
-    .get(id) as SessionRow | null;
+  return prep(
+    indexDb(),
+    `SELECT ${SESSION_COLS} FROM sessions WHERE id = ?`,
+  ).get(id) as SessionRow | null;
 }
 
 /**
@@ -491,7 +520,8 @@ export function deleteSession(id: string): boolean {
   // recreated empty database alive
   _pinned.delete(id);
   const path = sessionDbPath(id);
-  for (const p of [path, `${path}-wal`, `${path}-shm`]) rmSync(p, { force: true });
+  for (const p of [path, `${path}-wal`, `${path}-shm`])
+    rmSync(p, { force: true });
   prep(indexDb(), "DELETE FROM sessions WHERE id = ?").run(id);
   return existed;
 }
@@ -527,9 +557,10 @@ export function latestSessionFor(cwd: string): SessionRow | null {
   // the same id would come back and the loop stops instead of spinning.
   let lastId: string | null = null;
   for (;;) {
-    const row = prep(indexDb(), 
-      `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? ORDER BY updated_at DESC, id DESC LIMIT 1`)
-      .get(cwd) as SessionRow | null;
+    const row = prep(
+      indexDb(),
+      `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? ORDER BY updated_at DESC, id DESC LIMIT 1`,
+    ).get(cwd) as SessionRow | null;
     if (!row) return null; // nothing left for this directory
     if (reapMissing([row]).length) return row; // live row
     if (row.id === lastId) return null; // reap did not remove it; stop rather than spin
@@ -552,22 +583,29 @@ export function listSessions(limit = 0, cwd?: string): SessionRow[] {
   // over-fetch past the ghosts so reaping can't shrink a full page to nothing.
   // There is nothing to over-fetch for an unlimited list: one query, then reap.
   for (let fetch = unlimited ? 0 : limit; ; fetch *= 2) {
-    const rows = prep(indexDb(), 
-      
-        cwd
-          ? `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? ORDER BY updated_at DESC, id DESC LIMIT ?`
-          : `SELECT ${SESSION_COLS} FROM sessions ORDER BY updated_at DESC, id DESC LIMIT ?`,
-      )
+    const rows = prep(
+      indexDb(),
+
+      cwd
+        ? `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? ORDER BY updated_at DESC, id DESC LIMIT ?`
+        : `SELECT ${SESSION_COLS} FROM sessions ORDER BY updated_at DESC, id DESC LIMIT ?`,
+    )
       // LIMIT -1 is SQLite's "no limit"; a literal 0 would return nothing
-      .all(...(cwd ? [cwd, unlimited ? -1 : fetch] : [unlimited ? -1 : fetch])) as SessionRow[];
+      .all(
+        ...(cwd ? [cwd, unlimited ? -1 : fetch] : [unlimited ? -1 : fetch]),
+      ) as SessionRow[];
     const live = reapMissing(rows);
     if (unlimited) return live;
-    if (live.length === rows.length || rows.length < fetch || fetch > 10_000) return live.slice(0, limit);
+    if (live.length === rows.length || rows.length < fetch || fetch > 10_000)
+      return live.slice(0, limit);
   }
 }
 
 export function setRefTitle(sessionId: string, title: string) {
-  prep(indexDb(), "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?").run(title.slice(0, 80), touch(), sessionId);
+  prep(
+    indexDb(),
+    "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
+  ).run(title.slice(0, 80), touch(), sessionId);
 }
 
 /**
@@ -580,7 +618,10 @@ export function setRefTitle(sessionId: string, title: string) {
  * session it belongs to, so a row pasted into a bug report is traceable and a
  * `parent_id` can never silently resolve against the wrong session.
  */
-export function forkSession(sourceId: string, uptoSeq?: number): SessionRow | null {
+export function forkSession(
+  sourceId: string,
+  uptoSeq?: number,
+): SessionRow | null {
   const src = getSession(sourceId);
   if (!src) return null;
 
@@ -610,35 +651,68 @@ export function forkSession(sourceId: string, uptoSeq?: number): SessionRow | nu
   d.transaction(() => {
     prep(d, "DELETE FROM messages WHERE seq > ?").run(cap);
     // a parent cut off by the truncation is dropped rather than left dangling
-    d.exec("UPDATE messages SET parent_id = NULL WHERE parent_id IS NOT NULL AND parent_id NOT IN (SELECT id FROM messages)");
+    d.exec(
+      "UPDATE messages SET parent_id = NULL WHERE parent_id IS NOT NULL AND parent_id NOT IN (SELECT id FROM messages)",
+    );
     // re-mint ids: parent_id is remapped through the *old* ids, so it has to be
     // rewritten before the ids it points at change
-    prep(d, "UPDATE messages SET parent_id = (SELECT ? || ':' || p.seq FROM messages p WHERE p.id = messages.parent_id) WHERE parent_id IS NOT NULL").run(fork.id);
-    prep(d, "UPDATE messages SET id = ? || ':' || seq, session_id = ?").run(fork.id, fork.id);
+    prep(
+      d,
+      "UPDATE messages SET parent_id = (SELECT ? || ':' || p.seq FROM messages p WHERE p.id = messages.parent_id) WHERE parent_id IS NOT NULL",
+    ).run(fork.id);
+    prep(d, "UPDATE messages SET id = ? || ':' || seq, session_id = ?").run(
+      fork.id,
+      fork.id,
+    );
     prep(d, "UPDATE ops SET session_id = ?").run(fork.id);
     prep(d, "UPDATE kv SET session_id = ?").run(fork.id);
     // usage is billing history for the source's calls, not the fork's
     d.exec("DELETE FROM usage");
     prep(d, "DELETE FROM refs").run();
-    const tip = d.query("SELECT id FROM messages ORDER BY seq DESC LIMIT 1").get() as { id: string } | undefined;
-    prep(d, "INSERT INTO refs VALUES (?, 'main', ?, ?)").run(fork.id, tip?.id ?? null, Date.now());
+    const tip = d
+      .query("SELECT id FROM messages ORDER BY seq DESC LIMIT 1")
+      .get() as { id: string } | undefined;
+    prep(d, "INSERT INTO refs VALUES (?, 'main', ?, ?)").run(
+      fork.id,
+      tip?.id ?? null,
+      Date.now(),
+    );
   })();
 
-  prep(indexDb(), 
-    "INSERT INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(fork.id, fork.cwd, fork.model, null, fork.created_at, fork.updated_at, 0, 0, 0);
+  prep(
+    indexDb(),
+    "INSERT INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    fork.id,
+    fork.cwd,
+    fork.model,
+    null,
+    fork.created_at,
+    fork.updated_at,
+    0,
+    0,
+    0,
+  );
   setRefTitle(fork.id, `fork of ${src.title ?? src.id}`);
   return { ...fork, title: `fork of ${src.title ?? src.id}`.slice(0, 80) };
 }
 
 export function setSessionModel(sessionId: string, model: string): void {
-  indexDb().run("UPDATE sessions SET model = ?, updated_at = ? WHERE id = ?", [model, touch(), sessionId]);
+  indexDb().run("UPDATE sessions SET model = ?, updated_at = ? WHERE id = ?", [
+    model,
+    touch(),
+    sessionId,
+  ]);
 }
-
 
 export function appendMessage(
   sessionId: string,
-  msg: Partial<Pick<MessageRow, "id" | "parent_id" | "tool_calls" | "tool_call_id" | "media" | "error">> & {
+  msg: Partial<
+    Pick<
+      MessageRow,
+      "id" | "parent_id" | "tool_calls" | "tool_call_id" | "media" | "error"
+    >
+  > & {
     role: Role;
     content: string;
     tokens: number;
@@ -650,7 +724,11 @@ export function appendMessage(
   d.exec("BEGIN IMMEDIATE");
   let m: MessageRow;
   try {
-    const row = d.query("SELECT COALESCE(MAX(seq),0)+1 AS n FROM messages WHERE session_id = ?").get(sessionId) as { n: number };
+    const row = d
+      .query(
+        "SELECT COALESCE(MAX(seq),0)+1 AS n FROM messages WHERE session_id = ?",
+      )
+      .get(sessionId) as { n: number };
     m = {
       id: msg.id ?? rid(),
       seq: row.n,
@@ -665,11 +743,25 @@ export function appendMessage(
       error: msg.error ?? null,
       created_at: Date.now(),
     };
-    prep(d, 
+    prep(
+      d,
       // explicit column list: a db migrated by ALTER has `media` as its LAST
       // column, so positional VALUES would write media into tokens
       "INSERT INTO messages (id, seq, session_id, parent_id, role, content, tool_calls, tool_call_id, media, tokens, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(m.id, m.seq, m.session_id, m.parent_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.media, m.tokens, m.error, m.created_at);
+    ).run(
+      m.id,
+      m.seq,
+      m.session_id,
+      m.parent_id,
+      m.role,
+      m.content,
+      m.tool_calls,
+      m.tool_call_id,
+      m.media,
+      m.tokens,
+      m.error,
+      m.created_at,
+    );
     d.exec("COMMIT");
   } catch (e) {
     try {
@@ -680,15 +772,27 @@ export function appendMessage(
 
   if (m.role === "user") {
     const s = getSession(sessionId);
-    if (!s?.title) setRefTitle(sessionId, m.content.replace(/\s+/g, " ").slice(0, 60));
+    if (!s?.title)
+      setRefTitle(sessionId, m.content.replace(/\s+/g, " ").slice(0, 60));
   }
   // keep the index's recency in step with the log, so /sessions sorts sensibly.
   // touch(), not m.created_at: a same-ms create+append must still order the
   // appended session after the untouched one, and ms resolution alone ties.
   // The preview rides the same write: pickers show it without opening session files.
-  const snippet = (m.role === "user" || m.role === "assistant") && m.content.trim() ? m.content.replace(/\s+/g, " ").trim().slice(0, 120) : null;
-  if (snippet) indexDb().run("UPDATE sessions SET updated_at = ?, preview = ? WHERE id = ?", [touch(), snippet, sessionId]);
-  else indexDb().run("UPDATE sessions SET updated_at = ? WHERE id = ?", [touch(), sessionId]);
+  const snippet =
+    (m.role === "user" || m.role === "assistant") && m.content.trim()
+      ? m.content.replace(/\s+/g, " ").trim().slice(0, 120)
+      : null;
+  if (snippet)
+    indexDb().run(
+      "UPDATE sessions SET updated_at = ?, preview = ? WHERE id = ?",
+      [touch(), snippet, sessionId],
+    );
+  else
+    indexDb().run("UPDATE sessions SET updated_at = ? WHERE id = ?", [
+      touch(),
+      sessionId,
+    ]);
   advanceMain(sessionId, m.id);
   return m;
 }
@@ -716,7 +820,10 @@ export function getMessage(sessionId: string, seq: number): MessageRow | null {
 }
 
 export function allMessages(sessionId: string): MessageRow[] {
-  return prep(sessionDb(sessionId), "SELECT * FROM messages WHERE session_id = ? ORDER BY seq").all(sessionId) as MessageRow[];
+  return prep(
+    sessionDb(sessionId),
+    "SELECT * FROM messages WHERE session_id = ? ORDER BY seq",
+  ).all(sessionId) as MessageRow[];
 }
 
 /**
@@ -727,45 +834,65 @@ export function allMessages(sessionId: string): MessageRow[] {
  * The turn loop keeps allMessages; only the transcript projection is lite.
  */
 export function allMessagesLite(sessionId: string): MessageRow[] {
-  return prep(sessionDb(sessionId), 
-    "SELECT seq, role, content, tool_calls, tool_call_id FROM messages WHERE session_id = ? ORDER BY seq")
-    .all(sessionId) as MessageRow[];
+  return prep(
+    sessionDb(sessionId),
+    "SELECT seq, role, content, tool_calls, tool_call_id FROM messages WHERE session_id = ? ORDER BY seq",
+  ).all(sessionId) as MessageRow[];
 }
 
 /** Messages with seq > afterSeq — the incremental feed for the view cache. */
-export function messagesAfter(sessionId: string, afterSeq: number): MessageRow[] {
-  return prep(sessionDb(sessionId), 
-    "SELECT * FROM messages WHERE session_id = ? AND seq > ? ORDER BY seq")
-    .all(sessionId, afterSeq) as MessageRow[];
+export function messagesAfter(
+  sessionId: string,
+  afterSeq: number,
+): MessageRow[] {
+  return prep(
+    sessionDb(sessionId),
+    "SELECT * FROM messages WHERE session_id = ? AND seq > ? ORDER BY seq",
+  ).all(sessionId, afterSeq) as MessageRow[];
 }
 
-const MESSAGE_INDEX_COLS = "seq, role, tool_calls, tool_call_id, CASE WHEN error IS NULL THEN 0 ELSE 1 END AS has_error, LENGTH(content) AS content_len";
+const MESSAGE_INDEX_COLS =
+  "seq, role, tool_calls, tool_call_id, CASE WHEN error IS NULL THEN 0 ELSE 1 END AS has_error, LENGTH(content) AS content_len";
 
 /** Metadata-only message rows for the display projection (never the body). */
 export function messageIndexRows(sessionId: string): MessageIndexRow[] {
-  return prep(sessionDb(sessionId), `SELECT ${MESSAGE_INDEX_COLS} FROM messages WHERE session_id = ? ORDER BY seq`).all(sessionId) as MessageIndexRow[];
+  return prep(
+    sessionDb(sessionId),
+    `SELECT ${MESSAGE_INDEX_COLS} FROM messages WHERE session_id = ? ORDER BY seq`,
+  ).all(sessionId) as MessageIndexRow[];
 }
 
 /** Metadata-only rows with seq > afterSeq — the incremental display feed. */
-export function messageIndexRowsAfter(sessionId: string, afterSeq: number): MessageIndexRow[] {
-  return prep(sessionDb(sessionId), `SELECT ${MESSAGE_INDEX_COLS} FROM messages WHERE session_id = ? AND seq > ? ORDER BY seq`).all(sessionId, afterSeq) as MessageIndexRow[];
+export function messageIndexRowsAfter(
+  sessionId: string,
+  afterSeq: number,
+): MessageIndexRow[] {
+  return prep(
+    sessionDb(sessionId),
+    `SELECT ${MESSAGE_INDEX_COLS} FROM messages WHERE session_id = ? AND seq > ? ORDER BY seq`,
+  ).all(sessionId, afterSeq) as MessageIndexRow[];
 }
 
 /** Ops with seq > afterSeq — same, for the op log. */
 export function opsAfter(sessionId: string, afterSeq: number): OpRow[] {
-  return prep(sessionDb(sessionId), 
-    "SELECT * FROM ops WHERE session_id = ? AND seq > ? ORDER BY seq")
-    .all(sessionId, afterSeq) as OpRow[];
+  return prep(
+    sessionDb(sessionId),
+    "SELECT * FROM ops WHERE session_id = ? AND seq > ? ORDER BY seq",
+  ).all(sessionId, afterSeq) as OpRow[];
 }
 
 function advanceMain(sessionId: string, messageId: string) {
-  prep(sessionDb(sessionId), 
-    "UPDATE refs SET message_id = ?, updated_at = ? WHERE session_id = ? AND name = 'main'")
-    .run(messageId, Date.now(), sessionId);
+  prep(
+    sessionDb(sessionId),
+    "UPDATE refs SET message_id = ?, updated_at = ? WHERE session_id = ? AND name = 'main'",
+  ).run(messageId, Date.now(), sessionId);
 }
 
 export function getRef(sessionId: string, name = "main"): string | null {
-  const r = prep(sessionDb(sessionId), "SELECT message_id FROM refs WHERE session_id = ? AND name = ?").get(sessionId, name) as { message_id: string } | undefined;
+  const r = prep(
+    sessionDb(sessionId),
+    "SELECT message_id FROM refs WHERE session_id = ? AND name = ?",
+  ).get(sessionId, name) as { message_id: string } | undefined;
   return r?.message_id ?? null;
 }
 
@@ -774,10 +901,16 @@ export function appendOps(sessionId: string, ops: ViewOp[]): void {
   const d = sessionDb(sessionId);
   d.exec("BEGIN IMMEDIATE");
   try {
-    const row = d.query("SELECT COALESCE(MAX(seq),0)+1 AS n FROM ops WHERE session_id = ?").get(sessionId) as { n: number };
+    const row = d
+      .query("SELECT COALESCE(MAX(seq),0)+1 AS n FROM ops WHERE session_id = ?")
+      .get(sessionId) as { n: number };
     let seq = row.n;
-    const ins = prep(d, "INSERT INTO ops (seq, session_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)");
-    for (const op of ops) ins.run(seq++, sessionId, op.kind, JSON.stringify(op), Date.now());
+    const ins = prep(
+      d,
+      "INSERT INTO ops (seq, session_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    for (const op of ops)
+      ins.run(seq++, sessionId, op.kind, JSON.stringify(op), Date.now());
     d.exec("COMMIT");
   } catch (e) {
     try {
@@ -788,7 +921,10 @@ export function appendOps(sessionId: string, ops: ViewOp[]): void {
 }
 
 export function allOps(sessionId: string): OpRow[] {
-  return prep(sessionDb(sessionId), "SELECT * FROM ops WHERE session_id = ? ORDER BY seq").all(sessionId) as OpRow[];
+  return prep(
+    sessionDb(sessionId),
+    "SELECT * FROM ops WHERE session_id = ? ORDER BY seq",
+  ).all(sessionId) as OpRow[];
 }
 
 /**
@@ -798,7 +934,9 @@ export function allOps(sessionId: string): OpRow[] {
  */
 export function undoLastOp(sessionId: string): string | null {
   const d = sessionDb(sessionId);
-  const last = d.query("SELECT * FROM ops WHERE session_id = ? ORDER BY seq DESC LIMIT 1").get(sessionId) as OpRow | undefined;
+  const last = d
+    .query("SELECT * FROM ops WHERE session_id = ? ORDER BY seq DESC LIMIT 1")
+    .get(sessionId) as OpRow | undefined;
   if (!last) return null;
   const op = JSON.parse(last.payload) as ViewOp;
   if (op.kind === "delete") {
@@ -812,12 +950,16 @@ export function undoLastOp(sessionId: string): string | null {
   // undo of a replace steps back one view state: the newest *earlier* replace
   // of the same node if there is one, else the stored original.
   const prior = d
-    .query("SELECT payload FROM ops WHERE session_id = ? AND kind = 'replace' AND seq < ? ORDER BY seq DESC")
+    .query(
+      "SELECT payload FROM ops WHERE session_id = ? AND kind = 'replace' AND seq < ? ORDER BY seq DESC",
+    )
     .all(sessionId, last.seq) as { payload: string }[];
   for (const r of prior) {
     const p = JSON.parse(r.payload) as ReplaceOp;
     if (p.id === op.id) {
-      appendOps(sessionId, [{ kind: "replace", id: op.id, content: p.content }]);
+      appendOps(sessionId, [
+        { kind: "replace", id: op.id, content: p.content },
+      ]);
       return `reverted m${op.id} to its previous edit`;
     }
   }
@@ -860,8 +1002,14 @@ function invertBatch(sessionId: string, ops: ViewOp[]): ViewOp[] {
   for (let i = ops.length - 1; i >= 0; i--) {
     const op = ops[i];
     if (op.kind === "delete") inv.push({ kind: "restore", ids: [...op.ids] });
-    else if (op.kind === "restore") inv.push({ kind: "delete", ids: [...op.ids] });
-    else if (op.kind === "replace") inv.push({ kind: "replace", id: op.id, content: currentViewContent(sessionId, op.id) });
+    else if (op.kind === "restore")
+      inv.push({ kind: "delete", ids: [...op.ids] });
+    else if (op.kind === "replace")
+      inv.push({
+        kind: "replace",
+        id: op.id,
+        content: currentViewContent(sessionId, op.id),
+      });
   }
   return inv;
 }
@@ -872,7 +1020,11 @@ function invertBatch(sessionId: string, ops: ViewOp[]): ViewOp[] {
  * and /redo share one coherent stack. A new step clears the redo branch, exactly
  * like an editor: once you act after undoing, the redone future is gone.
  */
-export function applyViewOps(sessionId: string, ops: ViewOp[], label: string): void {
+export function applyViewOps(
+  sessionId: string,
+  ops: ViewOp[],
+  label: string,
+): void {
   if (!ops.length) return;
   const backward = invertBatch(sessionId, ops); // BEFORE append: capture prior content
   appendOps(sessionId, ops);
@@ -911,13 +1063,17 @@ export function redoOp(sessionId: string): string | null {
 // ---- session-scoped key/value (todos, task lineage, ...) ----
 
 export function kvSet(sessionId: string, key: string, value: unknown): void {
-  prep(sessionDb(sessionId), 
-    "INSERT INTO kv VALUES (?, ?, ?, ?) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
-    .run(sessionId, key, JSON.stringify(value), Date.now());
+  prep(
+    sessionDb(sessionId),
+    "INSERT INTO kv VALUES (?, ?, ?, ?) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+  ).run(sessionId, key, JSON.stringify(value), Date.now());
 }
 
 export function kvGet<T>(sessionId: string, key: string): T | null {
-  const r = prep(sessionDb(sessionId), "SELECT value FROM kv WHERE session_id = ? AND key = ?").get(sessionId, key) as { value: string } | undefined;
+  const r = prep(
+    sessionDb(sessionId),
+    "SELECT value FROM kv WHERE session_id = ? AND key = ?",
+  ).get(sessionId, key) as { value: string } | undefined;
   if (!r) return null;
   try {
     return JSON.parse(r.value) as T;
@@ -929,7 +1085,10 @@ export function kvGet<T>(sessionId: string, key: string): T | null {
 /** Remove one key. A missing key is a no-op, not an error — `ToolKv.delete`
  *  is called defensively by tools that may run on a fresh session. */
 export function kvDelete(sessionId: string, key: string): void {
-  prep(sessionDb(sessionId), "DELETE FROM kv WHERE session_id = ? AND key = ?").run(sessionId, key);
+  prep(
+    sessionDb(sessionId),
+    "DELETE FROM kv WHERE session_id = ? AND key = ?",
+  ).run(sessionId, key);
 }
 
 // ---- usage ----
@@ -952,25 +1111,38 @@ export function recordUsage(
 ) {
   // explicit columns: a migrated session has `cached_tokens` appended AFTER
   // `created_at`, so a positional VALUES would put the timestamp in it
-  prep(sessionDb(sessionId), 
-    "INSERT INTO usage (session_id, message_id, prompt_tokens, completion_tokens, cached_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(sessionId, messageId, promptTokens, completionTokens, cachedTokens, Date.now());
+  prep(
+    sessionDb(sessionId),
+    "INSERT INTO usage (session_id, message_id, prompt_tokens, completion_tokens, cached_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(
+    sessionId,
+    messageId,
+    promptTokens,
+    completionTokens,
+    cachedTokens,
+    Date.now(),
+  );
   // running totals on the index row too, so a session listing never has to open
   // the file to answer "how much has this session burned" — NULL means a legacy
   // row awaiting backfill, which COALESCE treats as zero going forward
-  prep(indexDb(), 
-    
-      "UPDATE sessions SET prompt_tokens = COALESCE(prompt_tokens, 0) + ?, completion_tokens = COALESCE(completion_tokens, 0) + ?, cached_tokens = COALESCE(cached_tokens, 0) + ? WHERE id = ?",
-    )
-    .run(promptTokens, completionTokens, cachedTokens, sessionId);
+  prep(
+    indexDb(),
+
+    "UPDATE sessions SET prompt_tokens = COALESCE(prompt_tokens, 0) + ?, completion_tokens = COALESCE(completion_tokens, 0) + ?, cached_tokens = COALESCE(cached_tokens, 0) + ? WHERE id = ?",
+  ).run(promptTokens, completionTokens, cachedTokens, sessionId);
 }
 
 /** Backfill the index's token totals from the session file (legacy rows). */
-export function backfillUsage(sessionId: string): { prompt: number; completion: number; cached: number } {
+export function backfillUsage(sessionId: string): {
+  prompt: number;
+  completion: number;
+  cached: number;
+} {
   const u = sessionUsage(sessionId);
-  prep(indexDb(), 
-    "UPDATE sessions SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ? WHERE id = ?")
-    .run(u.prompt, u.completion, u.cached, sessionId);
+  prep(
+    indexDb(),
+    "UPDATE sessions SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ? WHERE id = ?",
+  ).run(u.prompt, u.completion, u.cached, sessionId);
   return u;
 }
 
@@ -980,11 +1152,15 @@ export function backfillUsage(sessionId: string): { prompt: number; completion: 
  * result is cached as "" so the listing doesn't reopen the file forever.
  */
 export function backfillPreview(sessionId: string): string {
-  const m = prep(sessionDb(sessionId), 
-    "SELECT content FROM messages WHERE session_id = ? AND role IN ('user', 'assistant') AND content != '' ORDER BY seq DESC LIMIT 1")
-    .get(sessionId) as { content: string } | null;
+  const m = prep(
+    sessionDb(sessionId),
+    "SELECT content FROM messages WHERE session_id = ? AND role IN ('user', 'assistant') AND content != '' ORDER BY seq DESC LIMIT 1",
+  ).get(sessionId) as { content: string } | null;
   const preview = m ? m.content.replace(/\s+/g, " ").trim().slice(0, 120) : "";
-  prep(indexDb(), "UPDATE sessions SET preview = ? WHERE id = ?").run(preview, sessionId);
+  prep(indexDb(), "UPDATE sessions SET preview = ? WHERE id = ?").run(
+    preview,
+    sessionId,
+  );
   return preview;
 }
 
@@ -993,7 +1169,11 @@ export function backfillPreview(sessionId: string): string {
  * prefix cache is summed alongside what was billed, so a hit rate is
  * `cached / prompt` without a second query.
  */
-export function sessionUsage(sessionId: string): { prompt: number; completion: number; cached: number } {
+export function sessionUsage(sessionId: string): {
+  prompt: number;
+  completion: number;
+  cached: number;
+} {
   const r = sessionDb(sessionId)
     .query(
       "SELECT COALESCE(SUM(prompt_tokens),0) AS p, COALESCE(SUM(completion_tokens),0) AS c, COALESCE(SUM(cached_tokens),0) AS k FROM usage WHERE session_id = ?",
@@ -1009,7 +1189,9 @@ export function sessionUsage(sessionId: string): { prompt: number; completion: n
  */
 export function lastPromptTokens(sessionId: string): number {
   const r = sessionDb(sessionId)
-    .query("SELECT prompt_tokens AS p FROM usage WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .query(
+      "SELECT prompt_tokens AS p FROM usage WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+    )
     .get(sessionId) as { p: number } | undefined;
   return r?.p ?? 0;
 }

@@ -23,7 +23,13 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startFakeProvider, FAKE_TEXT_REPLY, FAKE_TOOL_BODY, FAKE_TOOL_FILE, type FakeScript } from "../test/fixtures/fake-provider.ts";
+import {
+  startFakeProvider,
+  FAKE_TEXT_REPLY,
+  FAKE_TOOL_BODY,
+  FAKE_TOOL_FILE,
+  type FakeScript,
+} from "../test/fixtures/fake-provider.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const FOX = join(ROOT, "bin", "fox");
@@ -67,7 +73,11 @@ interface RunResult {
  * one-shot path and creates the session as part of the run, which is what we
  * want to exercise anyway.
  */
-async function runAcpx(args: string[], env: Record<string, string>, cwd: string): Promise<RunResult> {
+async function runAcpx(
+  args: string[],
+  env: Record<string, string>,
+  cwd: string,
+): Promise<RunResult> {
   const p = Bun.spawn(
     [
       "acpx",
@@ -92,7 +102,11 @@ async function runAcpx(args: string[], env: Record<string, string>, cwd: string)
     { cwd, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" },
   );
 
-  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+    p.exited,
+  ]);
 
   const frames: Frame[] = [];
   for (const line of stdout.split("\n")) {
@@ -105,14 +119,25 @@ async function runAcpx(args: string[], env: Record<string, string>, cwd: string)
       // stdout-purity check rather than thrown here
     }
   }
-  if (VERBOSE) for (const f of frames) console.log(`    | ${JSON.stringify(f).slice(0, 240)}`);
+  if (VERBOSE)
+    for (const f of frames)
+      console.log(`    | ${JSON.stringify(f).slice(0, 240)}`);
 
-  const updates = frames.filter((f) => f.method === "session/update").map((f) => f.params!.update);
+  const updates = frames
+    .filter((f) => f.method === "session/update")
+    .map((f) => f.params!.update);
   return { code, frames, stdout, stderr, updates };
 }
 
 /** A temp FOX_AGENT_HOME + cwd + fake provider, torn down together. */
-async function withRig<T>(script: FakeScript, fn: (rig: { env: Record<string, string>; work: string; fake: { requests: number } }) => Promise<T>): Promise<T> {
+async function withRig<T>(
+  script: FakeScript,
+  fn: (rig: {
+    env: Record<string, string>;
+    work: string;
+    fake: { requests: number };
+  }) => Promise<T>,
+): Promise<T> {
   const home = mkdtempSync(join(tmpdir(), "fox-acpx-home-"));
   const work = mkdtempSync(join(tmpdir(), "fox-acpx-work-"));
   const fake = startFakeProvider(script);
@@ -163,12 +188,21 @@ async function stdoutPurityRun() {
   try {
     const p = Bun.spawn([FOX, "--acp"], {
       cwd: home,
-      env: { ...process.env, FOX_AGENT_HOME: home, FOX_AGENT_CONFIG: join(home, "config.toml"), FOX_AGENT_API_KEY: "fake", FOX_AGENT_MODEL: "test-model", FOX_AGENT_BASE_URL: "http://127.0.0.1:1" },
+      env: {
+        ...process.env,
+        FOX_AGENT_HOME: home,
+        FOX_AGENT_CONFIG: join(home, "config.toml"),
+        FOX_AGENT_API_KEY: "fake",
+        FOX_AGENT_MODEL: "test-model",
+        FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
+      },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
     });
-    p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } })}\n`);
+    p.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } })}\n`,
+    );
     await p.stdin.flush();
 
     // read until the response arrives, then stop — the server stays up until its
@@ -196,7 +230,11 @@ async function stdoutPurityRun() {
         return true;
       }
     });
-    check(junk.length === 0, "every line fox-agent writes to stdout is a JSON frame", junk.slice(0, 3).join(" | "));
+    check(
+      junk.length === 0,
+      "every line fox-agent writes to stdout is a JSON frame",
+      junk.slice(0, 3).join(" | "),
+    );
     // parsed defensively: when the line above fails, the first line is by
     // definition not JSON, and a throw here would replace a clear report with a
     // stack trace
@@ -206,22 +244,41 @@ async function stdoutPurityRun() {
     } catch {
       first = null;
     }
-    check(first?.jsonrpc === "2.0" && first?.id === 0, "the first thing on stdout is the initialize response", lines[0]?.slice(0, 120));
+    check(
+      first?.jsonrpc === "2.0" && first?.id === 0,
+      "the first thing on stdout is the initialize response",
+      lines[0]?.slice(0, 120),
+    );
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
 }
 
 async function textRun() {
-  console.log("\n[1/4] text turn — initialize, session/new, session/prompt, end_turn");
+  console.log(
+    "\n[1/4] text turn — initialize, session/new, session/prompt, end_turn",
+  );
   await withRig("text", async ({ env, work, fake }) => {
     const r = await runAcpx(["exec", "say hi"], env, work);
-    check(r.code === 0, "acpx exits 0", `code=${r.code} stderr=${r.stderr.slice(0, 200)}`);
+    check(
+      r.code === 0,
+      "acpx exits 0",
+      `code=${r.code} stderr=${r.stderr.slice(0, 200)}`,
+    );
 
-    const init = r.frames.find((f) => f.method === "initialize" && f.result === undefined);
+    const init = r.frames.find(
+      (f) => f.method === "initialize" && f.result === undefined,
+    );
     const initRes = r.frames.find((f) => f.id === init?.id && f.result)?.result;
-    check(initRes?.protocolVersion === 1, "initialize reports protocol version 1", JSON.stringify(initRes?.protocolVersion));
-    check(initRes?.agentInfo?.name === "fox-agent", "initialize identifies the agent as fox-agent");
+    check(
+      initRes?.protocolVersion === 1,
+      "initialize reports protocol version 1",
+      JSON.stringify(initRes?.protocolVersion),
+    );
+    check(
+      initRes?.agentInfo?.name === "fox-agent",
+      "initialize identifies the agent as fox-agent",
+    );
 
     // the capabilities fox-agent advertises at src/acp/server.ts:136 — a foreign client
     // reads these and will call the methods they promise, so a claim fox-agent cannot
@@ -230,78 +287,173 @@ async function textRun() {
     for (const cap of ["list", "delete", "fork", "resume", "close"]) {
       check(caps[cap] !== undefined, `advertises session capability: ${cap}`);
     }
-    check(initRes?.agentCapabilities?.loadSession === true, "advertises loadSession");
+    check(
+      initRes?.agentCapabilities?.loadSession === true,
+      "advertises loadSession",
+    );
 
-    const newRes = r.frames.find((f) => r.frames.some((q) => q.id === f.id && q.method === "session/new") && f.result)?.result;
-    check(typeof newRes?.sessionId === "string" && newRes.sessionId.length > 0, "session/new returns a session id");
+    const newRes = r.frames.find(
+      (f) =>
+        r.frames.some((q) => q.id === f.id && q.method === "session/new") &&
+        f.result,
+    )?.result;
+    check(
+      typeof newRes?.sessionId === "string" && newRes.sessionId.length > 0,
+      "session/new returns a session id",
+    );
 
-    const chunks = r.updates.filter((u) => u.sessionUpdate === "agent_message_chunk");
-    check(chunks.length >= 2, `streams agent_message_chunk (${chunks.length} chunks)`);
+    const chunks = r.updates.filter(
+      (u) => u.sessionUpdate === "agent_message_chunk",
+    );
+    check(
+      chunks.length >= 2,
+      `streams agent_message_chunk (${chunks.length} chunks)`,
+    );
     const text = chunks.map((c) => c.content?.text ?? "").join("");
-    check(text === FAKE_TEXT_REPLY, "the streamed text is what the provider sent", JSON.stringify(text));
+    check(
+      text === FAKE_TEXT_REPLY,
+      "the streamed text is what the provider sent",
+      JSON.stringify(text),
+    );
 
     const usage = r.updates.find((u) => u.sessionUpdate === "usage_update");
-    check(usage !== undefined && usage.used > 0 && usage.size > 0, "reports usage_update with used and size", JSON.stringify(usage));
+    check(
+      usage !== undefined && usage.used > 0 && usage.size > 0,
+      "reports usage_update with used and size",
+      JSON.stringify(usage),
+    );
 
     const promptRes = r.frames.find((f) => f.result?.stopReason)?.result;
-    check(promptRes?.stopReason === "end_turn", "session/prompt resolves end_turn", JSON.stringify(promptRes));
-    check(fake.requests > 0, "fox-agent actually called the provider", `requests=${fake.requests}`);
+    check(
+      promptRes?.stopReason === "end_turn",
+      "session/prompt resolves end_turn",
+      JSON.stringify(promptRes),
+    );
+    check(
+      fake.requests > 0,
+      "fox-agent actually called the provider",
+      `requests=${fake.requests}`,
+    );
   });
 }
 
 async function toolRun() {
-  console.log("\n[2/4] tool turn — tool_call, tool_call_update, real side effect");
+  console.log(
+    "\n[2/4] tool turn — tool_call, tool_call_update, real side effect",
+  );
   await withRig("tool", async ({ env, work }) => {
     const r = await runAcpx(["exec", "write the file"], env, work);
-    check(r.code === 0, "acpx exits 0", `code=${r.code} stderr=${r.stderr.slice(0, 200)}`);
+    check(
+      r.code === 0,
+      "acpx exits 0",
+      `code=${r.code} stderr=${r.stderr.slice(0, 200)}`,
+    );
 
     const start = r.updates.find((u) => u.sessionUpdate === "tool_call");
     check(start !== undefined, "emits tool_call when the tool starts");
-    check(start?.status === "pending", "the tool_call is pending", JSON.stringify(start?.status));
+    check(
+      start?.status === "pending",
+      "the tool_call is pending",
+      JSON.stringify(start?.status),
+    );
     check(start?.name === "write", "the tool_call names the tool");
-    check(start?.kind === "edit", "the tool_call carries an ACP ToolKind", JSON.stringify(start?.kind));
-    check(start?.rawInput?.path === FAKE_TOOL_FILE, "the tool_call carries rawInput");
+    check(
+      start?.kind === "edit",
+      "the tool_call carries an ACP ToolKind",
+      JSON.stringify(start?.kind),
+    );
+    check(
+      start?.rawInput?.path === FAKE_TOOL_FILE,
+      "the tool_call carries rawInput",
+    );
 
     const end = r.updates.find((u) => u.sessionUpdate === "tool_call_update");
     check(end !== undefined, "emits tool_call_update when the tool finishes");
-    check(end?.status === "completed", "the update reports completed", JSON.stringify(end?.status));
-    check(end?.toolCallId === start?.toolCallId, "the update correlates by toolCallId");
-    check(Array.isArray(end?.content) && end.content.length > 0, "the update carries the tool's output");
+    check(
+      end?.status === "completed",
+      "the update reports completed",
+      JSON.stringify(end?.status),
+    );
+    check(
+      end?.toolCallId === start?.toolCallId,
+      "the update correlates by toolCallId",
+    );
+    check(
+      Array.isArray(end?.content) && end.content.length > 0,
+      "the update carries the tool's output",
+    );
 
     // fox-agent runs its own tools rather than delegating to the client's fs/* (the
     // deliberate choice in src/acp/server.ts's header). This is the proof: the
     // file exists even though acpx was told --approve-all and never asked to write.
     const p = join(work, FAKE_TOOL_FILE);
     check(existsSync(p), "the tool had a real effect on disk");
-    check(existsSync(p) && readFileSync(p, "utf8") === FAKE_TOOL_BODY, "the file holds what the tool was told to write");
+    check(
+      existsSync(p) && readFileSync(p, "utf8") === FAKE_TOOL_BODY,
+      "the file holds what the tool was told to write",
+    );
 
     const promptRes = r.frames.find((f) => f.result?.stopReason)?.result;
-    check(promptRes?.stopReason === "end_turn", "the turn still ends end_turn after a tool", JSON.stringify(promptRes));
+    check(
+      promptRes?.stopReason === "end_turn",
+      "the turn still ends end_turn after a tool",
+      JSON.stringify(promptRes),
+    );
   });
 }
 
 async function sessionListRun() {
-  console.log("\n[3/4] session/list — a capability fox-agent advertises, exercised for real");
+  console.log(
+    "\n[3/4] session/list — a capability fox-agent advertises, exercised for real",
+  );
   await withRig("text", async ({ env, work }) => {
     // a turn first, so there is something to list and it has a title
     await runAcpx(["exec", "say hi"], env, work);
     const r = await runAcpx(["sessions", "list"], env, work);
-    check(r.code === 0, "acpx exits 0", `code=${r.code} stderr=${r.stderr.slice(0, 200)}`);
+    check(
+      r.code === 0,
+      "acpx exits 0",
+      `code=${r.code} stderr=${r.stderr.slice(0, 200)}`,
+    );
 
     // `sessions list` reports one object rather than a frame stream; `source`
     // distinguishes fox-agent's own session store from acpx's local records, so this is
     // the assertion that the session/list capability was actually called
-    const payload = r.frames.find((f) => Array.isArray((f as Record<string, any>).sessions)) as Record<string, any> | undefined;
-    check(payload?.source === "agent", "acpx queried the agent, not its own records", JSON.stringify(payload?.source));
+    const payload = r.frames.find((f) =>
+      Array.isArray((f as Record<string, any>).sessions),
+    ) as Record<string, any> | undefined;
+    check(
+      payload?.source === "agent",
+      "acpx queried the agent, not its own records",
+      JSON.stringify(payload?.source),
+    );
     const sessions = payload?.sessions ?? [];
-    check(sessions.length >= 1, `the agent reported its sessions (${sessions.length})`);
-    check(typeof sessions[0]?.sessionId === "string", "each entry has a sessionId");
-    check(sessions[0]?.cwd === work, "each entry reports the cwd it was created in", JSON.stringify(sessions[0]?.cwd));
-    check(sessions[0]?.title === "say hi", "the title is the first user message", JSON.stringify(sessions[0]?.title));
+    check(
+      sessions.length >= 1,
+      `the agent reported its sessions (${sessions.length})`,
+    );
+    check(
+      typeof sessions[0]?.sessionId === "string",
+      "each entry has a sessionId",
+    );
+    check(
+      sessions[0]?.cwd === work,
+      "each entry reports the cwd it was created in",
+      JSON.stringify(sessions[0]?.cwd),
+    );
+    check(
+      sessions[0]?.title === "say hi",
+      "the title is the first user message",
+      JSON.stringify(sessions[0]?.title),
+    );
     // updatedAt is where an earlier recency bug lived; over the wire it must be a
     // parseable ISO timestamp, not a raw epoch or a missing field
     const ts = Date.parse(sessions[0]?.updatedAt ?? "");
-    check(Number.isFinite(ts) && ts > 0, "updatedAt is an ISO timestamp", JSON.stringify(sessions[0]?.updatedAt));
+    check(
+      Number.isFinite(ts) && ts > 0,
+      "updatedAt is an ISO timestamp",
+      JSON.stringify(sessions[0]?.updatedAt),
+    );
   });
 }
 
@@ -312,7 +464,9 @@ if (!existsSync(FOX)) {
   process.exit(2);
 }
 if (!Bun.which("acpx")) {
-  console.error("acpx not on PATH — install it (npm i -g acpx) or skip this check");
+  console.error(
+    "acpx not on PATH — install it (npm i -g acpx) or skip this check",
+  );
   process.exit(2);
 }
 
@@ -329,4 +483,6 @@ if (failures.length) {
   console.log(`\nfailed:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
   process.exit(1);
 }
-console.log("fox-agent speaks ACP as published, not just as its own tests model it.");
+console.log(
+  "fox-agent speaks ACP as published, not just as its own tests model it.",
+);

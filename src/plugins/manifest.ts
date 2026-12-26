@@ -43,7 +43,9 @@ export const PLUGIN_CONTRIBUTION_KEYS = [
 
 export type PluginContributionKind = (typeof PLUGIN_CONTRIBUTION_KEYS)[number];
 
-export type PluginContributions = Partial<Record<PluginContributionKind, string[]>>;
+export type PluginContributions = Partial<
+  Record<PluginContributionKind, string[]>
+>;
 
 export interface PluginManifest {
   id: string;
@@ -86,11 +88,16 @@ function fail(error: string): ManifestParseResult {
   return { ok: false, error };
 }
 
-function parseStringArray(value: unknown, field: string): string[] | { error: string } {
-  if (!Array.isArray(value)) return { error: `${field} must be an array of strings` };
+function parseStringArray(
+  value: unknown,
+  field: string,
+): string[] | { error: string } {
+  if (!Array.isArray(value))
+    return { error: `${field} must be an array of strings` };
   const out: string[] = [];
   for (const item of value) {
-    if (typeof item !== "string" || !item.trim()) return { error: `${field} must be an array of strings` };
+    if (typeof item !== "string" || !item.trim())
+      return { error: `${field} must be an array of strings` };
     out.push(item.trim());
   }
   return out;
@@ -101,31 +108,46 @@ export function parsePluginManifest(raw: unknown): ManifestParseResult {
   if (!isRecord(raw)) return fail("manifest must be an object");
   const warnings: string[] = [];
   for (const key of Object.keys(raw)) {
-    if (!KNOWN_KEYS.has(key)) warnings.push(`unknown manifest field '${key}' - ignored`);
+    if (!KNOWN_KEYS.has(key))
+      warnings.push(`unknown manifest field '${key}' - ignored`);
   }
 
-  if (typeof raw.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(raw.id)) {
-    return fail("id must be a non-empty string using letters, numbers, ':', '_' or '-'");
+  if (
+    typeof raw.id !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(raw.id)
+  ) {
+    return fail(
+      "id must be a non-empty string using letters, numbers, ':', '_' or '-'",
+    );
   }
-  if (typeof raw.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(raw.version)) {
+  if (
+    typeof raw.version !== "string" ||
+    !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(
+      raw.version,
+    )
+  ) {
     return fail("version must be a semantic version string");
   }
 
   const manifestOnly = raw.manifestOnly === true;
   let entry: string | undefined;
   if (raw.entry !== undefined) {
-    if (typeof raw.entry !== "string" || !raw.entry.trim()) return fail("entry must be a non-empty string");
+    if (typeof raw.entry !== "string" || !raw.entry.trim())
+      return fail("entry must be a non-empty string");
     entry = raw.entry.trim();
   }
-  if (!manifestOnly && !entry) return fail("entry is required unless manifestOnly is true");
+  if (!manifestOnly && !entry)
+    return fail("entry is required unless manifestOnly is true");
 
-  if (!Array.isArray(raw.permissions)) return fail("permissions must be an array");
+  if (!Array.isArray(raw.permissions))
+    return fail("permissions must be an array");
   const permissions: PluginPermission[] = [];
   for (const permission of raw.permissions) {
     if (typeof permission !== "string" || !KNOWN_PERMISSIONS.has(permission)) {
       return fail(`unknown permission '${String(permission)}'`);
     }
-    if (!permissions.includes(permission as PluginPermission)) permissions.push(permission as PluginPermission);
+    if (!permissions.includes(permission as PluginPermission))
+      permissions.push(permission as PluginPermission);
   }
 
   if (!isRecord(raw.contributes)) return fail("contributes must be an object");
@@ -149,14 +171,22 @@ export function parsePluginManifest(raw: unknown): ManifestParseResult {
 
   let activation: PluginManifest["activation"];
   if (raw.activation !== undefined) {
-    if (raw.activation !== "startup" && raw.activation !== "session" && raw.activation !== "turn" && raw.activation !== "tool" && raw.activation !== "lazy") {
+    if (
+      raw.activation !== "startup" &&
+      raw.activation !== "session" &&
+      raw.activation !== "turn" &&
+      raw.activation !== "tool" &&
+      raw.activation !== "lazy"
+    ) {
       return fail("activation must be startup, session, turn, tool, or lazy");
     }
     activation = raw.activation;
   }
 
-  if (raw.api !== undefined && (typeof raw.api !== "string" || !raw.api.trim())) return fail("api must be a non-empty string");
-  if (raw.configSchema !== undefined && !isRecord(raw.configSchema)) return fail("configSchema must be an object");
+  if (raw.api !== undefined && (typeof raw.api !== "string" || !raw.api.trim()))
+    return fail("api must be a non-empty string");
+  if (raw.configSchema !== undefined && !isRecord(raw.configSchema))
+    return fail("configSchema must be an object");
 
   return {
     ok: true,
@@ -171,12 +201,22 @@ export function parsePluginManifest(raw: unknown): ManifestParseResult {
       ...(dependencies === undefined ? {} : { dependencies }),
       ...(activation === undefined ? {} : { activation }),
       ...(raw.api === undefined ? {} : { api: (raw.api as string).trim() }),
-      ...(raw.configSchema === undefined ? {} : { configSchema: raw.configSchema }),
+      ...(raw.configSchema === undefined
+        ? {}
+        : { configSchema: raw.configSchema }),
     },
   };
 }
 
-export const PLUGIN_MODULE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".cjs"] as const;
+export const PLUGIN_MODULE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".mts",
+  ".cjs",
+] as const;
 
 const PLUGIN_MODULE_EXTENSION_SET = new Set<string>(PLUGIN_MODULE_EXTENSIONS);
 
@@ -194,7 +234,10 @@ export function pluginModuleExtension(p: string): string | undefined {
 export function manifestPathFor(entryPath: string): string {
   const ext = pluginModuleExtension(entryPath);
   if (!ext) return join(entryPath, "plugin.json");
-  return join(dirname(entryPath), `${basename(entryPath, extname(entryPath))}.plugin.json`);
+  return join(
+    dirname(entryPath),
+    `${basename(entryPath, extname(entryPath))}.plugin.json`,
+  );
 }
 
 /** Typed helper for in-repo manifests. External manifests remain plain JSON. */

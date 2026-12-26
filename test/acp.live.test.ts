@@ -24,13 +24,23 @@ const HAS_BIN = existsSync(FOX);
 const CAN_RUN = HAS_ACPX && HAS_BIN;
 
 if (!CAN_RUN) {
-  console.log(`acp.live: skipped (${!HAS_ACPX ? "acpx not on PATH" : "bin/fox not built — run `bun run build`"})`);
+  console.log(
+    `acp.live: skipped (${!HAS_ACPX ? "acpx not on PATH" : "bin/fox not built — run `bun run build`"})`,
+  );
 }
 
 describe.skipIf(!CAN_RUN)("fox --acp against a foreign client", () => {
   test("acpx drives the built binary end to end", async () => {
-    const p = Bun.spawn(["bun", SCRIPT], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    const p = Bun.spawn(["bun", SCRIPT], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, code] = await Promise.all([
+      new Response(p.stdout).text(),
+      new Response(p.stderr).text(),
+      p.exited,
+    ]);
 
     // the script prints one line per check, so on failure the report is the
     // useful artifact — surface it rather than only the exit code

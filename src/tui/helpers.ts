@@ -15,8 +15,17 @@ export function argsSummary(args: string): string {
   if (!t || t === "{}") return "";
   try {
     const a = JSON.parse(t);
-    const v = a?.cmd ?? a?.path ?? a?.pattern ?? a?.file ?? a?.url ?? a?.command ?? a?.job ?? null;
-    if (typeof v === "string" && v.trim()) return ` ${v.replace(/\s+/g, " ").slice(0, 200)}`;
+    const v =
+      a?.cmd ??
+      a?.path ??
+      a?.pattern ??
+      a?.file ??
+      a?.url ??
+      a?.command ??
+      a?.job ??
+      null;
+    if (typeof v === "string" && v.trim())
+      return ` ${v.replace(/\s+/g, " ").slice(0, 200)}`;
   } catch {}
   return ` ${t.replace(/\s+/g, " ").slice(0, 200)}`;
 }
@@ -37,13 +46,36 @@ export function argsFull(args: string): string {
   if (!t || t === "{}") return "";
   try {
     const a = JSON.parse(t);
-    const v = a?.cmd ?? a?.path ?? a?.pattern ?? a?.file ?? a?.url ?? a?.command ?? a?.job ?? null;
-    if (typeof v !== "string" || !v.trim()) return t.replace(/\s+/g, " ").slice(0, 4_000);
+    const v =
+      a?.cmd ??
+      a?.path ??
+      a?.pattern ??
+      a?.file ??
+      a?.url ??
+      a?.command ??
+      a?.job ??
+      null;
+    if (typeof v !== "string" || !v.trim())
+      return t.replace(/\s+/g, " ").slice(0, 4_000);
     const extra: string[] = [];
-    for (const k of ["old_string", "new_string", "content", "text", "prompt", "task", "description", "ids", "ops"]) {
+    for (const k of [
+      "old_string",
+      "new_string",
+      "content",
+      "text",
+      "prompt",
+      "task",
+      "description",
+      "ids",
+      "ops",
+    ]) {
       const x = a?.[k];
-      if (typeof x === "string" && x.trim()) extra.push(`${k}: ${x.replace(/\s+/g, " ").slice(0, 2_000)}`);
-      else if (x !== undefined) extra.push(`${k}: ${JSON.stringify(x).replace(/\s+/g, " ").slice(0, 2_000)}`);
+      if (typeof x === "string" && x.trim())
+        extra.push(`${k}: ${x.replace(/\s+/g, " ").slice(0, 2_000)}`);
+      else if (x !== undefined)
+        extra.push(
+          `${k}: ${JSON.stringify(x).replace(/\s+/g, " ").slice(0, 2_000)}`,
+        );
     }
     return [v.replace(/\s+/g, " ").slice(0, 4_000), ...extra].join("\n  ");
   } catch {}
@@ -73,7 +105,9 @@ export function argsJson(args: string): string {
  * snap to a disjoint prefix the moment it settles. Exported for testing.
  */
 export function keepTail(text: string, cap: number): string {
-  return text.length > cap ? `… (${text.length - cap} chars dropped)\n${text.slice(-cap)}` : text;
+  return text.length > cap
+    ? `… (${text.length - cap} chars dropped)\n${text.slice(-cap)}`
+    : text;
 }
 
 /**
@@ -88,7 +122,13 @@ export function keepTail(text: string, cap: number): string {
  * `sig` maps an item to a render signature; `sigs` is the caller-held map of
  * key -> signature, mutated in place so it stays in sync across rebuilds.
  */
-export function diffTouchKeys<T>(prev: T[], curr: T[], key: (t: T) => number, sig: (t: T) => string, sigs: Map<number, string>): number[] {
+export function diffTouchKeys<T>(
+  prev: T[],
+  curr: T[],
+  key: (t: T) => number,
+  sig: (t: T) => string,
+  sigs: Map<number, string>,
+): number[] {
   const changed: number[] = [];
   const prevKeys = new Set(prev.map(key));
   const seen = new Set<number>();

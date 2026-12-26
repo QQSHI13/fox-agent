@@ -21,9 +21,14 @@ import type { ChatMessage, MediaPart } from "../providers/types.ts";
 import { shrinkImage } from "../core/image.ts";
 
 /** Move each part's inline base64 into `media_blobs`, returning ref-only parts. */
-export function externalizeMedia(sessionId: string, media: MediaPart[]): MediaPart[] {
+export function externalizeMedia(
+  sessionId: string,
+  media: MediaPart[],
+): MediaPart[] {
   const d = sessionDb(sessionId);
-  const put = d.prepare("INSERT OR IGNORE INTO media_blobs (hash, mime, bytes, data) VALUES (?, ?, ?, ?)");
+  const put = d.prepare(
+    "INSERT OR IGNORE INTO media_blobs (hash, mime, bytes, data) VALUES (?, ?, ?, ?)",
+  );
   return media.map((p) => {
     if (p.data === undefined || p.ref !== undefined) return p; // already offloaded / external
     const raw = Buffer.from(p.data, "base64");
@@ -35,7 +40,10 @@ export function externalizeMedia(sessionId: string, media: MediaPart[]): MediaPa
 }
 
 /** Restore base64 for ref parts; inline parts pass through untouched. */
-export function hydrateMediaParts(sessionId: string, media: MediaPart[]): MediaPart[] {
+export function hydrateMediaParts(
+  sessionId: string,
+  media: MediaPart[],
+): MediaPart[] {
   const d = sessionDb(sessionId);
   const get = d.prepare("SELECT data FROM media_blobs WHERE hash = ?");
   return media.map((p) => {
@@ -46,7 +54,11 @@ export function hydrateMediaParts(sessionId: string, media: MediaPart[]): MediaP
       // before the message that names it. Degrade to empty bytes rather than
       // failing the whole request — the tool's text note still describes the
       // attachment.
-      return row ? (Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data)) : Buffer.alloc(0);
+      return row
+        ? Buffer.isBuffer(row.data)
+          ? row.data
+          : Buffer.from(row.data)
+        : Buffer.alloc(0);
     });
     return { ...p, data };
   });
@@ -94,10 +106,20 @@ function cachedBase64(ref: string, load: () => Buffer): string {
  * only media-carrying tool messages get fresh, fully-hydrated objects, so the
  * base64 never enters the render cache that produced the refs.
  */
-export function hydrateMessagesMedia(sessionId: string, messages: ChatMessage[]): ChatMessage[] {
-  if (!messages.some((m) => m.media?.some((p) => p.data === undefined && p.ref !== undefined))) return messages;
+export function hydrateMessagesMedia(
+  sessionId: string,
+  messages: ChatMessage[],
+): ChatMessage[] {
+  if (
+    !messages.some((m) =>
+      m.media?.some((p) => p.data === undefined && p.ref !== undefined),
+    )
+  )
+    return messages;
   return messages.map((m) =>
-    m.media?.length ? { ...m, media: hydrateMediaParts(sessionId, m.media) } : m,
+    m.media?.length
+      ? { ...m, media: hydrateMediaParts(sessionId, m.media) }
+      : m,
   );
 }
 
@@ -135,7 +157,12 @@ const WIRE_VERSION = "w1";
 
 function partKey(p: MediaPart): string {
   if (p.ref) return wireBlobKey(p.mimeType, p.ref);
-  return wireBlobKey(p.mimeType, createHash("sha256").update(p.data ?? "").digest("hex"));
+  return wireBlobKey(
+    p.mimeType,
+    createHash("sha256")
+      .update(p.data ?? "")
+      .digest("hex"),
+  );
 }
 
 function rememberWire(key: string, job: Promise<MediaPart>): void {
@@ -147,7 +174,11 @@ function rememberWire(key: string, job: Promise<MediaPart>): void {
         const oldest = wireCache.keys().next().value!;
         const evicted = wireCache.get(oldest);
         wireCache.delete(oldest);
-        if (evicted) void evicted.then((q) => void (wireBytes = Math.max(0, wireBytes - (q.data?.length ?? 0))));
+        if (evicted)
+          void evicted.then(
+            (q) =>
+              void (wireBytes = Math.max(0, wireBytes - (q.data?.length ?? 0))),
+          );
       }
     })
     .catch(() => {});
@@ -157,7 +188,8 @@ function rememberWire(key: string, job: Promise<MediaPart>): void {
 function wirePart(sessionId: string, p: MediaPart): Promise<MediaPart> {
   // Nothing to shrink: not an image, or already WebP (see core/image.ts for
   // why GIF is excluded — it may be animated, and re-encoding would drop it).
-  if (p.mimeType !== "image/png" && p.mimeType !== "image/jpeg") return Promise.resolve(p);
+  if (p.mimeType !== "image/png" && p.mimeType !== "image/jpeg")
+    return Promise.resolve(p);
   const key = partKey(p);
   const hit = wireCache.get(key);
   if (hit) return hit;
@@ -166,12 +198,17 @@ function wirePart(sessionId: string, p: MediaPart): Promise<MediaPart> {
     if (!data) return p;
     try {
       const d = sessionDb(sessionId);
-      const row = d.prepare("SELECT mime, data FROM media_wire WHERE key = ?").get(key) as
-        | { mime: string; data: Uint8Array }
-        | undefined;
+      const row = d
+        .prepare("SELECT mime, data FROM media_wire WHERE key = ?")
+        .get(key) as { mime: string; data: Uint8Array } | undefined;
       // A cache hit is a hit: the stored copy is exactly what this encode
       // would have produced (the key names the transform version).
-      if (row) return { ...p, mimeType: row.mime, data: Buffer.from(row.data).toString("base64") };
+      if (row)
+        return {
+          ...p,
+          mimeType: row.mime,
+          data: Buffer.from(row.data).toString("base64"),
+        };
       const shrunk = await shrinkImage(Buffer.from(data, "base64"), p.mimeType);
       if (!shrunk) return p;
       const raw = Buffer.from(shrunk.data, "base64");
@@ -207,11 +244,22 @@ export async function prepareMessagesMedia(
 ): Promise<ChatMessage[]> {
   const withMedia = hydrateMessagesMedia(sessionId, messages);
   if (!enabled) return withMedia;
-  const need = withMedia.some((m) => m.media?.some((p) => p.mimeType === "image/png" || p.mimeType === "image/jpeg"));
+  const need = withMedia.some((m) =>
+    m.media?.some(
+      (p) => p.mimeType === "image/png" || p.mimeType === "image/jpeg",
+    ),
+  );
   if (!need) return withMedia;
   return await Promise.all(
     withMedia.map(async (m) =>
-      m.media?.length ? { ...m, media: await Promise.all(m.media.map((p) => wirePart(sessionId, p))) } : m,
+      m.media?.length
+        ? {
+            ...m,
+            media: await Promise.all(
+              m.media.map((p) => wirePart(sessionId, p)),
+            ),
+          }
+        : m,
     ),
   );
 }

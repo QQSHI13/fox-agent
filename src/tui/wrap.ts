@@ -99,7 +99,12 @@ const strWidth = (t: string): number => {
  * selection use), not Bun.stringWidth: two width models in one grid is how the
  * caret and the text end up disagreeing about a wide glyph.
  */
-export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: WrapOpts): Seg[][] {
+export function wrapSegs(
+  segs: Seg[],
+  width: number,
+  rawEnds?: number[],
+  opts?: WrapOpts,
+): Seg[][] {
   const reserve = Math.max(0, opts?.reserve ?? 0);
   // a wrap column below 4 is unusable; the floor also keeps the "lone oversized
   // word" branch from looping without progress on a 0- or 1-column budget
@@ -172,7 +177,8 @@ export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: 
         } else {
           const room = colsNow() - lineW;
           const sp = Math.min(part.length, Math.max(0, room));
-          if (sp > 0 && (leadKept || line.length > 0 || out.length > 0)) addSpaces(raw, " ".repeat(sp));
+          if (sp > 0 && (leadKept || line.length > 0 || out.length > 0))
+            addSpaces(raw, " ".repeat(sp));
         }
         continue;
       }
@@ -234,7 +240,8 @@ export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: 
 
   function addSpaces(raw: Seg, text: string): void {
     if (!text) return;
-    if (leadKept || line.length > 0 || out.length > 0) push({ ...raw, t: text });
+    if (leadKept || line.length > 0 || out.length > 0)
+      push({ ...raw, t: text });
   }
 }
 
@@ -245,7 +252,11 @@ export function wrapSegs(segs: Seg[], width: number, rawEnds?: number[], opts?: 
  * text out, no styling to carry around. It is the SAME kernel as the
  * transcript's, so a line that fits there fits here.
  */
-export function wrapText(text: string, width: number, opts?: WrapOpts): string[] {
+export function wrapText(
+  text: string,
+  width: number,
+  opts?: WrapOpts,
+): string[] {
   const lines = wrapSegs([{ t: text }], width, undefined, opts);
   return lines.map((l) => l.map((s) => s.t).join(""));
 }
@@ -334,11 +345,21 @@ export function buildInputLayout(text: string, maxCols: number): InputLayout {
   for (let li = 0; li < logical.length; li++) {
     lineStarts.push(idx);
     idx += logical[li].length + 1;
-    const parts = wrapText(logical[li], maxCols, { lossless: true, exactWidth: true, keepLeadSpaces: true });
+    const parts = wrapText(logical[li], maxCols, {
+      lossless: true,
+      exactWidth: true,
+      keepLeadSpaces: true,
+    });
     let colAt = 0;
     for (const part of parts) {
       const partW = widthOfChars(part);
-      rows.push({ text: part, logical: li, startCol: colAt, rowW: partW, index: rows.length });
+      rows.push({
+        text: part,
+        logical: li,
+        startCol: colAt,
+        rowW: partW,
+        index: rows.length,
+      });
       // no +1 for a consumed break space: the wrap drops nothing, so the next
       // row begins exactly where this one's painted text ends
       colAt += partW;
@@ -363,7 +384,11 @@ export function buildInputLayout(text: string, maxCols: number): InputLayout {
  * boundary came out at a negative column (e.g. "aaaaaaaaaa bb" wrapped at 10:
  * col 10 -> row 1, startCol 11 -> colW -1, painted left of the text).
  */
-export function caretPos(layout: InputLayout, cur: number, text: string): { visRow: number; colW: number } {
+export function caretPos(
+  layout: InputLayout,
+  cur: number,
+  text: string,
+): { visRow: number; colW: number } {
   const chars = [...text];
   let li = 0;
   let colW = 0;
@@ -395,7 +420,11 @@ export function caretPos(layout: InputLayout, cur: number, text: string): { visR
  * Buffer-index range one visual row covers (the newline excluded, the row's
  * own spaces included — the range is exactly the painted text).
  */
-export function rowBufRange(layout: InputLayout, v: number, text: string): [number, number] {
+export function rowBufRange(
+  layout: InputLayout,
+  v: number,
+  text: string,
+): [number, number] {
   const row = layout.rows[v];
   if (!row) return [0, 0];
   const chars = [...text];

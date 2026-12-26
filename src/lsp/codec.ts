@@ -31,7 +31,9 @@ export class FrameReader {
   private buf = Buffer.alloc(0);
 
   push(chunk: Uint8Array): unknown[] {
-    this.buf = this.buf.length ? Buffer.concat([this.buf, Buffer.from(chunk)]) : Buffer.from(chunk);
+    this.buf = this.buf.length
+      ? Buffer.concat([this.buf, Buffer.from(chunk)])
+      : Buffer.from(chunk);
     const out: unknown[] = [];
     for (;;) {
       const sep = this.buf.indexOf("\r\n\r\n");

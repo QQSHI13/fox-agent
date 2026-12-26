@@ -1,4 +1,14 @@
-import { allMessages, messagesAfter, allOps, opsAfter, type DeleteOp, type MessageRow, type ReplaceOp, type RestoreOp, type ViewOp } from "../store/db.ts";
+import {
+  allMessages,
+  messagesAfter,
+  allOps,
+  opsAfter,
+  type DeleteOp,
+  type MessageRow,
+  type ReplaceOp,
+  type RestoreOp,
+  type ViewOp,
+} from "../store/db.ts";
 
 export interface ParsedCall {
   id: string;
@@ -143,7 +153,8 @@ export function pairedCallIds(view: ViewNode[]): Set<string> {
       if (m.msg.role === "think" || m.msg.role === "system") continue;
       if (m.msg.role !== "tool" || !m.msg.tool_call_id) break;
       // a second result for an already-answered call is not part of this batch
-      if (!calls.has(m.msg.tool_call_id) || paired.has(m.msg.tool_call_id)) break;
+      if (!calls.has(m.msg.tool_call_id) || paired.has(m.msg.tool_call_id))
+        break;
       paired.add(m.msg.tool_call_id);
     }
   }
@@ -179,8 +190,12 @@ function repairOrphans(c: ViewCache, nodes: ViewNode[]) {
     }
   }
   for (const n of nodes) {
-    if (n.msg.role === "tool" && n.msg.tool_call_id) c.toolByCall.set(n.msg.tool_call_id, n);
-    const orphan = n.msg.role === "tool" && !!n.msg.tool_call_id && !visibleCallIds.has(n.msg.tool_call_id);
+    if (n.msg.role === "tool" && n.msg.tool_call_id)
+      c.toolByCall.set(n.msg.tool_call_id, n);
+    const orphan =
+      n.msg.role === "tool" &&
+      !!n.msg.tool_call_id &&
+      !visibleCallIds.has(n.msg.tool_call_id);
     n.orphan = orphan || undefined;
     n.deleted = !!n.hidden || orphan;
   }
@@ -306,7 +321,15 @@ export function projectView(sessionId: string): ViewNode[] {
     views.delete(sessionId);
     views.set(sessionId, c);
   } else {
-    c = { lastMsgSeq: 0, lastOpSeq: 0, nodes: [], bySeq: new Map(), visibleCalls: new Set(), toolByCall: new Map(), callsOf: new Map() };
+    c = {
+      lastMsgSeq: 0,
+      lastOpSeq: 0,
+      nodes: [],
+      bySeq: new Map(),
+      visibleCalls: new Set(),
+      toolByCall: new Map(),
+      callsOf: new Map(),
+    };
     views.set(sessionId, c);
     // a miss past the cap evicts the coldest OTHER session; the entry just
     // created is `keep` so it can never be the one dropped
@@ -314,7 +337,10 @@ export function projectView(sessionId: string): ViewNode[] {
   }
 
   // first touch of a session reads everything; later touches read only the tail
-  const newMsgs = c.lastMsgSeq === 0 ? allMessages(sessionId) : messagesAfter(sessionId, c.lastMsgSeq);
+  const newMsgs =
+    c.lastMsgSeq === 0
+      ? allMessages(sessionId)
+      : messagesAfter(sessionId, c.lastMsgSeq);
   for (const m of newMsgs) {
     const n: ViewNode = { msg: m, content: m.content, deleted: false };
     c.nodes.push(n);
@@ -322,7 +348,8 @@ export function projectView(sessionId: string): ViewNode[] {
     // incremental-orphan indexes (see applyOp): tool nodes keyed by the call
     // they answer, and each assistant's call ids — applyOp flips exactly the
     // affected nodes instead of rescanning the whole session per op batch
-    if (m.role === "tool" && m.tool_call_id) c.toolByCall.set(m.tool_call_id, n);
+    if (m.role === "tool" && m.tool_call_id)
+      c.toolByCall.set(m.tool_call_id, n);
     if (m.role === "assistant" && m.tool_calls && !n.hidden) {
       const calls = parseToolCalls(m).map((x) => x.id);
       if (calls.length) {
@@ -334,7 +361,8 @@ export function projectView(sessionId: string): ViewNode[] {
   }
 
   const hadNewMsgs = newMsgs.length > 0;
-  const newOps = c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
+  const newOps =
+    c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
   for (const row of newOps) {
     applyOp(c, JSON.parse(row.payload) as ViewOp);
     if (row.seq > c.lastOpSeq) c.lastOpSeq = row.seq;

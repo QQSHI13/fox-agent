@@ -17,7 +17,8 @@ import type { FoxPlugin } from "../../src/plugins/types.ts";
 import { ok } from "../../src/core/tool.ts";
 
 export const PING_OUTPUT = "pong from the plugin";
-export const APPENDED_SYSTEM = "PLUGIN_SYSTEM_MARKER: the plugin appended this.";
+export const APPENDED_SYSTEM =
+  "PLUGIN_SYSTEM_MARKER: the plugin appended this.";
 export const AFTER_TOOL_PREFIX = "[patched by plugin] ";
 
 /**
@@ -62,11 +63,15 @@ const plugin: FoxPlugin = {
       note(`onSessionStart:${c.sessionId}:${c.model}`);
     },
     beforeLLMCall(c) {
-      note(`beforeLLMCall:step=${c.step}:messages=${c.messages.length}:tools=${c.tools.length}`);
+      note(
+        `beforeLLMCall:step=${c.step}:messages=${c.messages.length}:tools=${c.tools.length}`,
+      );
       return { appendSystem: APPENDED_SYSTEM };
     },
     afterLLMCall(c) {
-      note(`afterLLMCall:step=${c.step}:text=${c.text}:calls=${c.calls.length}:finish=${c.finish}`);
+      note(
+        `afterLLMCall:step=${c.step}:text=${c.text}:calls=${c.calls.length}:finish=${c.finish}`,
+      );
     },
     afterTool(c) {
       note(`afterTool:${c.name}:ok=${c.ok}`);

@@ -41,7 +41,12 @@ export const BUILTIN_SERVERS: Record<string, LspServerConfig> = {
     command: "pyright-langserver",
     args: ["--stdio"],
     extensions: [".py", ".pyi"],
-    rootMarkers: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"],
+    rootMarkers: [
+      "pyproject.toml",
+      "setup.py",
+      "setup.cfg",
+      "requirements.txt",
+    ],
   },
   rust: {
     command: "rust-analyzer",
@@ -84,12 +89,20 @@ export function languageId(path: string): string {
  * what decides which of the two applies; reading package.json is cheap and
  * needs no probe spawn on every edit.
  */
-function workspaceTypescript(fromDir: string): { pkgDir: string; major: number } | null {
-  const pkg = findUp(fromDir, [join("node_modules", "typescript", "package.json")]);
+function workspaceTypescript(
+  fromDir: string,
+): { pkgDir: string; major: number } | null {
+  const pkg = findUp(fromDir, [
+    join("node_modules", "typescript", "package.json"),
+  ]);
   if (!pkg) return null;
   try {
-    const version = (JSON.parse(readFileSync(pkg, "utf8")) as { version?: unknown }).version;
-    const major = Number(typeof version === "string" ? version.split(".")[0] : NaN);
+    const version = (
+      JSON.parse(readFileSync(pkg, "utf8")) as { version?: unknown }
+    ).version;
+    const major = Number(
+      typeof version === "string" ? version.split(".")[0] : NaN,
+    );
     if (!version || !Number.isFinite(major)) return null;
     return { pkgDir: dirname(pkg), major };
   } catch {
@@ -104,7 +117,9 @@ function workspaceTypescript(fromDir: string): { pkgDir: string; major: number }
  * `diagnosticProvider` capability from `initialize` and asks instead of waiting
  * for an unsolicited publish.
  */
-function nativeTypescript(fromDir: string): { name: string; cfg: LspServerConfig } | null {
+function nativeTypescript(
+  fromDir: string,
+): { name: string; cfg: LspServerConfig } | null {
   const ws = workspaceTypescript(fromDir);
   if (!ws || ws.major < 7) return null;
   const bin = join(ws.pkgDir, "bin", "tsc");
@@ -112,7 +127,12 @@ function nativeTypescript(fromDir: string): { name: string; cfg: LspServerConfig
   const base = BUILTIN_SERVERS.typescript;
   return {
     name: "typescript",
-    cfg: { command: bin, args: ["--lsp", "--stdio"], extensions: base.extensions, rootMarkers: base.rootMarkers },
+    cfg: {
+      command: bin,
+      args: ["--lsp", "--stdio"],
+      extensions: base.extensions,
+      rootMarkers: base.rootMarkers,
+    },
   };
 }
 
@@ -141,7 +161,8 @@ export function serverFor(
   const native = nativeTypescript(dirname(path));
   if (native && native.cfg.extensions.includes(ext)) return native;
   for (const [name, cfg] of Object.entries(BUILTIN_SERVERS)) {
-    if (cfg.extensions.includes(ext) && onPath(cfg.command)) return { name, cfg };
+    if (cfg.extensions.includes(ext) && onPath(cfg.command))
+      return { name, cfg };
   }
   return null;
 }

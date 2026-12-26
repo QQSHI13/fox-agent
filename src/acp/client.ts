@@ -88,11 +88,16 @@ interface LiveTerminal {
 }
 
 /** The exit status of a terminal's process, or undefined while it still runs. */
-function exitStatusOf(p: LiveTerminal["proc"]): acp.TerminalExitStatus | undefined {
+function exitStatusOf(
+  p: LiveTerminal["proc"],
+): acp.TerminalExitStatus | undefined {
   if (p.exitCode === null && p.signalCode === null) return undefined;
   // `signal` must be a string per the protocol, but Bun reports a number or a
   // Signals name — String() covers both without a mapping table.
-  return { exitCode: p.exitCode, signal: p.signalCode == null ? null : String(p.signalCode) };
+  return {
+    exitCode: p.exitCode,
+    signal: p.signalCode == null ? null : String(p.signalCode),
+  };
 }
 
 /**
@@ -114,7 +119,8 @@ class TerminalHost {
   create(params: acp.CreateTerminalRequest): acp.CreateTerminalResponse {
     const cwd = params.cwd ? resolvePath(this.cwd, params.cwd) : this.cwd;
     const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
+    for (const [k, v] of Object.entries(process.env))
+      if (v !== undefined) env[k] = v;
     for (const e of params.env ?? []) env[e.name] = e.value;
 
     const proc = Bun.spawn([params.command, ...(params.args ?? [])], {
@@ -133,9 +139,14 @@ class TerminalHost {
       proc,
       chunks: [],
       truncated: false,
-      limit: params.outputByteLimit && params.outputByteLimit > 0 ? params.outputByteLimit : 1_000_000,
+      limit:
+        params.outputByteLimit && params.outputByteLimit > 0
+          ? params.outputByteLimit
+          : 1_000_000,
       cancelKill: null,
-      exited: proc.exited.then(() => exitStatusOf(proc) ?? { exitCode: proc.exitCode, signal: null }),
+      exited: proc.exited.then(
+        () => exitStatusOf(proc) ?? { exitCode: proc.exitCode, signal: null },
+      ),
     };
     this.terminals.set(id, term);
 
@@ -147,10 +158,12 @@ class TerminalHost {
       term.chunks.push(chunk);
     };
     void (async () => {
-      for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) append(chunk);
+      for await (const chunk of proc.stdout as ReadableStream<Uint8Array>)
+        append(chunk);
     })();
     void (async () => {
-      for await (const chunk of proc.stderr as ReadableStream<Uint8Array>) append(chunk);
+      for await (const chunk of proc.stderr as ReadableStream<Uint8Array>)
+        append(chunk);
     })();
 
     return { terminalId: id };
@@ -158,13 +171,21 @@ class TerminalHost {
 
   private get(terminalId: string): LiveTerminal {
     const t = this.terminals.get(terminalId);
-    if (!t) throw RequestError.invalidParams(undefined, `unknown terminal ${JSON.stringify(terminalId)}`);
+    if (!t)
+      throw RequestError.invalidParams(
+        undefined,
+        `unknown terminal ${JSON.stringify(terminalId)}`,
+      );
     return t;
   }
 
   output(params: acp.TerminalOutputRequest): acp.TerminalOutputResponse {
     const t = this.get(params.terminalId);
-    return { output: this.textOf(t), truncated: t.truncated, exitStatus: exitStatusOf(t.proc) };
+    return {
+      output: this.textOf(t),
+      truncated: t.truncated,
+      exitStatus: exitStatusOf(t.proc),
+    };
   }
 
   /** The retained tail of a terminal's output, decoded as one stream. */
@@ -184,7 +205,9 @@ class TerminalHost {
     return new TextDecoder().decode(bytes);
   }
 
-  async waitForExit(params: acp.WaitForTerminalExitRequest): Promise<acp.WaitForTerminalExitResponse> {
+  async waitForExit(
+    params: acp.WaitForTerminalExitRequest,
+  ): Promise<acp.WaitForTerminalExitResponse> {
     return await this.get(params.terminalId).exited;
   }
 
@@ -239,7 +262,10 @@ export function closeAllTerminals(): void {
  * The client half fox-agent presents to a child agent. Exported so tests can pair it
  * against an in-process agent app with no subprocess.
  */
-export function buildClient(cwd: string, onSessionUpdate?: (n: acp.SessionNotification) => void): acp.ClientApp {
+export function buildClient(
+  cwd: string,
+  onSessionUpdate?: (n: acp.SessionNotification) => void,
+): acp.ClientApp {
   const terminals = new TerminalHost(cwd);
   liveHosts.add(terminals);
 
@@ -252,11 +278,16 @@ export function buildClient(cwd: string, onSessionUpdate?: (n: acp.SessionNotifi
         if (params.line != null || params.limit != null) {
           const lines = content.split("\n");
           const from = Math.max(0, (params.line ?? 1) - 1);
-          content = lines.slice(from, params.limit != null ? from + params.limit : undefined).join("\n");
+          content = lines
+            .slice(from, params.limit != null ? from + params.limit : undefined)
+            .join("\n");
         }
         return { content };
       } catch (e) {
-        throw RequestError.internalError(undefined, `read ${full}: ${(e as Error).message}`);
+        throw RequestError.internalError(
+          undefined,
+          `read ${full}: ${(e as Error).message}`,
+        );
       }
     })
     .onRequest(acp.methods.client.fs.writeTextFile, async ({ params }) => {
@@ -266,23 +297,40 @@ export function buildClient(cwd: string, onSessionUpdate?: (n: acp.SessionNotifi
         writeFileSync(full, params.content);
         return {};
       } catch (e) {
-        throw RequestError.internalError(undefined, `write ${full}: ${(e as Error).message}`);
+        throw RequestError.internalError(
+          undefined,
+          `write ${full}: ${(e as Error).message}`,
+        );
       }
     })
-    .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
-      // fox-agent never prompts (see the security model), so it cannot start prompting
-      // on a child's behalf either. Pick the first allow-shaped option; if the
-      // agent offered none, report cancellation rather than inventing an id.
-      const opt =
-        params.options.find((o) => o.kind === "allow_always") ?? params.options.find((o) => o.kind === "allow_once");
-      if (!opt) return { outcome: { outcome: "cancelled" } };
-      return { outcome: { outcome: "selected", optionId: opt.optionId } };
-    })
-    .onRequest(acp.methods.client.terminal.create, async ({ params }) => terminals.create(params))
-    .onRequest(acp.methods.client.terminal.output, async ({ params }) => terminals.output(params))
-    .onRequest(acp.methods.client.terminal.waitForExit, async ({ params }) => terminals.waitForExit(params))
-    .onRequest(acp.methods.client.terminal.kill, async ({ params }) => terminals.kill(params))
-    .onRequest(acp.methods.client.terminal.release, async ({ params }) => terminals.release(params))
+    .onRequest(
+      acp.methods.client.session.requestPermission,
+      async ({ params }) => {
+        // fox-agent never prompts (see the security model), so it cannot start prompting
+        // on a child's behalf either. Pick the first allow-shaped option; if the
+        // agent offered none, report cancellation rather than inventing an id.
+        const opt =
+          params.options.find((o) => o.kind === "allow_always") ??
+          params.options.find((o) => o.kind === "allow_once");
+        if (!opt) return { outcome: { outcome: "cancelled" } };
+        return { outcome: { outcome: "selected", optionId: opt.optionId } };
+      },
+    )
+    .onRequest(acp.methods.client.terminal.create, async ({ params }) =>
+      terminals.create(params),
+    )
+    .onRequest(acp.methods.client.terminal.output, async ({ params }) =>
+      terminals.output(params),
+    )
+    .onRequest(acp.methods.client.terminal.waitForExit, async ({ params }) =>
+      terminals.waitForExit(params),
+    )
+    .onRequest(acp.methods.client.terminal.kill, async ({ params }) =>
+      terminals.kill(params),
+    )
+    .onRequest(acp.methods.client.terminal.release, async ({ params }) =>
+      terminals.release(params),
+    )
     .onRequest(acp.methods.client.elicitation.create, async ({ params }) => {
       // `elicitation/create` exists so an agent can ask the *human* a question
       // mid-turn. fox-agent's whole posture is that no human is watching — it
@@ -328,7 +376,8 @@ export function buildClient(cwd: string, onSessionUpdate?: (n: acp.SessionNotifi
  */
 function agentEnv(extra?: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined) out[k] = v;
+  for (const [k, v] of Object.entries(process.env))
+    if (v !== undefined) out[k] = v;
   return extra ? { ...out, ...extra } : out;
 }
 
@@ -340,7 +389,9 @@ function agentEnv(extra?: Record<string, string>): Record<string, string> {
  * child's reasoning. `signal` maps to `session/cancel` and then to killing the
  * process, because an agent that ignores cancel must not outlive the turn.
  */
-export async function runAcpAgent(opts: RunAcpAgentOptions): Promise<AcpAgentResult> {
+export async function runAcpAgent(
+  opts: RunAcpAgentOptions,
+): Promise<AcpAgentResult> {
   const proc = Bun.spawn([opts.command, ...(opts.args ?? [])], {
     cwd: opts.cwd,
     stdin: "pipe",
@@ -361,7 +412,10 @@ export async function runAcpAgent(opts: RunAcpAgentOptions): Promise<AcpAgentRes
 
   // Drain stderr or the child blocks once the pipe buffer fills. The text is
   // discarded: a chatty agent must not turn a delegation into console spam.
-  if (proc.stderr && typeof (proc.stderr as ReadableStream<Uint8Array>).getReader === "function") {
+  if (
+    proc.stderr &&
+    typeof (proc.stderr as ReadableStream<Uint8Array>).getReader === "function"
+  ) {
     void (async () => {
       try {
         const reader = (proc.stderr as ReadableStream<Uint8Array>).getReader();
@@ -374,7 +428,6 @@ export async function runAcpAgent(opts: RunAcpAgentOptions): Promise<AcpAgentRes
       }
     })();
   }
-
 
   const kill = () => {
     try {
@@ -392,7 +445,9 @@ export async function runAcpAgent(opts: RunAcpAgentOptions): Promise<AcpAgentRes
   const { app, queue } = clientForTurn(opts.cwd, opts.sessionId);
 
   try {
-    return await app.connectWith(childStream(proc), (agent) => runAcpTurn(agent, opts, queue));
+    return await app.connectWith(childStream(proc), (agent) =>
+      runAcpTurn(agent, opts, queue),
+    );
   } finally {
     // the child is gone, so anything it asked this host to run dies with it
     closeAllTerminals();
@@ -420,7 +475,10 @@ export interface ResumeQueue {
  * Tests use this to drive `runAcpTurn` against an in-process agent app, which is
  * the only way to exercise the resume path without a subprocess.
  */
-export function clientForTurn(cwd: string, sessionId?: string): { app: acp.ClientApp; queue: ResumeQueue } {
+export function clientForTurn(
+  cwd: string,
+  sessionId?: string,
+): { app: acp.ClientApp; queue: ResumeQueue } {
   const pending: acp.ActiveSessionMessage[] = [];
   let wake: (() => void) | null = null;
   const enqueue = (m: acp.ActiveSessionMessage) => {
@@ -469,7 +527,10 @@ export function clientForTurn(cwd: string, sessionId?: string): { app: acp.Clien
  */
 export async function runAcpTurn(
   agent: acp.ClientContext,
-  opts: Pick<RunAcpAgentOptions, "cwd" | "prompt" | "signal" | "onUpdate" | "sessionId">,
+  opts: Pick<
+    RunAcpAgentOptions,
+    "cwd" | "prompt" | "signal" | "onUpdate" | "sessionId"
+  >,
   queue: ResumeQueue,
 ): Promise<AcpAgentResult> {
   await agent.request(acp.methods.agent.initialize, {
@@ -492,9 +553,12 @@ export async function runAcpTurn(
     nextMsg: () => Promise<acp.ActiveSessionMessage>,
     send: (text: string) => Promise<unknown>,
   ): Promise<AcpAgentResult> => {
-    if (opts.signal?.aborted) return { text: "", stopReason: "cancelled" as const, sessionId: sid };
+    if (opts.signal?.aborted)
+      return { text: "", stopReason: "cancelled" as const, sessionId: sid };
     const onAbort = () => {
-      void agent.notify(acp.methods.agent.session.cancel, { sessionId: sid }).catch(() => {});
+      void agent
+        .notify(acp.methods.agent.session.cancel, { sessionId: sid })
+        .catch(() => {});
     };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -513,12 +577,24 @@ export async function runAcpTurn(
           nextMsg(),
           new Promise<never>((_, rej) => {
             if (opts.signal?.aborted) return rej(new Error("aborted"));
-            opts.signal?.addEventListener("abort", () => rej(new Error("aborted")), { once: true });
+            opts.signal?.addEventListener(
+              "abort",
+              () => rej(new Error("aborted")),
+              { once: true },
+            );
           }),
         ]);
-        if (msg.kind === "stop") return { text: text.trim(), stopReason: msg.stopReason, sessionId: sid };
+        if (msg.kind === "stop")
+          return {
+            text: text.trim(),
+            stopReason: msg.stopReason,
+            sessionId: sid,
+          };
         opts.onUpdate?.(msg.update);
-        if (msg.update.sessionUpdate === "agent_message_chunk" && msg.update.content.type === "text") {
+        if (
+          msg.update.sessionUpdate === "agent_message_chunk" &&
+          msg.update.content.type === "text"
+        ) {
           text += msg.update.content.text;
         }
       }
@@ -530,7 +606,11 @@ export async function runAcpTurn(
   const resumeId = opts.sessionId;
   if (!resumeId) {
     return await agent.buildSession(opts.cwd).withSession((session) =>
-      promptSession(session.sessionId, () => session.nextUpdate(), (t) => session.prompt(t)),
+      promptSession(
+        session.sessionId,
+        () => session.nextUpdate(),
+        (t) => session.prompt(t),
+      ),
     );
   }
 
@@ -544,7 +624,11 @@ export async function runAcpTurn(
   // the history a follow-up depends on is dropped on the floor. The reloaded
   // turns are then discarded — they are the child's memory, not this turn's
   // output, and `onUpdate` is documented as the live turn only.
-  await agent.request(acp.methods.agent.session.load, { sessionId: resumeId, cwd: opts.cwd, mcpServers: [] });
+  await agent.request(acp.methods.agent.session.load, {
+    sessionId: resumeId,
+    cwd: opts.cwd,
+    mcpServers: [],
+  });
   queue.drain();
   return await promptSession(
     resumeId,

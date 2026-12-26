@@ -1,6 +1,13 @@
 import { lookupModel, type ModelInfo } from "../providers/models.ts";
 import { lastPromptTokens } from "../store/db.ts";
-import { projectView, visibleNodes, parseToolCalls, pairedCallIds, viewStamp, type ViewNode } from "./view.ts";
+import {
+  projectView,
+  visibleNodes,
+  parseToolCalls,
+  pairedCallIds,
+  viewStamp,
+  type ViewNode,
+} from "./view.ts";
 import { nodeTokenEstimate } from "./render.ts";
 
 export function modelBudget(model: string): ModelInfo {
@@ -15,11 +22,16 @@ export function modelBudget(model: string): ModelInfo {
  * the budget estimate and the renderer agree on what is actually on the wire —
  * one definition, not a second hand-rolled heuristic.
  */
-export function nodeRendersToNothing(n: ViewNode, visibleToolIds: Set<string>): boolean {
+export function nodeRendersToNothing(
+  n: ViewNode,
+  visibleToolIds: Set<string>,
+): boolean {
   if (n.deleted) return true;
   if (n.msg.role !== "assistant") return false;
   const text = n.content;
-  const kept = n.msg.tool_calls ? parseToolCalls(n.msg).filter((c) => visibleToolIds.has(c.id)) : [];
+  const kept = n.msg.tool_calls
+    ? parseToolCalls(n.msg).filter((c) => visibleToolIds.has(c.id))
+    : [];
   return !text && kept.length === 0;
 }
 
@@ -73,7 +85,12 @@ export function estimateViewTokens(sessionId: string): number {
   const paired = pairedCallIds(vis);
   const visibleToolIds = new Set(
     vis
-      .filter((n) => n.msg.role === "tool" && n.msg.tool_call_id && paired.has(n.msg.tool_call_id))
+      .filter(
+        (n) =>
+          n.msg.role === "tool" &&
+          n.msg.tool_call_id &&
+          paired.has(n.msg.tool_call_id),
+      )
       .map((n) => n.msg.tool_call_id!),
   );
   let estimated = 0;

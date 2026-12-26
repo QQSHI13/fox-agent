@@ -39,7 +39,9 @@ describe("shrinkImage: PNG goes lossless WebP", () => {
     // decode both back to raw RGBA and compare — this is the promise of
     // "lossless", and the reason PNG (not JPEG) is the lossless branch
     const before = await new Bun.Image(raw).png().bytes();
-    const after = await new Bun.Image(Buffer.from(out!.data, "base64")).png().bytes();
+    const after = await new Bun.Image(Buffer.from(out!.data, "base64"))
+      .png()
+      .bytes();
     const a = new Bun.Image(before);
     const b = new Bun.Image(after);
     expect(await b.metadata()).toEqual(await a.metadata());
@@ -60,11 +62,15 @@ describe("shrinkImage: JPEG goes lossy WebP and is resized", () => {
     // this is the one branch where resizing is both safe and worthwhile.
     // 1700px is just over the cap — enough to prove the clamp without paying
     // for a 4K decode+encode in the suite.
-    const big = new Bun.Image(await new Bun.Image(jpg()).resize(1700).png().bytes());
+    const big = new Bun.Image(
+      await new Bun.Image(jpg()).resize(1700).png().bytes(),
+    );
     const sourceJpeg = await big.jpeg({ quality: 95 }).bytes();
     const out = await shrinkImage(new Uint8Array(sourceJpeg), "image/jpeg");
     expect(out).not.toBeNull();
-    const meta = await new Bun.Image(Buffer.from(out!.data, "base64")).metadata();
+    const meta = await new Bun.Image(
+      Buffer.from(out!.data, "base64"),
+    ).metadata();
     expect(Math.max(meta.width, meta.height)).toBeLessThanOrEqual(1568);
   }, 30_000);
 });
@@ -73,8 +79,15 @@ describe("shrinkImage: declines what it cannot help", () => {
   test("a lossless re-encode that does not save bytes returns null", async () => {
     // A tiny already-optimal PNG: WebP's container overhead makes it bigger, and
     // shipping a bigger payload to "shrink" would be strictly worse.
-    const tiny = new Uint8Array(await new Bun.Image(new Uint8Array([0])).resize(1).png().bytes().catch(() => new Uint8Array()));
-    if (tiny.byteLength) expect(await shrinkImage(tiny, "image/png")).toBeNull();
+    const tiny = new Uint8Array(
+      await new Bun.Image(new Uint8Array([0]))
+        .resize(1)
+        .png()
+        .bytes()
+        .catch(() => new Uint8Array()),
+    );
+    if (tiny.byteLength)
+      expect(await shrinkImage(tiny, "image/png")).toBeNull();
   });
 
   test("non-image and unsupported types pass through as null", async () => {
@@ -113,27 +126,55 @@ describe("wire shrink is wired into the request path", () => {
   // wrong, so only the wire bytes are fixed — the stored blob stays original.
   test("a request carries WebP while the stored blob stays the original PNG", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, prepareMessagesMedia } = await import("../src/store/media.ts");
+    const { externalizeMedia, prepareMessagesMedia } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
-    const stored = externalizeMedia(s.id, [{ mimeType: "image/png", data: Buffer.from(png()).toString("base64"), filename: "shot.png" }]);
+    const stored = externalizeMedia(s.id, [
+      {
+        mimeType: "image/png",
+        data: Buffer.from(png()).toString("base64"),
+        filename: "shot.png",
+      },
+    ]);
 
-    const out = await prepareMessagesMedia(s.id, [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }], true);
+    const out = await prepareMessagesMedia(
+      s.id,
+      [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }],
+      true,
+    );
     const part = out[0]!.media![0]!;
     expect(part.mimeType).toBe("image/webp");
     expect(b64bytes(part.data!)).toBeLessThan(png().byteLength);
 
     // the blob on disk is untouched: same hash, same bytes, same mime
-    const blob = db.sessionDb(s.id).prepare("SELECT mime, bytes FROM media_blobs WHERE hash = ?").get(stored[0]!.ref!) as { mime: string; bytes: number };
+    const blob = db
+      .sessionDb(s.id)
+      .prepare("SELECT mime, bytes FROM media_blobs WHERE hash = ?")
+      .get(stored[0]!.ref!) as { mime: string; bytes: number };
     expect(blob.mime).toBe("image/png");
     expect(blob.bytes).toBe(png().byteLength);
   });
 
   test("the same blob is transcoded once, not once per step", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, prepareMessagesMedia } = await import("../src/store/media.ts");
+    const { externalizeMedia, prepareMessagesMedia } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
-    const stored = externalizeMedia(s.id, [{ mimeType: "image/png", data: Buffer.from(png()).toString("base64"), filename: "shot.png" }]);
-    const msgs = [{ role: "tool" as const, content: "shot", tool_call_id: "t1", media: stored }];
+    const stored = externalizeMedia(s.id, [
+      {
+        mimeType: "image/png",
+        data: Buffer.from(png()).toString("base64"),
+        filename: "shot.png",
+      },
+    ]);
+    const msgs = [
+      {
+        role: "tool" as const,
+        content: "shot",
+        tool_call_id: "t1",
+        media: stored,
+      },
+    ];
 
     const a = (await prepareMessagesMedia(s.id, msgs, true))[0]!.media![0]!;
     const b = (await prepareMessagesMedia(s.id, msgs, true))[0]!.media![0]!;
@@ -143,11 +184,18 @@ describe("wire shrink is wired into the request path", () => {
 
   test("mediaWebp=false sends the original bytes unchanged", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, prepareMessagesMedia } = await import("../src/store/media.ts");
+    const { externalizeMedia, prepareMessagesMedia } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
     const original = Buffer.from(png()).toString("base64");
-    const stored = externalizeMedia(s.id, [{ mimeType: "image/png", data: original, filename: "shot.png" }]);
-    const out = await prepareMessagesMedia(s.id, [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }], false);
+    const stored = externalizeMedia(s.id, [
+      { mimeType: "image/png", data: original, filename: "shot.png" },
+    ]);
+    const out = await prepareMessagesMedia(
+      s.id,
+      [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }],
+      false,
+    );
     expect(out[0]!.media![0]!.mimeType).toBe("image/png");
     expect(out[0]!.media![0]!.data).toBe(original);
   });
@@ -158,38 +206,66 @@ describe("wire shrink is wired into the request path", () => {
   // so the encode is paid once per image, ever.
   test("a transcoded copy survives a restart instead of being re-encoded", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, prepareMessagesMedia, wireBlobKey } = await import("../src/store/media.ts");
+    const { externalizeMedia, prepareMessagesMedia, wireBlobKey } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
-    const stored = externalizeMedia(s.id, [{ mimeType: "image/png", data: Buffer.from(await pngVariant(201)).toString("base64"), filename: "shot.png" }]);
+    const stored = externalizeMedia(s.id, [
+      {
+        mimeType: "image/png",
+        data: Buffer.from(await pngVariant(201)).toString("base64"),
+        filename: "shot.png",
+      },
+    ]);
     const key = wireBlobKey("image/png", stored[0]!.ref!);
 
     // Simulate the state a previous process left behind: a persisted wire copy
     // whose bytes are a sentinel, so a hit is unmistakable.
     const sentinel = Buffer.from("NOT-THE-REAL-ENCODE");
     db.sessionDb(s.id)
-      .prepare("INSERT INTO media_wire (key, mime, bytes, data, created_at) VALUES (?, ?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO media_wire (key, mime, bytes, data, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
       .run(key, "image/webp", sentinel.byteLength, sentinel, Date.now());
 
     // A fresh import would clear the module cache; the db row is what must be
     // read, so a new session handle plus an unrelated part proves the point.
-    const out = await prepareMessagesMedia(s.id, [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }], true);
+    const out = await prepareMessagesMedia(
+      s.id,
+      [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }],
+      true,
+    );
     const part = out[0]!.media![0]!;
     expect(part.mimeType).toBe("image/webp");
     // served from the db, not freshly encoded (a real encode would be a RIFF file)
-    expect(Buffer.from(part.data!, "base64").toString()).toBe("NOT-THE-REAL-ENCODE");
+    expect(Buffer.from(part.data!, "base64").toString()).toBe(
+      "NOT-THE-REAL-ENCODE",
+    );
   });
 
   test("the wire copy is written to the db, keyed by blob ref", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, prepareMessagesMedia, wireBlobKey } = await import("../src/store/media.ts");
+    const { externalizeMedia, prepareMessagesMedia, wireBlobKey } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
     const src = await pngVariant(202);
-    const stored = externalizeMedia(s.id, [{ mimeType: "image/png", data: Buffer.from(src).toString("base64"), filename: "shot.png" }]);
-    await prepareMessagesMedia(s.id, [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }], true);
+    const stored = externalizeMedia(s.id, [
+      {
+        mimeType: "image/png",
+        data: Buffer.from(src).toString("base64"),
+        filename: "shot.png",
+      },
+    ]);
+    await prepareMessagesMedia(
+      s.id,
+      [{ role: "tool", content: "shot", tool_call_id: "t1", media: stored }],
+      true,
+    );
 
-    const row = db.sessionDb(s.id)
+    const row = db
+      .sessionDb(s.id)
       .prepare("SELECT mime, bytes, data FROM media_wire WHERE key = ?")
-      .get(wireBlobKey("image/png", stored[0]!.ref!)) as { mime: string; bytes: number; data: Uint8Array } | undefined;
+      .get(wireBlobKey("image/png", stored[0]!.ref!)) as
+      { mime: string; bytes: number; data: Uint8Array } | undefined;
     expect(row).toBeDefined();
     expect(row!.mime).toBe("image/webp");
     // the persisted bytes really are a WebP, and smaller than the source PNG

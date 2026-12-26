@@ -61,7 +61,12 @@ export function legacyStreamRows(
   w: number,
   cache?: { cut: number; md: MdState; prefix: Row[]; text: string },
 ): Row[] {
-  const c = cache ?? { cut: 0, md: { inFence: false, hadCode: false }, prefix: [], text: "" };
+  const c = cache ?? {
+    cut: 0,
+    md: { inFence: false, hadCode: false },
+    prefix: [],
+    text: "",
+  };
   if (!text.startsWith(c.text.slice(0, c.cut))) {
     c.cut = 0;
     c.md = { inFence: false, hadCode: false };
@@ -84,7 +89,11 @@ export function legacyStreamRows(
     scan = nl + 1;
   }
   if (newCut > c.cut) {
-    for (const mline of renderMarkdown(text.slice(c.cut, newCut - 1), c.md, w)) {
+    for (const mline of renderMarkdown(
+      text.slice(c.cut, newCut - 1),
+      c.md,
+      w,
+    )) {
       c.prefix.push(...wrapSegs(mline, w).map((segs) => ({ segs })));
     }
     c.cut = newCut;
@@ -110,7 +119,10 @@ export interface StreamRows {
   resize(w: number): void;
 }
 
-export function createStreamRows(w: number, opts?: { firstReserve?: number }): StreamRows {
+export function createStreamRows(
+  w: number,
+  opts?: { firstReserve?: number },
+): StreamRows {
   let width = w;
   /** columns the FIRST visual row gives up for a caller-painted gutter (the
    *  [N] chip). Only the item's very first row has the chip; once that row is
@@ -190,8 +202,18 @@ export function createStreamRows(w: number, opts?: { firstReserve?: number }): S
     // its first line gives up the gutter, everything after it is full width
     const chipRow = settledRows.length === 0 && firstReserve > 0;
     let firstLine = chipRow;
-    for (const mline of renderMarkdown(text.slice(settledCut, newCut - 1), md, chipRow ? firstWidth : width)) {
-      for (const segs of wrapSegs(mline, width, undefined, firstLine ? { firstReserve } : undefined)) settledRows.push({ segs });
+    for (const mline of renderMarkdown(
+      text.slice(settledCut, newCut - 1),
+      md,
+      chipRow ? firstWidth : width,
+    )) {
+      for (const segs of wrapSegs(
+        mline,
+        width,
+        undefined,
+        firstLine ? { firstReserve } : undefined,
+      ))
+        settledRows.push({ segs });
       firstLine = false;
     }
     settledCut = newCut;
@@ -207,7 +229,12 @@ export function createStreamRows(w: number, opts?: { firstReserve?: number }): S
     // first row is the chip row (a table at that position is composed narrow)
     const opensItem = settledRows.length === 0 && firstReserve > 0;
     const fresh: Seg[] = [];
-    for (const mline of renderMarkdown(tailText, { ...md }, opensItem ? firstWidth : width)) fresh.push(...mline);
+    for (const mline of renderMarkdown(
+      tailText,
+      { ...md },
+      opensItem ? firstWidth : width,
+    ))
+      fresh.push(...mline);
     if (!fresh.length) {
       // legacy: zero markdown lines (e.g. the tail is only a fence opener)
       // produce ZERO rows; the [[]] caret row comes from the EMPTY tail only.
@@ -221,7 +248,9 @@ export function createStreamRows(w: number, opts?: { firstReserve?: number }): S
     // char prefix where fresh agrees with the previous tail (pure growth =
     // the whole old text). A fence-state flip invalidates everything.
     const mdSame =
-      md.inFence === tailMd.inFence && md.hadCode === tailMd.hadCode && md.lang === tailMd.lang;
+      md.inFence === tailMd.inFence &&
+      md.hadCode === tailMd.hadCode &&
+      md.lang === tailMd.lang;
     let commonChars = 0;
     if (mdSame) {
       // seg-by-seg first: fully-matching leading segs cost one compare each,
@@ -232,7 +261,15 @@ export function createStreamRows(w: number, opts?: { firstReserve?: number }): S
       for (; i < common; i++) {
         const a = fresh[i];
         const b = tailSegs[i];
-        if (a.t === b.t && a.fg === b.fg && a.bg === b.bg && a.bold === b.bold && a.italic === b.italic && a.strike === b.strike && a.href === b.href) {
+        if (
+          a.t === b.t &&
+          a.fg === b.fg &&
+          a.bg === b.bg &&
+          a.bold === b.bold &&
+          a.italic === b.italic &&
+          a.strike === b.strike &&
+          a.href === b.href
+        ) {
           commonChars += a.t.length;
           continue;
         }
@@ -291,7 +328,12 @@ export function createStreamRows(w: number, opts?: { firstReserve?: number }): S
         const pos = from - acc0;
         const t = seg.t;
         if (pos < t.length) {
-          if (pos > 0 && t.charCodeAt(pos - 1) >= 0xd800 && t.charCodeAt(pos - 1) <= 0xdbff) from++;
+          if (
+            pos > 0 &&
+            t.charCodeAt(pos - 1) >= 0xd800 &&
+            t.charCodeAt(pos - 1) <= 0xdbff
+          )
+            from++;
           break;
         }
         acc0 += t.length;
@@ -326,7 +368,15 @@ export function createStreamRows(w: number, opts?: { firstReserve?: number }): S
     } else {
       sliced = fresh;
     }
-    tailLines = reuse > 0 ? [...tailLines.slice(0, reuse), ...wrapSegs(sliced, width)] : wrapSegs(sliced, width, undefined, opensItem ? { firstReserve } : undefined);
+    tailLines =
+      reuse > 0
+        ? [...tailLines.slice(0, reuse), ...wrapSegs(sliced, width)]
+        : wrapSegs(
+            sliced,
+            width,
+            undefined,
+            opensItem ? { firstReserve } : undefined,
+          );
     // record new char ends by walking the final lines' text
     tailCharEnds = [];
     let pos = 0;
@@ -424,7 +474,9 @@ export function createPlainRows(w: number, style?: Partial<Seg>): PlainRows {
     // a trailing incomplete surrogate pair cannot be wrapped yet
     const last = tail.charCodeAt(tail.length - 1);
     const safe = last >= 0xd800 && last <= 0xdbff ? tail.slice(0, -1) : tail;
-    tailRows = wrapSegs([{ t: safe, ...st }], width, undefined, { keepLeadSpaces: true }).map((segs) => ({ segs }));
+    tailRows = wrapSegs([{ t: safe, ...st }], width, undefined, {
+      keepLeadSpaces: true,
+    }).map((segs) => ({ segs }));
   };
 
   const k: PlainRows = {
@@ -443,7 +495,9 @@ export function createPlainRows(w: number, style?: Partial<Seg>): PlainRows {
         nl = text.indexOf("\n", scan);
         if (nl < 0) break;
         const line = text.slice(doneChars, nl); // exclude the newline
-        for (const segs of wrapSegs([{ t: line, ...st }], width, undefined, { keepLeadSpaces: true })) {
+        for (const segs of wrapSegs([{ t: line, ...st }], width, undefined, {
+          keepLeadSpaces: true,
+        })) {
           doneRows.push({ segs });
         }
         doneChars = nl + 1;
@@ -462,7 +516,12 @@ export function createPlainRows(w: number, style?: Partial<Seg>): PlainRows {
       for (;;) {
         const nl = text.indexOf("\n", scan);
         if (nl < 0) break;
-        for (const segs of wrapSegs([{ t: text.slice(scan, nl), ...st }], width, undefined, { keepLeadSpaces: true })) {
+        for (const segs of wrapSegs(
+          [{ t: text.slice(scan, nl), ...st }],
+          width,
+          undefined,
+          { keepLeadSpaces: true },
+        )) {
           doneRows.push({ segs });
         }
         doneChars = nl + 1;

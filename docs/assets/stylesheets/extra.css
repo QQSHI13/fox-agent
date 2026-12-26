@@ -16,7 +16,10 @@
 .md-typeset .grid.cards > ul > li,
 .md-typeset .grid > .card {
   border-radius: 0.4rem;
-  transition: border-color 125ms, box-shadow 125ms, transform 125ms;
+  transition:
+    border-color 125ms,
+    box-shadow 125ms,
+    transform 125ms;
 }
 
 .md-typeset .grid.cards > ul > li:hover,

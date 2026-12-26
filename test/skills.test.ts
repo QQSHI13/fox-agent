@@ -37,8 +37,16 @@ afterEach(() => {
 
 describe("skills discovery", () => {
   test("a collection directory yields one skill per subdirectory with a SKILL.md", () => {
-    skillFile(join(skills, "alpha"), "SKILL", "---\nname: alpha\ndescription: does alpha things\n---\n\n# Alpha\n");
-    skillFile(join(skills, "beta"), "SKILL", "---\nname: beta\ndescription: does beta things\n---\n");
+    skillFile(
+      join(skills, "alpha"),
+      "SKILL",
+      "---\nname: alpha\ndescription: does alpha things\n---\n\n# Alpha\n",
+    );
+    skillFile(
+      join(skills, "beta"),
+      "SKILL",
+      "---\nname: beta\ndescription: does beta things\n---\n",
+    );
     // a subdirectory WITHOUT a SKILL.md is not a skill and must not warn —
     // reference/asset folders are normal inside a skill collection
     mkdirSync(join(skills, "references"), { recursive: true });
@@ -51,7 +59,11 @@ describe("skills discovery", () => {
 
   test("a directory that IS one skill is accepted too", () => {
     const dir = join(home, "single");
-    skillFile(dir, "SKILL", "---\nname: solo\ndescription: one skill, own folder\n---\n");
+    skillFile(
+      dir,
+      "SKILL",
+      "---\nname: solo\ndescription: one skill, own folder\n---\n",
+    );
     const { skills: found } = loadSkills([dir]);
     expect(found).toHaveLength(1);
     expect(found[0]!.name).toBe("solo");
@@ -61,11 +73,23 @@ describe("skills discovery", () => {
   test("both layouts work together, in configured order", () => {
     // <dir>/SKILL.md (the directory IS one skill) ...
     const single = join(home, "single-again");
-    skillFile(single, "SKILL", "---\nname: solo-two\ndescription: own folder\n---\n");
+    skillFile(
+      single,
+      "SKILL",
+      "---\nname: solo-two\ndescription: own folder\n---\n",
+    );
     // ... and <dir>/<name>/SKILL.md (a collection), configured after it
     const collection = join(home, "collection");
-    skillFile(join(collection, "zeta"), "SKILL", "---\nname: zeta\ndescription: z\n---\n");
-    skillFile(join(collection, "alpha"), "SKILL", "---\nname: alpha\ndescription: a\n---\n");
+    skillFile(
+      join(collection, "zeta"),
+      "SKILL",
+      "---\nname: zeta\ndescription: z\n---\n",
+    );
+    skillFile(
+      join(collection, "alpha"),
+      "SKILL",
+      "---\nname: alpha\ndescription: a\n---\n",
+    );
     mkdirSync(join(collection, "assets"), { recursive: true });
 
     const { skills: found, warnings } = loadSkills([single, collection]);
@@ -81,8 +105,16 @@ describe("skills discovery", () => {
   });
 
   test("dot-directories are skipped, so a .git in a skills checkout contributes nothing", () => {
-    skillFile(join(skills, ".hidden"), "SKILL", "---\nname: hidden\ndescription: nope\n---\n");
-    skillFile(join(skills, "real"), "SKILL", "---\nname: real\ndescription: yes\n---\n");
+    skillFile(
+      join(skills, ".hidden"),
+      "SKILL",
+      "---\nname: hidden\ndescription: nope\n---\n",
+    );
+    skillFile(
+      join(skills, "real"),
+      "SKILL",
+      "---\nname: real\ndescription: yes\n---\n",
+    );
     expect(loadSkills([skills]).skills.map((s) => s.name)).toEqual(["real"]);
   });
 
@@ -94,8 +126,16 @@ describe("skills discovery", () => {
   });
 
   test("duplicate names keep the first and warn about the second", () => {
-    skillFile(join(skills, "a"), "SKILL", "---\nname: dup\ndescription: first\n---\n");
-    skillFile(join(skills, "b"), "SKILL", "---\nname: dup\ndescription: second\n---\n");
+    skillFile(
+      join(skills, "a"),
+      "SKILL",
+      "---\nname: dup\ndescription: first\n---\n",
+    );
+    skillFile(
+      join(skills, "b"),
+      "SKILL",
+      "---\nname: dup\ndescription: second\n---\n",
+    );
     const { skills: found, warnings } = loadSkills([skills]);
     expect(found).toHaveLength(1);
     expect(found[0]!.description).toBe("first");
@@ -121,12 +161,17 @@ describe("SKILL.md frontmatter", () => {
       join(skills, "folded", "SKILL.md"),
       "---\nname: folded\ndescription: |\n  line one\n  line two\n---\n",
     );
-    expect(loadSkills([skills]).skills[0]!.description).toBe("line one line two");
+    expect(loadSkills([skills]).skills[0]!.description).toBe(
+      "line one line two",
+    );
   });
 
   test("a long description is truncated rather than shipped whole", () => {
     mkdirSync(join(skills, "long"), { recursive: true });
-    writeFileSync(join(skills, "long", "SKILL.md"), `---\nname: long\ndescription: ${"x".repeat(900)}\n---\n`);
+    writeFileSync(
+      join(skills, "long", "SKILL.md"),
+      `---\nname: long\ndescription: ${"x".repeat(900)}\n---\n`,
+    );
     const d = loadSkills([skills]).skills[0]!.description;
     expect(d.length).toBeLessThanOrEqual(401);
     expect(d.endsWith("…")).toBe(true);
@@ -134,7 +179,10 @@ describe("SKILL.md frontmatter", () => {
 
   test("malformed YAML degrades to the fallbacks instead of failing the directory", () => {
     mkdirSync(join(skills, "bad"), { recursive: true });
-    writeFileSync(join(skills, "bad", "SKILL.md"), "---\nname: [unclosed\ndescription: x\n---\n\nBody prose.\n");
+    writeFileSync(
+      join(skills, "bad", "SKILL.md"),
+      "---\nname: [unclosed\ndescription: x\n---\n\nBody prose.\n",
+    );
     const { skills: found, warnings } = loadSkills([skills]);
     expect(warnings).toEqual([]);
     expect(found[0]!.name).toBe("bad");
@@ -155,7 +203,11 @@ describe("the skills config key", () => {
   test("a global entry expands ~ and is discovered", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const cfgPath = join(home, "config.toml");
-    skillFile(join(skills, "alpha"), "SKILL", "---\nname: alpha\ndescription: a\n---\n");
+    skillFile(
+      join(skills, "alpha"),
+      "SKILL",
+      "---\nname: alpha\ndescription: a\n---\n",
+    );
     writeFileSync(cfgPath, `skills = ["${skills}"]\n`);
     process.env.FOX_AGENT_CONFIG = cfgPath;
     try {
@@ -172,7 +224,11 @@ describe("the skills config key", () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const cfgDir = join(home, "cfg");
     mkdirSync(cfgDir, { recursive: true });
-    skillFile(join(cfgDir, "myskills", "alpha"), "SKILL", "---\nname: alpha\ndescription: a\n---\n");
+    skillFile(
+      join(cfgDir, "myskills", "alpha"),
+      "SKILL",
+      "---\nname: alpha\ndescription: a\n---\n",
+    );
     const cfgPath = join(cfgDir, "config.toml");
     writeFileSync(cfgPath, 'skills = ["./myskills"]\n');
     resetSkills();
@@ -183,7 +239,11 @@ describe("the skills config key", () => {
 
   test("a project config's skills are ignored in an untrusted directory, with a warning", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
-    skillFile(join(skills, "alpha"), "SKILL", "---\nname: alpha\ndescription: a\n---\n");
+    skillFile(
+      join(skills, "alpha"),
+      "SKILL",
+      "---\nname: alpha\ndescription: a\n---\n",
+    );
     const repo = join(home, "repo");
     mkdirSync(repo, { recursive: true });
     writeFileSync(join(repo, "fox-agent.toml"), `skills = ["${skills}"]\n`);
@@ -194,12 +254,18 @@ describe("the skills config key", () => {
     const cfg = loadConfig({ cwd: repo, configPath: cfgPath, trusted: false });
     expect(cfg.skills).toEqual([]);
     expect(cfg.skillList).toEqual([]);
-    expect(cfg.warnings.some((w) => w.includes("skills") && w.includes("untrusted"))).toBe(true);
+    expect(
+      cfg.warnings.some((w) => w.includes("skills") && w.includes("untrusted")),
+    ).toBe(true);
   });
 
   test("the same project config applies in a trusted directory", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
-    skillFile(join(skills, "alpha"), "SKILL", "---\nname: alpha\ndescription: a\n---\n");
+    skillFile(
+      join(skills, "alpha"),
+      "SKILL",
+      "---\nname: alpha\ndescription: a\n---\n",
+    );
     const repo = join(home, "repo");
     mkdirSync(repo, { recursive: true });
     writeFileSync(join(repo, "fox-agent.toml"), `skills = ["${skills}"]\n`);
@@ -213,7 +279,7 @@ describe("the skills config key", () => {
   test("an unknown 'skills' key is not reported as a typo", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const cfgPath = join(home, "config.toml");
-    writeFileSync(cfgPath, 'skills = []\n');
+    writeFileSync(cfgPath, "skills = []\n");
     resetSkills();
     const cfg = loadConfig({ cwd: home, configPath: cfgPath });
     expect(cfg.warnings.filter((w) => w.includes("unknown key"))).toEqual([]);
@@ -223,14 +289,21 @@ describe("the skills config key", () => {
 describe("the prompt section", () => {
   const tools = async () => {
     const { buildSystemPrompt } = await import("../src/loop/prompt.ts");
-    const read = { name: "read", description: "read a file", parameters: {} } as never;
-    return (skills?: readonly { name: string; description: string; path: string }[]) =>
-      buildSystemPrompt({ tools: [read], skills });
+    const read = {
+      name: "read",
+      description: "read a file",
+      parameters: {},
+    } as never;
+    return (
+      skills?: readonly { name: string; description: string; path: string }[],
+    ) => buildSystemPrompt({ tools: [read], skills });
   };
 
   test("lists each skill by name, description and path", async () => {
     const build = await tools();
-    const sys = build([{ name: "alpha", description: "does alpha", path: "/x/alpha/SKILL.md" }]);
+    const sys = build([
+      { name: "alpha", description: "does alpha", path: "/x/alpha/SKILL.md" },
+    ]);
     expect(sys).toContain("<skills>");
     expect(sys).toContain("- alpha: does alpha (/x/alpha/SKILL.md)");
     expect(sys).toContain("</skills>");

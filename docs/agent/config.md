@@ -98,6 +98,7 @@ description: Adaptive web scraping with anti-bot bypass.
 ---
 
 # Scrapling
+
 … the body …
 ```
 
@@ -119,7 +120,6 @@ entry is ignored with a warning.
 
 Malformed YAML, an unreadable file, a missing directory and two skills sharing a
 a name are all warnings, never fatal — a broken skill must not stop a turn.
-
 
 ## Trust
 

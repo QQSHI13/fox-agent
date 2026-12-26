@@ -32,7 +32,10 @@ describe("media offloading: store round-trip", () => {
     expect(stored.filename).toBe("a.png");
 
     // the bytes are in the session db, raw (not base64)
-    const row = db.sessionDb(s.id).prepare("SELECT mime, bytes, data FROM media_blobs WHERE hash = ?").get(stored.ref!) as { mime: string; bytes: number; data: Uint8Array };
+    const row = db
+      .sessionDb(s.id)
+      .prepare("SELECT mime, bytes, data FROM media_blobs WHERE hash = ?")
+      .get(stored.ref!) as { mime: string; bytes: number; data: Uint8Array };
     expect(row.mime).toBe("image/png");
     expect(row.bytes).toBe(2);
     expect(Buffer.from(row.data).toString()).toBe("hi");
@@ -45,13 +48,17 @@ describe("media offloading: store round-trip", () => {
     const a = externalizeMedia(s.id, [PNG]);
     const b = externalizeMedia(s.id, [{ ...PNG, filename: "copy.png" }]);
     expect(a[0]!.ref).toBe(b[0]!.ref);
-    const n = db.sessionDb(s.id).prepare("SELECT COUNT(*) AS n FROM media_blobs").get() as { n: number };
+    const n = db
+      .sessionDb(s.id)
+      .prepare("SELECT COUNT(*) AS n FROM media_blobs")
+      .get() as { n: number };
     expect(n.n).toBe(1);
   });
 
   test("hydrate restores the base64; inline (pre-offload) parts pass through", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, hydrateMediaParts } = await import("../src/store/media.ts");
+    const { externalizeMedia, hydrateMediaParts } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
     const [stored] = externalizeMedia(s.id, [PNG]);
     const [hydrated] = hydrateMediaParts(s.id, [stored]);
@@ -66,7 +73,9 @@ describe("media offloading: store round-trip", () => {
     const db = await import("../src/store/db.ts");
     const { hydrateMediaParts } = await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
-    const [p] = hydrateMediaParts(s.id, [{ mimeType: "image/png", ref: "deadbeef" }]);
+    const [p] = hydrateMediaParts(s.id, [
+      { mimeType: "image/png", ref: "deadbeef" },
+    ]);
     expect(p.data).toBe("");
   });
 });
@@ -85,7 +94,11 @@ describe("media offloading: turn integration", () => {
       [
         "shot",
         {
-          def: { name: "shot", description: "", parameters: { type: "object" } },
+          def: {
+            name: "shot",
+            description: "",
+            parameters: { type: "object" },
+          },
           run: async () => ({ ok: true, output: "shot taken", media: [PNG] }),
         },
       ],
@@ -93,10 +106,22 @@ describe("media offloading: turn integration", () => {
     const calls: any[] = [];
     const chat: any = async function* (_c: any, messages: any, _t: any) {
       calls.push(structuredClone(messages));
-      const script = calls.length === 1 ? toolScript : [{ type: "text", delta: "ok" }, { type: "done", reason: "stop" }];
+      const script =
+        calls.length === 1
+          ? toolScript
+          : [
+              { type: "text", delta: "ok" },
+              { type: "done", reason: "stop" },
+            ];
       for (const ev of script) yield ev;
     };
-    for await (const _ of turn.runTurnCore(s.id, { baseUrl: "http://localhost:9", apiKey: "k", model: "test-model" }, "look", undefined, { chat, registryOverride: registry, quiet: true })) {
+    for await (const _ of turn.runTurnCore(
+      s.id,
+      { baseUrl: "http://localhost:9", apiKey: "k", model: "test-model" },
+      "look",
+      undefined,
+      { chat, registryOverride: registry, quiet: true },
+    )) {
       // drain the turn to completion
     }
 
@@ -111,7 +136,10 @@ describe("media offloading: turn integration", () => {
     const toolMsg = calls[1].find((m: any) => m.role === "tool");
     expect(toolMsg.media[0].data).toBe("aGk=");
     // and the blob is in the session db, not just the heap
-    const n = db.sessionDb(s.id).prepare("SELECT COUNT(*) AS n FROM media_blobs").get() as { n: number };
+    const n = db
+      .sessionDb(s.id)
+      .prepare("SELECT COUNT(*) AS n FROM media_blobs")
+      .get() as { n: number };
     expect(n.n).toBe(1);
   });
 
@@ -120,7 +148,13 @@ describe("media offloading: turn integration", () => {
     const { shareSession } = await import("../src/store/share.ts");
     const { externalizeMedia } = await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
-    const asst = db.appendMessage(s.id, { parent_id: null, role: "assistant", content: "", tokens: 1, tool_calls: JSON.stringify([{ id: "t1", name: "shot", arguments: "{}" }]) });
+    const asst = db.appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "",
+      tokens: 1,
+      tool_calls: JSON.stringify([{ id: "t1", name: "shot", arguments: "{}" }]),
+    });
     db.appendMessage(s.id, {
       parent_id: asst.id,
       role: "tool",
@@ -142,12 +176,17 @@ describe("hydration cache: base64 is created once per blob, not once per call", 
   // media-heavy session past 1GB RSS while heapUsed stayed flat.
   test("hydrating the same ref twice returns the identical string", async () => {
     const db = await import("../src/store/db.ts");
-    const { externalizeMedia, hydrateMediaParts } = await import("../src/store/media.ts");
+    const { externalizeMedia, hydrateMediaParts } =
+      await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
     const [stored] = externalizeMedia(s.id, [PNG]);
 
-    const [h1] = hydrateMediaParts(s.id, [{ mimeType: "image/png", ref: stored.ref, bytes: 2 }]);
-    const [h2] = hydrateMediaParts(s.id, [{ mimeType: "image/png", ref: stored.ref, bytes: 2 }]);
+    const [h1] = hydrateMediaParts(s.id, [
+      { mimeType: "image/png", ref: stored.ref, bytes: 2 },
+    ]);
+    const [h2] = hydrateMediaParts(s.id, [
+      { mimeType: "image/png", ref: stored.ref, bytes: 2 },
+    ]);
     expect(h1.data).toBe("aGk=");
     // the cache returns the SAME string object — no re-encode, no re-query
     expect(h2.data).toBe(h1.data);
@@ -157,9 +196,13 @@ describe("hydration cache: base64 is created once per blob, not once per call", 
     const db = await import("../src/store/db.ts");
     const { hydrateMediaParts } = await import("../src/store/media.ts");
     const s = db.createSession("/w", "m1");
-    const [h1] = hydrateMediaParts(s.id, [{ mimeType: "image/png", ref: "0".repeat(64), bytes: 9 }]);
+    const [h1] = hydrateMediaParts(s.id, [
+      { mimeType: "image/png", ref: "0".repeat(64), bytes: 9 },
+    ]);
     expect(h1.data).toBe("");
-    const [h2] = hydrateMediaParts(s.id, [{ mimeType: "image/png", ref: "0".repeat(64), bytes: 9 }]);
+    const [h2] = hydrateMediaParts(s.id, [
+      { mimeType: "image/png", ref: "0".repeat(64), bytes: 9 },
+    ]);
     expect(h2.data).toBe(h1.data);
   });
 });

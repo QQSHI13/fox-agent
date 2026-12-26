@@ -408,7 +408,9 @@ export function setTheme(name: string): boolean {
  * A live view of the active theme: every property get resolves against whatever
  * theme is current *now*, so a `/theme` switch repaints without a restart.
  */
-export function liveTheme<T extends string>(map?: Partial<Record<T, keyof Theme>>): Record<T, string> {
+export function liveTheme<T extends string>(
+  map?: Partial<Record<T, keyof Theme>>,
+): Record<T, string> {
   return new Proxy({} as Record<T, string>, {
     get: (_, key: T) => {
       const k = (map?.[key] ?? key) as keyof Theme;

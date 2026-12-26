@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,7 +23,8 @@ afterEach(() => {
 
 describe("self docs", () => {
   test("ensureAgentDocs materializes every embedded doc with a version stamp", async () => {
-    const { ensureAgentDocs, agentDocs, agentDocsDir } = await import("../src/core/selfdocs.ts");
+    const { ensureAgentDocs, agentDocs, agentDocsDir } =
+      await import("../src/core/selfdocs.ts");
     const docs = agentDocs();
     expect(Object.keys(docs).length).toBeGreaterThanOrEqual(4);
     const d = ensureAgentDocs();
@@ -27,7 +34,9 @@ describe("self docs", () => {
       expect(existsSync(p)).toBe(true);
       expect(readFileSync(p, "utf-8")).toBe(docs[name]);
     }
-    expect(readFileSync(join(d, ".version"), "utf-8").trim().length).toBeGreaterThan(0);
+    expect(
+      readFileSync(join(d, ".version"), "utf-8").trim().length,
+    ).toBeGreaterThan(0);
 
     // second call is a no-op path (stamp matches, files exist) — same dir
     expect(ensureAgentDocs()).toBe(d);
@@ -40,7 +49,8 @@ describe("self docs", () => {
   // stamp must therefore be a content fingerprint, and a legacy version-only
   // stamp must never count as fresh.
   test("the stamp fingerprints the doc content, not just the version", async () => {
-    const { ensureAgentDocs, agentDocsDir, agentDocs } = await import("../src/core/selfdocs.ts");
+    const { ensureAgentDocs, agentDocsDir, agentDocs } =
+      await import("../src/core/selfdocs.ts");
     const d = ensureAgentDocs();
     const stamp = readFileSync(join(d, ".version"), "utf-8").trim();
     expect(stamp).toMatch(/^v\S+ [0-9a-f]{32}$/);
@@ -51,7 +61,9 @@ describe("self docs", () => {
     writeFileSync(join(d, ".version"), legacy + "\n");
     writeFileSync(join(d, "config.md"), "RUINED\n");
     expect(ensureAgentDocs()).toBe(d);
-    expect(readFileSync(join(d, "config.md"), "utf-8")).toBe(agentDocs().config);
+    expect(readFileSync(join(d, "config.md"), "utf-8")).toBe(
+      agentDocs().config,
+    );
     expect(readFileSync(join(d, ".version"), "utf-8").trim()).toBe(stamp);
     expect(agentDocsDir()).toBe(d);
   });
@@ -68,7 +80,11 @@ describe("self docs", () => {
 
   test("/init returns a submit turn carrying the repo path and focus", async () => {
     const { runSlashCommand } = await import("../src/commands.ts");
-    const state = { sessionId: "s", cwd: "/repo", provider: { baseUrl: "http://x", apiKey: "k", model: "m" } };
+    const state = {
+      sessionId: "s",
+      cwd: "/repo",
+      provider: { baseUrl: "http://x", apiKey: "k", model: "m" },
+    };
     const bare = runSlashCommand("/init", state)!;
     expect(bare.handled).toBe(true);
     expect(bare.submit).toContain("/repo");

@@ -4,10 +4,21 @@
 // StreamEvents otherwise. Never reports errors via `done` reason strings.
 import { streamText, jsonSchema, type ToolSet } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { ChatMessage, ProviderConfig, StreamEvent, ToolDef } from "./types.ts";
+import type {
+  ChatMessage,
+  ProviderConfig,
+  StreamEvent,
+  ToolDef,
+} from "./types.ts";
 import { streamFailure, TruncatedStreamError } from "../core/errors.ts";
 import { startWatchdog } from "./watchdog.ts";
-import { providerOptionsFor, samplingOptions, outputTokenOptions, cacheKeyFor, streamErrorSink } from "./index.ts";
+import {
+  providerOptionsFor,
+  samplingOptions,
+  outputTokenOptions,
+  cacheKeyFor,
+  streamErrorSink,
+} from "./index.ts";
 import { toModelMessages } from "./convert.ts";
 
 export * from "./types.ts";
@@ -28,7 +39,9 @@ export async function* streamChat(
     baseURL: cfg.baseUrl,
     apiKey: cfg.apiKey,
     includeUsage: true,
-    ...(cfg.headers && Object.keys(cfg.headers).length ? { headers: cfg.headers } : {}),
+    ...(cfg.headers && Object.keys(cfg.headers).length
+      ? { headers: cfg.headers }
+      : {}),
     // `prompt_cache_key` is a body field, and this SDK's providerOptions
     // pass-through keys off the provider NAME (split('.')[0] of "fox-agent"),
     // so providerOptions would silently match nothing. transformRequestBody is
@@ -36,13 +49,22 @@ export async function* streamChat(
     // a session: a one-off call has no affinity worth claiming, and a key it
     // never revisits would just occupy a shard.
     ...(cacheKey
-      ? { transformRequestBody: (body: Record<string, any>) => ({ ...body, prompt_cache_key: cacheKey }) }
+      ? {
+          transformRequestBody: (body: Record<string, any>) => ({
+            ...body,
+            prompt_cache_key: cacheKey,
+          }),
+        }
       : {}),
   });
   const model = provider.chatModel(cfg.model);
 
   const toolSet: ToolSet = {};
-  for (const t of tools) toolSet[t.name] = { description: t.description, inputSchema: jsonSchema(t.parameters as never) };
+  for (const t of tools)
+    toolSet[t.name] = {
+      description: t.description,
+      inputSchema: jsonSchema(t.parameters as never),
+    };
 
   const wd = startWatchdog(cfg.requestTimeoutMs, signal);
   // true once any part has arrived: a failure after that point cut off an
@@ -54,7 +76,10 @@ export async function* streamChat(
       .filter((m) => m.role === "system")
       .map((m) => m.content)
       .join("\n\n");
-    const rest = toModelMessages(messages.filter((m) => m.role !== "system"), "user-fallback");
+    const rest = toModelMessages(
+      messages.filter((m) => m.role !== "system"),
+      "user-fallback",
+    );
     if (!rest.length) rest.push({ role: "user", content: "(begin)" });
 
     const result = streamText({
@@ -82,47 +107,56 @@ export async function* streamChat(
     const iter = result.fullStream[Symbol.asyncIterator]();
     const abortPromise = new Promise<never>((_, rej) => {
       if (wd.signal?.aborted) return rej(new Error("aborted"));
-      wd.signal?.addEventListener("abort", () => rej(new Error("aborted")), { once: true });
+      wd.signal?.addEventListener("abort", () => rej(new Error("aborted")), {
+        once: true,
+      });
     });
     try {
       for (;;) {
-        const { done, value: part } = await Promise.race([iter.next(), abortPromise]);
+        const { done, value: part } = await Promise.race([
+          iter.next(),
+          abortPromise,
+        ]);
         if (done) break;
         wd.progress(); // any part counts as progress: rearm the idle clock
         if (part.type !== "error") sawPart = true;
         switch (part.type) {
-        case "text-delta":
-          if (part.text) yield { type: "text", delta: part.text };
-          break;
-        case "reasoning-delta":
-          if (part.text) yield { type: "reasoning", delta: part.text };
-          break;
-        case "tool-call":
-          yield {
-            type: "tool_call",
-            call: {
-              id: part.toolCallId,
-              name: part.toolName,
-              arguments: typeof part.input === "string" ? part.input : JSON.stringify(part.input ?? {}),
-            },
-          };
-          break;
-        case "error":
-          // retriable + already streaming = a cut-off answer, not a refusal:
-          // mark it so the loop resumes instead of dropping what streamed
-          throw streamFailure(cfg.model, part.error, sawPart);
-        case "finish":
-          finish = part.finishReason;
-          if (part.totalUsage)
+          case "text-delta":
+            if (part.text) yield { type: "text", delta: part.text };
+            break;
+          case "reasoning-delta":
+            if (part.text) yield { type: "reasoning", delta: part.text };
+            break;
+          case "tool-call":
             yield {
-              type: "usage",
-              prompt_tokens: part.totalUsage.inputTokens ?? 0,
-              completion_tokens: part.totalUsage.outputTokens ?? 0,
-              // input re-sent from the prefix cache: the part of the bill that
-              // stops getting charged once a prompt has been seen before
-              cached_tokens: part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
+              type: "tool_call",
+              call: {
+                id: part.toolCallId,
+                name: part.toolName,
+                arguments:
+                  typeof part.input === "string"
+                    ? part.input
+                    : JSON.stringify(part.input ?? {}),
+              },
             };
-          break;
+            break;
+          case "error":
+            // retriable + already streaming = a cut-off answer, not a refusal:
+            // mark it so the loop resumes instead of dropping what streamed
+            throw streamFailure(cfg.model, part.error, sawPart);
+          case "finish":
+            finish = part.finishReason;
+            if (part.totalUsage)
+              yield {
+                type: "usage",
+                prompt_tokens: part.totalUsage.inputTokens ?? 0,
+                completion_tokens: part.totalUsage.outputTokens ?? 0,
+                // input re-sent from the prefix cache: the part of the bill that
+                // stops getting charged once a prompt has been seen before
+                cached_tokens:
+                  part.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0,
+              };
+            break;
         }
       }
     } finally {

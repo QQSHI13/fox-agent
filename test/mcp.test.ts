@@ -15,7 +15,17 @@ import { join } from "node:path";
 import { BIG_LEN } from "./fixtures/mcp-server.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
-const SDK_SERVER = join(import.meta.dir, "..", "node_modules", "@modelcontextprotocol", "sdk", "dist", "esm", "server", "index.js");
+const SDK_SERVER = join(
+  import.meta.dir,
+  "..",
+  "node_modules",
+  "@modelcontextprotocol",
+  "sdk",
+  "dist",
+  "esm",
+  "server",
+  "index.js",
+);
 const CAN_RUN = existsSync(SDK_SERVER);
 
 /** OUT_CAP_MCP in src/mcp/client.ts — private there, restated here on purpose. */
@@ -49,7 +59,12 @@ const SCOPE = `sc${process.pid}${Math.random().toString(36).slice(2, 6)}`;
 
 /** The fixture as an McpServerConfig. `bun run <file>` — it is TypeScript. */
 function fixtureCfg(name = "fix") {
-  return { [name]: { command: process.execPath, args: ["run", FIXTURE, "--scope", SCOPE] } };
+  return {
+    [name]: {
+      command: process.execPath,
+      args: ["run", FIXTURE, "--scope", SCOPE],
+    },
+  };
 }
 
 /** Live processes running THIS file's fixture, so a leak is observable. */
@@ -84,14 +99,21 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     const { tools } = await mcpTools(fixtureCfg());
     // the output is computed by the fixture, so this cannot pass unless the
     // spawn, the initialize handshake and the tools/call round trip all happened
-    const res = await tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "hi" } }, {} as never);
+    const res = await tools
+      .get("mcp")!
+      .run(
+        { server: "fix", tool: "echo", arguments: { message: "hi" } },
+        {} as never,
+      );
     expect(res).toEqual({ ok: true, output: "echo: hi" });
   }, 30_000);
 
   test("a tool result flagged isError becomes a failure, not a throw", async () => {
     const { mcpTools } = await import("../src/mcp/client.ts");
     const { tools } = await mcpTools(fixtureCfg());
-    const res = await tools.get("mcp")!.run({ server: "fix", tool: "boom" }, {} as never);
+    const res = await tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "boom" }, {} as never);
     // `isError: true` is a protocol-level result, distinct from a transport
     // failure; both must reach the model as text it can react to
     expect(res).toEqual({ ok: false, output: "boom: deliberate tool failure" });
@@ -100,7 +122,12 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
   test("oversized output is capped where the bridge caps it", async () => {
     const { mcpTools } = await import("../src/mcp/client.ts");
     const { tools } = await mcpTools(fixtureCfg());
-    const res = (await tools.get("mcp")!.run({ server: "fix", tool: "big" }, {} as never)) as { ok: boolean; output: string };
+    const res = (await tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "big" }, {} as never)) as {
+      ok: boolean;
+      output: string;
+    };
     expect(BIG_LEN).toBeGreaterThan(OUT_CAP_MCP); // the fixture must actually overflow
     // capped here rather than left to the turn loop's tail-cap: an MCP server can
     // return a whole file and the loop's cap is 2x larger, so without this one
@@ -112,7 +139,9 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
   test("image content parts become MediaParts, not stringified base64", async () => {
     const { mcpTools } = await import("../src/mcp/client.ts");
     const { tools } = await mcpTools(fixtureCfg());
-    const res = (await tools.get("mcp")!.run({ server: "fix", tool: "shot" }, {} as never)) as {
+    const res = (await tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "shot" }, {} as never)) as {
       ok: boolean;
       output: string;
       media?: { mimeType: string; data: string }[];
@@ -130,7 +159,12 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
   test("text-only results carry no media field", async () => {
     const { mcpTools } = await import("../src/mcp/client.ts");
     const { tools } = await mcpTools(fixtureCfg());
-    const res = (await tools.get("mcp")!.run({ server: "fix", tool: "textonly" }, {} as never)) as { ok: boolean; media?: unknown };
+    const res = (await tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "textonly" }, {} as never)) as {
+      ok: boolean;
+      media?: unknown;
+    };
     expect(res.ok).toBe(true);
     expect(res.media).toBeUndefined();
   }, 30_000);
@@ -138,10 +172,20 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
   test("routing to an unknown server or tool fails cleanly with the reachable set", async () => {
     const { mcpTools } = await import("../src/mcp/client.ts");
     const { tools } = await mcpTools(fixtureCfg());
-    const bad = (await tools.get("mcp")!.run({ server: "nope", tool: "echo" }, {} as never)) as { ok: boolean; output: string };
+    const bad = (await tools
+      .get("mcp")!
+      .run({ server: "nope", tool: "echo" }, {} as never)) as {
+      ok: boolean;
+      output: string;
+    };
     expect(bad.ok).toBe(false);
     expect(bad.output).toContain("no MCP server 'nope'");
-    const badTool = (await tools.get("mcp")!.run({ server: "fix", tool: "nope" }, {} as never)) as { ok: boolean; output: string };
+    const badTool = (await tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "nope" }, {} as never)) as {
+      ok: boolean;
+      output: string;
+    };
     expect(badTool.ok).toBe(false);
     expect(badTool.output).toContain("no tool 'nope'");
     // the reachable set now carries one-line descriptions, not bare names — a
@@ -162,7 +206,10 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     // the roster cuts off with a count rather than taxing every turn
     const { mcpToolDef } = await import("../src/mcp/client.ts");
     const catalog: Record<string, { name: string; description: string }[]> = {
-      big: Array.from({ length: 500 }, (_, i) => ({ name: `tool_${i}`, description: `description number ${i} with some words` })),
+      big: Array.from({ length: 500 }, (_, i) => ({
+        name: `tool_${i}`,
+        description: `description number ${i} with some words`,
+      })),
     };
     const def = mcpToolDef(catalog);
     expect(def.description!.length).toBeLessThan(4_500);
@@ -177,14 +224,19 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     const { mcpTools } = await import("../src/mcp/client.ts");
     const { tools } = await mcpTools(fixtureCfg());
     const events: { type: string; delta?: string }[] = [];
-    const res = await tools.get("mcp")!.run({ server: "fix", tool: "progress" }, {
-      sessionId: "s",
-      cwd: process.cwd(),
-      callId: "call-1",
-      emit: (ev: unknown) => events.push(ev as { type: string; delta?: string }),
-    } as never);
+    const res = await tools
+      .get("mcp")!
+      .run({ server: "fix", tool: "progress" }, {
+        sessionId: "s",
+        cwd: process.cwd(),
+        callId: "call-1",
+        emit: (ev: unknown) =>
+          events.push(ev as { type: string; delta?: string }),
+      } as never);
     expect(res).toMatchObject({ ok: true, output: "progress: done" });
-    const deltas = events.filter((e) => e.type === "tool_output").map((e) => e.delta ?? "");
+    const deltas = events
+      .filter((e) => e.type === "tool_output")
+      .map((e) => e.delta ?? "");
     expect(deltas.join("")).toContain("step one");
     expect(deltas.join("")).toContain("step two");
     expect(deltas.join("")).toContain("1/2");
@@ -195,7 +247,12 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     // tool face must pick that up in place (opencode refreshes catalogs live)
     const { mcpTools } = await import("../src/mcp/client.ts");
     const first = await mcpTools(fixtureCfg());
-    await first.tools.get("mcp")!.run({ server: "fix", tool: "register", arguments: { name: "dyn" } }, {} as never);
+    await first.tools
+      .get("mcp")!
+      .run(
+        { server: "fix", tool: "register", arguments: { name: "dyn" } },
+        {} as never,
+      );
     // the notification fired before the result; the refresh is async, so poll
     let face = "";
     for (let i = 0; i < 50; i++) {
@@ -219,7 +276,12 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     expect(warnings[0]).toContain("mcp server 'bad' unavailable");
     // the good server is unaffected — a typo'd entry must not cost the user
     // every other server they configured
-    const res = await tools.get("mcp")!.run({ server: "good", tool: "echo", arguments: { message: "ok" } }, {} as never);
+    const res = await tools
+      .get("mcp")!
+      .run(
+        { server: "good", tool: "echo", arguments: { message: "ok" } },
+        {} as never,
+      );
     expect(res).toEqual({ ok: true, output: "echo: ok" });
   }, 30_000);
 
@@ -238,7 +300,12 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     // otherwise a config reload per ACP run would leak a child every time
     const changed = await mcpTools(fixtureCfg("renamed"));
     expect(changed.tools).not.toBe(first.tools);
-    const res = await changed.tools.get("mcp")!.run({ server: "renamed", tool: "echo", arguments: { message: "r" } }, {} as never);
+    const res = await changed.tools
+      .get("mcp")!
+      .run(
+        { server: "renamed", tool: "echo", arguments: { message: "r" } },
+        {} as never,
+      );
     expect(res).toEqual({ ok: true, output: "echo: r" });
     await Bun.sleep(200);
     expect(fixtureProcs()).toBe(before);
@@ -259,7 +326,14 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     // than a Map of tools whose transport is dead
     const second = await mcpTools(fixtureCfg());
     expect(second.tools).not.toBe(first.tools);
-    expect(await second.tools.get("mcp")!.run({ server: "fix", tool: "echo", arguments: { message: "again" } }, {} as never)).toEqual({
+    expect(
+      await second.tools
+        .get("mcp")!
+        .run(
+          { server: "fix", tool: "echo", arguments: { message: "again" } },
+          {} as never,
+        ),
+    ).toEqual({
       ok: true,
       output: "echo: again",
     });
@@ -278,7 +352,9 @@ describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
     // and the prompt roster is derived from this map, so the mcp tool is described
     // to the model with no prompt-side work
     const { buildSystemPrompt } = await import("../src/loop/prompt.ts");
-    const prompt = buildSystemPrompt({ tools: [...tools.values()].map((t) => t.def) });
+    const prompt = buildSystemPrompt({
+      tools: [...tools.values()].map((t) => t.def),
+    });
     expect(prompt).toContain("mcp");
   }, 30_000);
 });
@@ -309,7 +385,8 @@ describe("closeMcp: a wedged server must not hang shutdown", () => {
     expect(took).toBeLessThan(10_000);
     // the wedged server's child was force-killed, not left behind
     await Bun.sleep(100); // signal delivery
-    const alive = Bun.spawnSync(["kill", "-0", String(child.pid)]).exitCode === 0;
+    const alive =
+      Bun.spawnSync(["kill", "-0", String(child.pid)]).exitCode === 0;
     expect(alive).toBe(false);
   }, 30_000);
 
@@ -331,7 +408,8 @@ describe("closeMcp: a wedged server must not hang shutdown", () => {
     // reaped — either way ESRCH must be swallowed, not thrown. Signal delivery
     // is async, so give the kernel a beat before probing liveness.
     await Bun.sleep(100);
-    const alive = Bun.spawnSync(["kill", "-0", String(child.pid)]).exitCode === 0;
+    const alive =
+      Bun.spawnSync(["kill", "-0", String(child.pid)]).exitCode === 0;
     expect(alive).toBe(false);
   });
 });

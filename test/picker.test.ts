@@ -111,14 +111,22 @@ describe("picker verbs", () => {
   test("delete arms a confirm, y fires it, anything else keeps the list", () => {
     const p = new Picker(rows("a", "b"), ALL);
     expect(p.key({ name: "x", ctrl: true })).toBeNull();
-    expect(p.pendingConfirm()).toEqual({ action: "delete", id: "a", label: "a" });
+    expect(p.pendingConfirm()).toEqual({
+      action: "delete",
+      id: "a",
+      label: "a",
+    });
     expect(p.footer()).toMatch(/cannot be undone/);
     expect(p.key({ ch: "y" })).toEqual({ kind: "delete", id: "a" });
     expect(p.pendingConfirm()).toBeNull();
 
     // a stray key disarms without closing the picker or moving the selection
     p.key({ name: "x", ctrl: true }); // re-arm (selection never moved)
-    expect(p.pendingConfirm()).toEqual({ action: "delete", id: "a", label: "a" });
+    expect(p.pendingConfirm()).toEqual({
+      action: "delete",
+      id: "a",
+      label: "a",
+    });
     p.key({ ch: "D" }); // a stray key while armed: disarms, never fires, never types
     expect(p.pendingConfirm()).toBeNull();
     expect(p.key({ name: "down" })).toBeNull();
@@ -139,7 +147,10 @@ describe("picker verbs", () => {
   });
 
   test("the current session cannot be armed for deletion", () => {
-    const p = new Picker([{ id: "live", cells: ["live"], search: "live", current: true }], ALL);
+    const p = new Picker(
+      [{ id: "live", cells: ["live"], search: "live", current: true }],
+      ALL,
+    );
     expect(p.key({ name: "x", ctrl: true })).toBeNull();
     expect(p.pendingConfirm()).toBeNull();
   });
@@ -151,7 +162,12 @@ describe("picker verbs", () => {
     const p = new Picker(
       [
         { id: "s-one", cells: [" 1", "s-one"], search: "s-one" },
-        { id: "s-two", cells: [" 2", "s-two"], search: "s-two", label: 's-two "fix the login bug"' },
+        {
+          id: "s-two",
+          cells: [" 2", "s-two"],
+          search: "s-two",
+          label: 's-two "fix the login bug"',
+        },
       ],
       ALL,
     );
@@ -169,7 +185,10 @@ describe("picker verbs", () => {
 });
 
 describe("picker custom input rows", () => {
-  const withInput = (): PickerRow[] => [...rows("a", "b"), { id: "other", cells: ["other…"], search: "other", input: true }];
+  const withInput = (): PickerRow[] => [
+    ...rows("a", "b"),
+    { id: "other", cells: ["other…"], search: "other", input: true },
+  ];
 
   test("enter on an input row opens a box instead of choosing the row", () => {
     const p = new Picker(withInput(), ALL);
@@ -190,7 +209,11 @@ describe("picker custom input rows", () => {
     expect(p.enteringValue()).toBe("hi x");
     expect(p.filter()).toBe(""); // the same keys would have been a query
     expect(p.visible().map((r) => r.id)).toEqual(["a", "b", "other"]);
-    expect(p.key({ name: "return" })).toEqual({ kind: "input", id: "other", value: "hi x" });
+    expect(p.key({ name: "return" })).toEqual({
+      kind: "input",
+      id: "other",
+      value: "hi x",
+    });
     expect(p.enteringValue()).toBeNull();
   });
 
@@ -204,7 +227,11 @@ describe("picker custom input rows", () => {
 
     p.key({ name: "return" }); // box again
     p.key({ ch: "x" });
-    expect(p.key({ name: "return" })).toEqual({ kind: "input", id: "other", value: "x" });
+    expect(p.key({ name: "return" })).toEqual({
+      kind: "input",
+      id: "other",
+      value: "x",
+    });
   });
 
   test("escape leaves the box but not the picker; ctrl+c still quits", () => {
@@ -274,7 +301,10 @@ describe("picker rows and window", () => {
   });
 
   test("window keeps the selection visible and never over-runs the list", () => {
-    const p = new Picker(rows(...Array.from({ length: 20 }, (_, i) => `r${i}`)), ALL);
+    const p = new Picker(
+      rows(...Array.from({ length: 20 }, (_, i) => `r${i}`)),
+      ALL,
+    );
     let w = p.window(5);
     expect(w.rows).toHaveLength(5);
     expect(w.offset).toBe(0);

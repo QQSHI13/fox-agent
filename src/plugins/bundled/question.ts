@@ -20,7 +20,11 @@ export const questionDef: ToolDef = {
   parameters: {
     type: "object",
     properties: {
-      title: { type: "string", description: "Short heading shown above all questions, e.g. 'Auth approach'" },
+      title: {
+        type: "string",
+        description:
+          "Short heading shown above all questions, e.g. 'Auth approach'",
+      },
       questions: {
         type: "array",
         minItems: 1,
@@ -29,9 +33,21 @@ export const questionDef: ToolDef = {
         items: {
           type: "object",
           properties: {
-            key: { type: "string", description: "answers-map key you read in the result, e.g. 'approach'" },
-            label: { type: "string", description: "the question text, e.g. 'Session storage: keep SQLite or move to files?'" },
-            type: { type: "string", enum: ["select", "text"], description: "select = pick one option; text = free text line" },
+            key: {
+              type: "string",
+              description:
+                "answers-map key you read in the result, e.g. 'approach'",
+            },
+            label: {
+              type: "string",
+              description:
+                "the question text, e.g. 'Session storage: keep SQLite or move to files?'",
+            },
+            type: {
+              type: "string",
+              enum: ["select", "text"],
+              description: "select = pick one option; text = free text line",
+            },
             options: {
               type: "array",
               minItems: 2,
@@ -39,15 +55,31 @@ export const questionDef: ToolDef = {
               items: {
                 type: "object",
                 properties: {
-                  value: { type: "string", description: "what the answer map gets" },
-                  label: { type: "string", description: "what the user sees (defaults to value)" },
+                  value: {
+                    type: "string",
+                    description: "what the answer map gets",
+                  },
+                  label: {
+                    type: "string",
+                    description: "what the user sees (defaults to value)",
+                  },
                 },
                 required: ["value"],
               },
             },
-            initial: { type: "string", description: "select: value to start on; text: prefill" },
-            secret: { type: "boolean", description: "text only: mask typed characters (keys, tokens)" },
-            allowEmpty: { type: "boolean", description: "default true; false makes an empty answer stay on the question" },
+            initial: {
+              type: "string",
+              description: "select: value to start on; text: prefill",
+            },
+            secret: {
+              type: "boolean",
+              description: "text only: mask typed characters (keys, tokens)",
+            },
+            allowEmpty: {
+              type: "boolean",
+              description:
+                "default true; false makes an empty answer stay on the question",
+            },
           },
           required: ["key", "label", "type"],
         },
@@ -57,7 +89,10 @@ export const questionDef: ToolDef = {
   },
 };
 
-export async function questionRun(args: any, ctx: import("../../core/tool.ts").ToolContext): Promise<import("../../core/tool.ts").ToolResult> {
+export async function questionRun(
+  args: any,
+  ctx: import("../../core/tool.ts").ToolContext,
+): Promise<import("../../core/tool.ts").ToolResult> {
   if (!ctx.ui) {
     return fail(
       "error: no interactive UI on this host (headless run) — no one can answer. Decide yourself using the context you have and say which assumption you made.",
@@ -72,13 +107,25 @@ export async function questionRun(args: any, ctx: import("../../core/tool.ts").T
     secret?: boolean;
     allowEmpty?: boolean;
   }[] = args?.questions;
-  if (!args?.title || typeof args.title !== "string" || !Array.isArray(qs) || qs.length === 0) {
-    return fail("error: title (string) and questions (non-empty array) are required");
+  if (
+    !args?.title ||
+    typeof args.title !== "string" ||
+    !Array.isArray(qs) ||
+    qs.length === 0
+  ) {
+    return fail(
+      "error: title (string) and questions (non-empty array) are required",
+    );
   }
   if (qs.length > 6) return fail("error: at most 6 questions per call");
   for (const q of qs) {
-    if (!q.key || !q.label || (q.type !== "select" && q.type !== "text")) return fail(`error: question '${q.key}' needs key, label, type`);
-    if (q.type === "select" && (!Array.isArray(q.options) || q.options.length < 2)) return fail(`error: select question '${q.key}' needs >= 2 options`);
+    if (!q.key || !q.label || (q.type !== "select" && q.type !== "text"))
+      return fail(`error: question '${q.key}' needs key, label, type`);
+    if (
+      q.type === "select" &&
+      (!Array.isArray(q.options) || q.options.length < 2)
+    )
+      return fail(`error: select question '${q.key}' needs >= 2 options`);
   }
 
   // Map onto UiSteps. Selects get the "other…" escape hatch: the model listing
@@ -90,7 +137,10 @@ export async function questionRun(args: any, ctx: import("../../core/tool.ts").T
           key: q.key,
           label: q.label,
           kind: "select" as const,
-          options: (q.options ?? []).map((o) => ({ value: o.value, label: o.label ?? o.value })),
+          options: (q.options ?? []).map((o) => ({
+            value: o.value,
+            label: o.label ?? o.value,
+          })),
           custom: true,
           initial: q.initial,
           allowEmpty: false,
@@ -106,11 +156,17 @@ export async function questionRun(args: any, ctx: import("../../core/tool.ts").T
   );
 
   const answers = await ctx.ui.wizard(args.title, steps);
-  if (!answers) return fail("cancelled: the user dismissed the questions — treat this as 'do not proceed with the asked decision'");
+  if (!answers)
+    return fail(
+      "cancelled: the user dismissed the questions — treat this as 'do not proceed with the asked decision'",
+    );
   // A "custom" answer is raw text the user typed in place of the list; pass it
   // through as-is (the sentinel itself never becomes an answer — core/ui.ts
   // swaps it for the typed value before resolving).
-  const lines = qs.map((q) => `${q.key}: ${answers[q.key] === undefined ? "(no answer)" : answers[q.key]}`);
+  const lines = qs.map(
+    (q) =>
+      `${q.key}: ${answers[q.key] === undefined ? "(no answer)" : answers[q.key]}`,
+  );
   return ok(lines.join("\n"));
 }
 

@@ -46,7 +46,8 @@ function prov(model: string): ProviderConfig {
 
 describe("host api live config", () => {
   test("updateHostApiConfig swaps the config/provider the same api object reads", async () => {
-    const { installHostApi, updateHostApiConfig } = await import("../src/gateway/host.ts");
+    const { installHostApi, updateHostApiConfig } =
+      await import("../src/gateway/host.ts");
     const cfgA = await loadCfg("model-a");
     const cfgB = await loadCfg("model-b");
 
@@ -65,7 +66,8 @@ describe("host api live config", () => {
   });
 
   test("closures read the live provider after a reload", async () => {
-    const { installHostApi, updateHostApiConfig } = await import("../src/gateway/host.ts");
+    const { installHostApi, updateHostApiConfig } =
+      await import("../src/gateway/host.ts");
     const cfgA = await loadCfg("model-a");
     const cfgB = await loadCfg("model-b");
 

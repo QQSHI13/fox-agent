@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,7 +29,10 @@ describe("saveGlobalConfig", () => {
   test("keys the caller does not pass survive — /theme alone must not erase the key", async () => {
     const { saveGlobalConfig } = await import("../src/core/config.ts");
     const path = join(dir, "global.toml");
-    writeFileSync(path, `provider = "openai-compatible"\napiKey = "sk-live"\nbaseUrl = "https://api.example.com/v1"\nmodel = "m1"\n\ntheme = "default"\n\n[providers.x]\nformat = "anthropic"\n`);
+    writeFileSync(
+      path,
+      `provider = "openai-compatible"\napiKey = "sk-live"\nbaseUrl = "https://api.example.com/v1"\nmodel = "m1"\n\ntheme = "default"\n\n[providers.x]\nformat = "anthropic"\n`,
+    );
     saveGlobalConfig({ theme: "dracula" }, path);
     const out = readFileSync(path, "utf8");
     expect(out).toContain('theme = "dracula"');
@@ -43,7 +52,9 @@ describe("saveGlobalConfig", () => {
     expect(out).toContain('model = "m2"');
     expect(out).not.toContain('model = "m1"');
     saveGlobalConfig({ theme: "nord" }, join(dir, "global3.toml"));
-    expect(readFileSync(join(dir, "global3.toml"), "utf8")).toContain('theme = "nord"');
+    expect(readFileSync(join(dir, "global3.toml"), "utf8")).toContain(
+      'theme = "nord"',
+    );
   });
 
   test("the file it writes is 0600 — it holds apiKeys, and the .bak holds the previous one", async () => {
@@ -63,14 +74,18 @@ describe("saveGlobalConfig", () => {
   test("writers default to the effective config file, never the real home", async () => {
     // regression: saveGlobalConfig/saveProviderProfile defaulted to the real
     // global path, so a process that read FOX_AGENT_CONFIG wrote home instead
-    const { saveGlobalConfig, saveProviderProfile } = await import("../src/core/config.ts");
+    const { saveGlobalConfig, saveProviderProfile } =
+      await import("../src/core/config.ts");
     const target = join(dir, "env.toml");
     const prev = process.env.FOX_AGENT_CONFIG;
     process.env.FOX_AGENT_CONFIG = target;
     try {
       saveGlobalConfig({ model: "m-env" });
       expect(readFileSync(target, "utf8")).toContain('model = "m-env"');
-      saveProviderProfile("p1", { format: "openai-compatible", baseUrl: "https://x/v1" });
+      saveProviderProfile("p1", {
+        format: "openai-compatible",
+        baseUrl: "https://x/v1",
+      });
       expect(readFileSync(target, "utf8")).toContain("[providers.p1]");
     } finally {
       if (prev === undefined) delete process.env.FOX_AGENT_CONFIG;
@@ -91,7 +106,14 @@ describe("config cascade", () => {
 
   test("env overrides defaults; claude model sniffs anthropic provider", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
-    const cfg = loadConfig({ cwd: projectDir }, { FOX_AGENT_MODEL: "claude-sonnet-4", FOX_AGENT_API_KEY: "k", FOX_AGENT_MAX_STEPS: "12" });
+    const cfg = loadConfig(
+      { cwd: projectDir },
+      {
+        FOX_AGENT_MODEL: "claude-sonnet-4",
+        FOX_AGENT_API_KEY: "k",
+        FOX_AGENT_MAX_STEPS: "12",
+      },
+    );
     expect(cfg.model).toBe("claude-sonnet-4");
     expect(cfg.provider).toBe("anthropic");
     expect(cfg.maxSteps).toBe(12);
@@ -109,13 +131,22 @@ args = ["-y", "@modelcontextprotocol/server-fs"]
 `,
     );
     const { loadConfig } = await import("../src/core/config.ts");
-    const withEnv = loadConfig({ cwd: projectDir }, { FOX_AGENT_MODEL: "gpt-4o", FOX_AGENT_API_KEY: "k" });
+    const withEnv = loadConfig(
+      { cwd: projectDir },
+      { FOX_AGENT_MODEL: "gpt-4o", FOX_AGENT_API_KEY: "k" },
+    );
     expect(withEnv.model).toBe("gpt-4o"); // env outranks project file
-    const withoutEnv = loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" });
+    const withoutEnv = loadConfig(
+      { cwd: projectDir },
+      { FOX_AGENT_API_KEY: "k" },
+    );
     expect(withoutEnv.model).toBe("kimi-k2"); // project fills when env silent
     expect(withoutEnv.maxSteps).toBe(7);
     expect(withoutEnv.mcpServers.fs.command).toBe("npx");
-    expect(withoutEnv.mcpServers.fs.args).toEqual(["-y", "@modelcontextprotocol/server-fs"]);
+    expect(withoutEnv.mcpServers.fs.args).toEqual([
+      "-y",
+      "@modelcontextprotocol/server-fs",
+    ]);
   });
 
   test("[mcpServers.*] accepts a remote url (+headers) as well as a local command", async () => {
@@ -132,9 +163,16 @@ command = "some-mcp-server"
     const { loadConfig } = await import("../src/core/config.ts");
     const cfg = loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" });
     // one entry is one transport: url means remote, command means stdio
-    expect(cfg.mcpServers.remote).toEqual({ url: "https://mcp.example.com/v1", headers: { Authorization: "Bearer t" } });
+    expect(cfg.mcpServers.remote).toEqual({
+      url: "https://mcp.example.com/v1",
+      headers: { Authorization: "Bearer t" },
+    });
     expect(cfg.mcpServers.remote.command).toBeUndefined();
-    expect(cfg.mcpServers.local).toEqual({ command: "some-mcp-server", args: undefined, env: undefined });
+    expect(cfg.mcpServers.local).toEqual({
+      command: "some-mcp-server",
+      args: undefined,
+      env: undefined,
+    });
     expect(cfg.warnings).toHaveLength(0);
   });
 
@@ -150,7 +188,11 @@ args = ["--oops"]
     const { loadConfig } = await import("../src/core/config.ts");
     const cfg = loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" });
     expect(cfg.mcpServers.broken).toBeUndefined();
-    expect(cfg.warnings.some((w) => w.includes("mcpServers.broken") && w.includes("command"))).toBe(true);
+    expect(
+      cfg.warnings.some(
+        (w) => w.includes("mcpServers.broken") && w.includes("command"),
+      ),
+    ).toBe(true);
   });
 
   test("[agents.*] tables become delegation targets; 'default' cannot be rebound", async () => {
@@ -169,7 +211,11 @@ command = "not-fox"
     );
     const { loadConfig } = await import("../src/core/config.ts");
     const cfg = loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" });
-    expect(cfg.agents.helper).toEqual({ command: "some-other-agent", args: ["--acp"], env: undefined });
+    expect(cfg.agents.helper).toEqual({
+      command: "some-other-agent",
+      args: ["--acp"],
+      env: undefined,
+    });
     // a table with no command is skipped, exactly like a malformed mcpServers entry
     expect(cfg.agents.broken).toBeUndefined();
     // "default" is fox-agent delegating to itself, synthesized at call time; letting a
@@ -199,13 +245,18 @@ args = ["--acp"]
     // DEFAULTS holds one shared object per table and applyTable writes into it, so
     // reusing the reference would carry a project's agents into every later load
     // in the process — and `fox --acp` loads config per run.
-    writeFileSync(join(projectDir, "fox-agent.toml"), `[agents.helper]\ncommand = "x"\n`);
+    writeFileSync(
+      join(projectDir, "fox-agent.toml"),
+      `[agents.helper]\ncommand = "x"\n`,
+    );
     const clean = join(dir, "clean");
     mkdirSync(clean, { recursive: true });
     const { loadConfig } = await import("../src/core/config.ts");
     loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" });
     // `clean` is a sibling of `proj`, so findUp cannot reach proj/fox-agent.toml
-    expect(loadConfig({ cwd: clean }, { FOX_AGENT_API_KEY: "k" }).agents).toEqual({});
+    expect(
+      loadConfig({ cwd: clean }, { FOX_AGENT_API_KEY: "k" }).agents,
+    ).toEqual({});
   });
 
   test("[lsp.*] tables configure language servers; unusable entries are skipped", async () => {
@@ -243,11 +294,16 @@ extensions = [".ex"]
 
   test("lsp entries do not leak between loads, and diagnostics can be turned off", async () => {
     // same shared-DEFAULTS hazard as agents: `fox --acp` loads config per run
-    writeFileSync(join(projectDir, "fox-agent.toml"), `diagnostics = false\n[lsp.gopls]\ncommand = "gopls"\nextensions = [".go"]\n`);
+    writeFileSync(
+      join(projectDir, "fox-agent.toml"),
+      `diagnostics = false\n[lsp.gopls]\ncommand = "gopls"\nextensions = [".go"]\n`,
+    );
     const clean = join(dir, "clean2");
     mkdirSync(clean, { recursive: true });
     const { loadConfig } = await import("../src/core/config.ts");
-    expect(loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" }).diagnostics).toBe(false);
+    expect(
+      loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k" }).diagnostics,
+    ).toBe(false);
     const next = loadConfig({ cwd: clean }, { FOX_AGENT_API_KEY: "k" });
     expect(next.lsp).toEqual({});
     expect(next.diagnostics).toBe(true); // on by default
@@ -256,10 +312,20 @@ extensions = [".ex"]
   test("FOX_AGENT_DIAGNOSTICS turns diagnostics off without touching a config file", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     for (const v of ["0", "false", "no", "NO", " false "]) {
-      expect(loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k", FOX_AGENT_DIAGNOSTICS: v }).diagnostics).toBe(false);
+      expect(
+        loadConfig(
+          { cwd: projectDir },
+          { FOX_AGENT_API_KEY: "k", FOX_AGENT_DIAGNOSTICS: v },
+        ).diagnostics,
+      ).toBe(false);
     }
     // anything else means on — an unset-but-present var must not silently disable it
-    expect(loadConfig({ cwd: projectDir }, { FOX_AGENT_API_KEY: "k", FOX_AGENT_DIAGNOSTICS: "1" }).diagnostics).toBe(true);
+    expect(
+      loadConfig(
+        { cwd: projectDir },
+        { FOX_AGENT_API_KEY: "k", FOX_AGENT_DIAGNOSTICS: "1" },
+      ).diagnostics,
+    ).toBe(true);
   });
 
   test("explicit override beats everything + AGENTS.md discovery", async () => {
@@ -267,7 +333,10 @@ extensions = [".ex"]
     const sub = join(projectDir, "deep", "deeper");
     mkdirSync(sub, { recursive: true });
     const { loadConfig } = await import("../src/core/config.ts");
-    const cfg = loadConfig({ cwd: sub, model: "override-x" }, { FOX_AGENT_MODEL: "gpt-4o" });
+    const cfg = loadConfig(
+      { cwd: sub, model: "override-x" },
+      { FOX_AGENT_MODEL: "gpt-4o" },
+    );
     expect(cfg.model).toBe("override-x");
     expect(cfg.projectInstructions).toContain("be terse");
   });
@@ -287,7 +356,9 @@ extensions = [".ex"]
     expect(cfg.projectInstructions).toContain(join(projectDir, "AGENTS.md"));
     expect(cfg.projectInstructions).toContain(join(sub, "CLAUDE.md"));
     // nearest last, so the most local instructions get the final word
-    expect(cfg.projectInstructions.indexOf("root rules")).toBeLessThan(cfg.projectInstructions.indexOf("package rules"));
+    expect(cfg.projectInstructions.indexOf("root rules")).toBeLessThan(
+      cfg.projectInstructions.indexOf("package rules"),
+    );
   });
 
   test("byte-identical files are included once (AGENTS.md/CLAUDE.md pairing)", async () => {
@@ -316,7 +387,10 @@ extensions = [".ex"]
   test("global config is found and outranked by the project file", async () => {
     const globalPath = join(dir, "global.toml");
     writeFileSync(globalPath, 'model = "from-global"\nretryLimit = 9\n');
-    writeFileSync(join(projectDir, "fox-agent.toml"), 'model = "from-project"\n');
+    writeFileSync(
+      join(projectDir, "fox-agent.toml"),
+      'model = "from-project"\n',
+    );
     const { loadConfig } = await import("../src/core/config.ts");
     const cfg = loadConfig({ cwd: projectDir, configPath: globalPath }, {});
     expect(cfg.model).toBe("from-project");
@@ -324,7 +398,10 @@ extensions = [".ex"]
   });
 
   test("fox-agent.toml is discovered walking up from a nested cwd", async () => {
-    writeFileSync(join(projectDir, "fox-agent.toml"), 'model = "found-upward"\n');
+    writeFileSync(
+      join(projectDir, "fox-agent.toml"),
+      'model = "found-upward"\n',
+    );
     const sub = join(projectDir, "a", "b", "c");
     mkdirSync(sub, { recursive: true });
     const { loadConfig } = await import("../src/core/config.ts");
@@ -354,11 +431,16 @@ describe("config failures are loud", () => {
     writeFileSync(globalPath, "this is not = = toml\n");
     const { loadConfig } = await import("../src/core/config.ts");
     const { ConfigError } = await import("../src/core/errors.ts");
-    expect(() => loadConfig({ cwd: projectDir, configPath: globalPath }, {})).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({ cwd: projectDir, configPath: globalPath }, {}),
+    ).toThrow(ConfigError);
   });
 
   test("a leftover .fox.json is reported, not silently ignored", async () => {
-    writeFileSync(join(projectDir, ".fox.json"), JSON.stringify({ model: "kimi-k2" }));
+    writeFileSync(
+      join(projectDir, ".fox.json"),
+      JSON.stringify({ model: "kimi-k2" }),
+    );
     const { loadConfig } = await import("../src/core/config.ts");
     const { ConfigError } = await import("../src/core/errors.ts");
     expect(() => loadConfig({ cwd: projectDir }, {})).toThrow(ConfigError);
@@ -371,7 +453,10 @@ describe("config failures are loud", () => {
   });
 
   test("a fox-agent.toml beside a stale .fox.json wins with no complaint", async () => {
-    writeFileSync(join(projectDir, ".fox.json"), JSON.stringify({ model: "old" }));
+    writeFileSync(
+      join(projectDir, ".fox.json"),
+      JSON.stringify({ model: "old" }),
+    );
     writeFileSync(join(projectDir, "fox-agent.toml"), 'model = "new"\n');
     const { loadConfig } = await import("../src/core/config.ts");
     expect(loadConfig({ cwd: projectDir }, {}).model).toBe("new");
@@ -383,7 +468,9 @@ describe("config failures are loud", () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const { ConfigError } = await import("../src/core/errors.ts");
     const missing = join(dir, "not-there.toml");
-    expect(() => loadConfig({ cwd: projectDir, configPath: missing }, {})).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({ cwd: projectDir, configPath: missing }, {}),
+    ).toThrow(ConfigError);
     try {
       loadConfig({ cwd: projectDir, configPath: missing }, {});
     } catch (e) {
@@ -400,12 +487,19 @@ describe("config failures are loud", () => {
 
   test("unknown keys and a non-URL baseUrl warn instead of failing silently", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
-    writeFileSync(join(projectDir, "fox-agent.toml"), 'baseUrl = "not-a-url"\nmaxStep = 5\nmodel = "m1"\n');
+    writeFileSync(
+      join(projectDir, "fox-agent.toml"),
+      'baseUrl = "not-a-url"\nmaxStep = 5\nmodel = "m1"\n',
+    );
     const cfg = loadConfig({ cwd: projectDir }, {});
     expect(cfg.model).toBe("m1");
     // bad baseUrl ignored, default kept
     expect(cfg.baseUrl).toBe("https://api.openai.com/v1");
-    expect(cfg.warnings.some((w) => w.includes("unknown key 'maxStep'"))).toBe(true);
-    expect(cfg.warnings.some((w) => w.includes("not an http(s) URL"))).toBe(true);
+    expect(cfg.warnings.some((w) => w.includes("unknown key 'maxStep'"))).toBe(
+      true,
+    );
+    expect(cfg.warnings.some((w) => w.includes("not an http(s) URL"))).toBe(
+      true,
+    );
   });
 });

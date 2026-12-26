@@ -2,7 +2,14 @@ import { describe, expect, test, beforeEach, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportSession, importSession } from "../src/store/transfer.ts";
-import { createSession, appendMessage, setRefTitle, getSession, allMessages, closeAll } from "../src/store/db.ts";
+import {
+  createSession,
+  appendMessage,
+  setRefTitle,
+  getSession,
+  allMessages,
+  closeAll,
+} from "../src/store/db.ts";
 import { ensureLayout } from "../src/core/paths.ts";
 import { zipSync } from "../src/store/zip.ts";
 
@@ -31,7 +38,11 @@ afterAll(() => {
 describe("session export/import", () => {
   test("export then import restores a working session", async () => {
     const s = createSession("/tmp/proj-a", "test-model");
-    appendMessage(s.id, { role: "user", content: "hello from device A", tokens: 4 });
+    appendMessage(s.id, {
+      role: "user",
+      content: "hello from device A",
+      tokens: 4,
+    });
     appendMessage(s.id, { role: "assistant", content: "hi back", tokens: 3 });
     setRefTitle(s.id, "transfer title");
 
@@ -84,6 +95,8 @@ describe("session export/import", () => {
   });
 
   test("export refuses an unknown session", () => {
-    expect(() => exportSession("nope123", undefined, "test")).toThrow(/no session/);
+    expect(() => exportSession("nope123", undefined, "test")).toThrow(
+      /no session/,
+    );
   });
 });

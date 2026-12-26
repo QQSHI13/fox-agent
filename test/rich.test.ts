@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { diffFenceLine, jsonSegs, statusSegs, pathSegs, wordDiff, ansiSegs } from "../src/tui/highlight.ts";
+import {
+  diffFenceLine,
+  jsonSegs,
+  statusSegs,
+  pathSegs,
+  wordDiff,
+  ansiSegs,
+} from "../src/tui/highlight.ts";
 import { renderMarkdown, type MdState } from "../src/tui/markdown.ts";
 import { Screen } from "../src/tui/screen.ts";
 
@@ -11,7 +18,8 @@ function splitParse(text: string, cutAt: number) {
   return [...a, ...b];
 }
 
-const flat = (rows: { t?: string }[][]) => rows.map((r) => r.map((s) => s.t ?? "").join("")).join("\n");
+const flat = (rows: { t?: string }[][]) =>
+  rows.map((r) => r.map((s) => s.t ?? "").join("")).join("\n");
 
 describe("markdown inline: strikethrough, links, images", () => {
   test("~~strike~~ renders struck text without the tildes", () => {
@@ -38,13 +46,16 @@ describe("markdown inline: strikethrough, links, images", () => {
   test("inline features compose with bold and code", () => {
     const rows = renderMarkdown("**bold ~~struck~~** and `code` [l](u)");
     expect(flat(rows)).toBe("bold struck and code l");
-    expect(rows[0].some((s) => s.bold && s.strike && s.t === "struck")).toBe(true);
+    expect(rows[0].some((s) => s.bold && s.strike && s.t === "struck")).toBe(
+      true,
+    );
     expect(rows[0].find((s) => s.t === "code")?.fg).toBeDefined();
     expect(rows[0].find((s) => s.t === "l")?.href).toBe("u");
   });
 
   test("incremental parse is unchanged by the new inline rules", () => {
-    const doc = "a ~~b~~ [c](https://d.e) ![f](https://g.h)\n\n```ts\nconst x = 1;\n```\n\ntail ~~z~~";
+    const doc =
+      "a ~~b~~ [c](https://d.e) ![f](https://g.h)\n\n```ts\nconst x = 1;\n```\n\ntail ~~z~~";
     const whole = flat(renderMarkdown(doc));
     let at = -1;
     while ((at = doc.indexOf("\n", at + 1)) >= 0) {
@@ -102,7 +113,9 @@ describe("rich tool-output tinting", () => {
 
   test("jsonSegs: keys, strings, numbers, literals", () => {
     const segs = jsonSegs('{"k": "v", "n": 7, "b": true}');
-    const byText = Object.fromEntries(segs.filter((s) => s.fg).map((s) => [s.t, s.fg]));
+    const byText = Object.fromEntries(
+      segs.filter((s) => s.fg).map((s) => [s.t, s.fg]),
+    );
     expect(byText['"k"']).toBeDefined();
     expect(byText['"v"']).toBeDefined();
     expect(byText["7"]).toBeDefined();
@@ -113,7 +126,9 @@ describe("rich tool-output tinting", () => {
   test("statusSegs: PASS/FAIL/WARN get their own colors, other words stay plain", () => {
     const segs = statusSegs("tests 12 PASS 3 FAIL")!;
     expect(segs).not.toBeNull();
-    const byText = Object.fromEntries(segs.filter((s) => s.fg).map((s) => [s.t, s.fg]));
+    const byText = Object.fromEntries(
+      segs.filter((s) => s.fg).map((s) => [s.t, s.fg]),
+    );
     expect(byText["PASS"]).toBeDefined();
     expect(byText["FAIL"]).toBeDefined();
     expect(byText["PASS"]).not.toBe(byText["FAIL"]);
@@ -152,7 +167,9 @@ describe("rich tool-output tinting", () => {
   });
 
   test("ansiSegs: 256-palette and truecolor codes translate", () => {
-    const segs = ansiSegs("\x1b[38;5;9mbright red\x1b[0m | \x1b[38;2;0;200;0mgreen\x1b[0m");
+    const segs = ansiSegs(
+      "\x1b[38;5;9mbright red\x1b[0m | \x1b[38;2;0;200;0mgreen\x1b[0m",
+    );
     expect(flat([segs])).toBe("bright red | green");
     expect(segs.find((s) => s.t === "bright red")?.fg).toBeDefined();
     expect(segs.find((s) => s.t === "green")?.fg).toBe("#00c800");
@@ -203,7 +220,12 @@ describe("Screen: strike and OSC 8 hrefs", () => {
   test("an href seg emits an OSC 8 open before and close after the text", () => {
     const scr = new Screen(new FakeTerm() as any);
     scr.resize(24, 1);
-    scr.text(0, 0, "ab", scr.sgr({ fg: "#ffffff", href: "https://example.com" }));
+    scr.text(
+      0,
+      0,
+      "ab",
+      scr.sgr({ fg: "#ffffff", href: "https://example.com" }),
+    );
     scr.text(2, 0, "cd", scr.sgr({ fg: "#ffffff" }));
     scr.flush();
     const buf = (scr as any).term.buf as string;
@@ -218,6 +240,8 @@ describe("Screen: strike and OSC 8 hrefs", () => {
     scr.flush();
     const buf = (scr as any).term.buf as string;
     expect(buf).toContain("\x1b]8;;https://x.y\x1b\\");
-    expect(buf.indexOf("\x1b]8;;https://x.y\x1b\\")).toBeLessThan(buf.lastIndexOf("\x1b]8;;\x1b\\"));
+    expect(buf.indexOf("\x1b]8;;https://x.y\x1b\\")).toBeLessThan(
+      buf.lastIndexOf("\x1b]8;;\x1b\\"),
+    );
   });
 });

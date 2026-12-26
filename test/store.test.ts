@@ -23,21 +23,47 @@ afterEach(() => {
 
 describe("store", () => {
   test("auto-titles session from first user message", async () => {
-    const { createSession, appendMessage, getSession } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, getSession } =
+      await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
     expect(getSession(s.id)!.title).toBeNull();
-    appendMessage(s.id, { parent_id: null, role: "user", content: "fix the login bug in auth.ts please", tokens: 8 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "fix the login bug in auth.ts please",
+      tokens: 8,
+    });
     expect(getSession(s.id)!.title).toBe("fix the login bug in auth.ts please");
   });
 
   test("fork copies messages and ops up to a marker", async () => {
-    const { createSession, appendMessage, appendOps, forkSession, allMessages, allOps } = await import(
-      "../src/store/db.ts"
-    );
+    const {
+      createSession,
+      appendMessage,
+      appendOps,
+      forkSession,
+      allMessages,
+      allOps,
+    } = await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 1 });
-    const m2 = appendMessage(s.id, { parent_id: null, role: "assistant", content: "two", tokens: 1 });
-    const m3 = appendMessage(s.id, { parent_id: null, role: "user", content: "three", tokens: 1 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "one",
+      tokens: 1,
+    });
+    const m2 = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "two",
+      tokens: 1,
+    });
+    const m3 = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "three",
+      tokens: 1,
+    });
     appendOps(s.id, [{ kind: "replace", id: m2.seq, content: "two!" }]);
 
     const fork = forkSession(s.id, m2.seq)!;
@@ -48,28 +74,58 @@ describe("store", () => {
   });
 
   test("forking the same session twice does not collide on message ids", async () => {
-    const { createSession, appendMessage, forkSession, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, forkSession, allMessages } =
+      await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 1 });
-    appendMessage(s.id, { parent_id: null, role: "assistant", content: "two", tokens: 1 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "one",
+      tokens: 1,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "two",
+      tokens: 1,
+    });
 
     // regression: ids used to be copied verbatim, so the second fork threw
     // "UNIQUE constraint failed: messages.id"
     const f1 = forkSession(s.id)!;
     const f2 = forkSession(s.id)!;
     expect(f1.id).not.toBe(f2.id);
-    expect(allMessages(f1.id).map((m: any) => m.content)).toEqual(["one", "two"]);
-    expect(allMessages(f2.id).map((m: any) => m.content)).toEqual(["one", "two"]);
+    expect(allMessages(f1.id).map((m: any) => m.content)).toEqual([
+      "one",
+      "two",
+    ]);
+    expect(allMessages(f2.id).map((m: any) => m.content)).toEqual([
+      "one",
+      "two",
+    ]);
     // and no id is shared between the two forks or the source
-    const ids = [s.id, f1.id, f2.id].flatMap((id) => allMessages(id).map((m: any) => m.id));
+    const ids = [s.id, f1.id, f2.id].flatMap((id) =>
+      allMessages(id).map((m: any) => m.id),
+    );
     expect(new Set(ids).size).toBe(ids.length);
   });
 
   test("fork of a fork works and keeps parent_id inside its own session", async () => {
-    const { createSession, appendMessage, forkSession, allMessages } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, forkSession, allMessages } =
+      await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
-    const a = appendMessage(s.id, { parent_id: null, role: "user", content: "a", tokens: 1 });
-    appendMessage(s.id, { parent_id: a.id, role: "assistant", content: "b", tokens: 1 });
+    const a = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "a",
+      tokens: 1,
+    });
+    appendMessage(s.id, {
+      parent_id: a.id,
+      role: "assistant",
+      content: "b",
+      tokens: 1,
+    });
 
     const f1 = forkSession(s.id)!;
     const f2 = forkSession(f1.id)!;
@@ -84,11 +140,27 @@ describe("store", () => {
   });
 
   test("fork main ref points at the last copied message, not the first", async () => {
-    const { createSession, appendMessage, forkSession, getRef } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, forkSession, getRef } =
+      await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
-    appendMessage(s.id, { parent_id: null, role: "user", content: "one", tokens: 1 });
-    const m2 = appendMessage(s.id, { parent_id: null, role: "assistant", content: "two", tokens: 1 });
-    appendMessage(s.id, { parent_id: null, role: "user", content: "three", tokens: 1 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "one",
+      tokens: 1,
+    });
+    const m2 = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "two",
+      tokens: 1,
+    });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "three",
+      tokens: 1,
+    });
 
     const fork = forkSession(s.id, m2.seq)!;
     expect(getRef(fork.id)).toBe(`${fork.id}:${m2.seq}`);
@@ -98,45 +170,78 @@ describe("store", () => {
     const { createSession, kvSet, kvGet } = await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
     kvSet(s.id, "todos", [{ content: "a", status: "pending" }]);
-    expect(kvGet<any[]>(s.id, "todos")).toEqual([{ content: "a", status: "pending" }]);
+    expect(kvGet<any[]>(s.id, "todos")).toEqual([
+      { content: "a", status: "pending" },
+    ]);
     kvSet(s.id, "todos", []);
     expect(kvGet<any[]>(s.id, "todos")).toEqual([]);
     expect(kvGet(s.id, "missing")).toBeNull();
   });
 
   test("undo of replace restores original content via appended op", async () => {
-    const { createSession, appendMessage, appendOps, undoLastOp } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, undoLastOp } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
     const s = createSession("/w", "m1");
-    const m = appendMessage(s.id, { parent_id: null, role: "assistant", content: "truth", tokens: 2 });
+    const m = appendMessage(s.id, {
+      parent_id: null,
+      role: "assistant",
+      content: "truth",
+      tokens: 2,
+    });
     appendOps(s.id, [{ kind: "replace", id: m.seq, content: "lie" }]);
-    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.content).toBe("lie");
+    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.content).toBe(
+      "lie",
+    );
     const desc = undoLastOp(s.id);
     expect(desc).toContain("restored original content");
-    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.content).toBe("truth");
+    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.content).toBe(
+      "truth",
+    );
   });
 
   test("undo toggles delete/restore symmetrically", async () => {
-    const { createSession, appendMessage, appendOps, undoLastOp } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, appendOps, undoLastOp } =
+      await import("../src/store/db.ts");
     const { projectView } = await import("../src/context/view.ts");
     const s = createSession("/w", "m1");
-    const m = appendMessage(s.id, { parent_id: null, role: "user", content: "x", tokens: 1 });
+    const m = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "x",
+      tokens: 1,
+    });
     appendOps(s.id, [{ kind: "delete", ids: [m.seq] }]);
     undoLastOp(s.id);
-    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.deleted).toBe(false);
+    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.deleted).toBe(
+      false,
+    );
     undoLastOp(s.id); // undoes the restore -> hidden again
-    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.deleted).toBe(true);
+    expect(projectView(s.id).find((n) => n.msg.seq === m.seq)!.deleted).toBe(
+      true,
+    );
   });
 });
 
 describe("session recency", () => {
   test("updated_at tracks the last append and is projected on every read", async () => {
-    const { createSession, appendMessage, getSession, listSessions, latestSessionFor } = await import("../src/store/db.ts");
+    const {
+      createSession,
+      appendMessage,
+      getSession,
+      listSessions,
+      latestSessionFor,
+    } = await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
     const born = getSession(s.id)!;
     expect(born.updated_at).toBe(born.created_at);
 
-    appendMessage(s.id, { parent_id: null, role: "user", content: "later", tokens: 1 });
+    appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "later",
+      tokens: 1,
+    });
     const after = getSession(s.id)!;
     expect(after.updated_at).toBeGreaterThanOrEqual(after.created_at);
     // the column existed and was maintained for a long time while every read
@@ -146,27 +251,49 @@ describe("session recency", () => {
   });
 
   test("listings rank by last use, not by birth", async () => {
-    const { createSession, appendMessage, listSessions, latestSessionFor } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, listSessions, latestSessionFor } =
+      await import("../src/store/db.ts");
     const old = createSession("/w", "m1");
     const fresh = createSession("/w", "m1"); // created later, never touched
     expect(listSessions()[0].id).toBe(fresh.id);
 
     // work in the older one: "latest" has to mean this now, or /sessions and
     // `fox -c` offer up a session the user has never typed into
-    appendMessage(old.id, { parent_id: null, role: "user", content: "hi", tokens: 1 });
+    appendMessage(old.id, {
+      parent_id: null,
+      role: "user",
+      content: "hi",
+      tokens: 1,
+    });
     expect(listSessions()[0].id).toBe(old.id);
     expect(listSessions(10, "/w")[0].id).toBe(old.id);
     expect(latestSessionFor("/w")!.id).toBe(old.id);
   });
 
   test("a session whose .db file was deleted vanishes from listings and the index", async () => {
-    const { createSession, appendMessage, listSessions, latestSessionFor, getSession } = await import("../src/store/db.ts");
+    const {
+      createSession,
+      appendMessage,
+      listSessions,
+      latestSessionFor,
+      getSession,
+    } = await import("../src/store/db.ts");
     const { sessionDbPath } = await import("../src/core/paths.ts");
     const { rmSync } = await import("node:fs");
     const live = createSession("/w", "m1");
     const ghost = createSession("/w", "m1");
-    appendMessage(ghost.id, { parent_id: null, role: "user", content: "remember me", tokens: 1 });
-    appendMessage(live.id, { parent_id: null, role: "user", content: "still here", tokens: 1 });
+    appendMessage(ghost.id, {
+      parent_id: null,
+      role: "user",
+      content: "remember me",
+      tokens: 1,
+    });
+    appendMessage(live.id, {
+      parent_id: null,
+      role: "user",
+      content: "still here",
+      tokens: 1,
+    });
 
     // user deletes the file by hand — the index row used to list it forever
     rmSync(sessionDbPath(ghost.id));
@@ -181,13 +308,19 @@ describe("session recency", () => {
     // `latestSessionFor` used to try exactly TWO rows and then give up, so two
     // hand-deleted session files made `fox -c` report "no previous session"
     // while live ones were still listed below them.
-    const { createSession, appendMessage, listSessions, latestSessionFor } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, listSessions, latestSessionFor } =
+      await import("../src/store/db.ts");
     const { sessionDbPath } = await import("../src/core/paths.ts");
     const { rmSync } = await import("node:fs");
     const live = createSession("/w", "m1");
     // work in the live one BEFORE the ghosts are created, so both ghosts sort
     // above it and the lookup has to walk past them
-    appendMessage(live.id, { parent_id: null, role: "user", content: "latest work", tokens: 1 });
+    appendMessage(live.id, {
+      parent_id: null,
+      role: "user",
+      content: "latest work",
+      tokens: 1,
+    });
     const ghost1 = createSession("/w", "m1");
     const ghost2 = createSession("/w", "m1");
     rmSync(sessionDbPath(ghost1.id));
@@ -214,28 +347,47 @@ describe("session recency", () => {
     // deleted rather than merely off the page — `fox ls` and the picker agreed
     // with the lie because they shared the same limit
     const ids = Array.from({ length: 60 }, () => createSession("/w", "m1").id);
-    expect(listSessions().map((s) => s.id)).toEqual(listSessions(0).map((s) => s.id));
+    expect(listSessions().map((s) => s.id)).toEqual(
+      listSessions(0).map((s) => s.id),
+    );
     expect(listSessions().length).toBe(60);
     // 0 (and anything non-positive) means "no limit", never "no rows"
     expect(listSessions(-1).length).toBe(60);
     // an explicit positive limit is still honored, and is a page of the same order
-    expect(listSessions(50).map((s) => s.id)).toEqual(listSessions().slice(0, 50).map((s) => s.id));
+    expect(listSessions(50).map((s) => s.id)).toEqual(
+      listSessions()
+        .slice(0, 50)
+        .map((s) => s.id),
+    );
     // every id is reachable by index through the unlimited default
     const resolved = new Set(ids.map((_, i) => listSessions()[i].id));
     expect(resolved.size).toBe(60);
   });
 
   test("a fork enters the list at the top, not at its parent's age", async () => {
-    const { createSession, appendMessage, forkSession, getSession, listSessions } = await import("../src/store/db.ts");
+    const {
+      createSession,
+      appendMessage,
+      forkSession,
+      getSession,
+      listSessions,
+    } = await import("../src/store/db.ts");
     const src = createSession("/w", "m1");
-    appendMessage(src.id, { parent_id: null, role: "user", content: "a", tokens: 1 });
+    appendMessage(src.id, {
+      parent_id: null,
+      role: "user",
+      content: "a",
+      tokens: 1,
+    });
     const other = createSession("/w", "m1");
     const fork = forkSession(src.id)!;
     const row = getSession(fork.id)!;
     // copying the parent's timestamps would bury a brand-new fork under
     // sessions the user has not touched since
     expect(row.updated_at).toBeGreaterThanOrEqual(row.created_at);
-    expect(row.created_at).toBeGreaterThanOrEqual(getSession(other.id)!.created_at);
+    expect(row.created_at).toBeGreaterThanOrEqual(
+      getSession(other.id)!.created_at,
+    );
     expect(listSessions()[0].id).toBe(fork.id);
   });
 
@@ -249,7 +401,9 @@ describe("session recency", () => {
     const { indexDbPath } = await import("../src/core/paths.ts");
     const idx = new Database(indexDbPath());
     const names = idx
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sessions'")
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sessions'",
+      )
       .all()
       .map((r: any) => r.name);
     idx.close();
@@ -262,7 +416,12 @@ describe("open session handles", () => {
   test("a held handle for a pinned session is still usable after the cache overflows", async () => {
     const db = await import("../src/store/db.ts");
     const live = db.createSession("/w", "m1");
-    db.appendMessage(live.id, { parent_id: null, role: "user", content: "start", tokens: 1 });
+    db.appendMessage(live.id, {
+      parent_id: null,
+      role: "user",
+      content: "start",
+      tokens: 1,
+    });
     db.pinSession(live.id);
 
     // The hazard is not `appendMessage` — that goes through sessionDb and
@@ -273,10 +432,15 @@ describe("open session handles", () => {
     const held = db.sessionDb(live.id);
 
     // the picker reads usage for every session, far more than the cache holds
-    for (let i = 0; i < 20; i++) db.sessionUsage(db.createSession("/w", "m1").id);
+    for (let i = 0; i < 20; i++)
+      db.sessionUsage(db.createSession("/w", "m1").id);
 
-    expect(() => held.prepare("SELECT COUNT(*) AS n FROM messages").get()).not.toThrow();
-    expect(held.prepare("SELECT COUNT(*) AS n FROM messages").get()).toEqual({ n: 1 });
+    expect(() =>
+      held.prepare("SELECT COUNT(*) AS n FROM messages").get(),
+    ).not.toThrow();
+    expect(held.prepare("SELECT COUNT(*) AS n FROM messages").get()).toEqual({
+      n: 1,
+    });
   });
 
   test("an unpinned held handle is closed by the overflow, which is why pinning exists", async () => {
@@ -284,9 +448,15 @@ describe("open session handles", () => {
     // close the handle, so the test above is not passing for some other reason
     const db = await import("../src/store/db.ts");
     const s = db.createSession("/w", "m1");
-    db.appendMessage(s.id, { parent_id: null, role: "user", content: "start", tokens: 1 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "start",
+      tokens: 1,
+    });
     const held = db.sessionDb(s.id);
-    for (let i = 0; i < 20; i++) db.sessionUsage(db.createSession("/w", "m1").id);
+    for (let i = 0; i < 20; i++)
+      db.sessionUsage(db.createSession("/w", "m1").id);
     expect(() => held.prepare("SELECT 1").get()).toThrow();
     // but the store itself is unharmed: sessionDb reopens on the next call
     expect(db.allMessages(s.id)).toHaveLength(1);
@@ -297,9 +467,15 @@ describe("open session handles", () => {
     // eviction in the middle would abort the fork
     const db = await import("../src/store/db.ts");
     const src = db.createSession("/w", "m1");
-    db.appendMessage(src.id, { parent_id: null, role: "user", content: "a", tokens: 1 });
+    db.appendMessage(src.id, {
+      parent_id: null,
+      role: "user",
+      content: "a",
+      tokens: 1,
+    });
     db.pinSession(src.id);
-    for (let i = 0; i < 20; i++) db.sessionUsage(db.createSession("/w", "m1").id);
+    for (let i = 0; i < 20; i++)
+      db.sessionUsage(db.createSession("/w", "m1").id);
     const fork = db.forkSession(src.id);
     expect(fork).toBeTruthy();
     expect(db.allMessages(fork!.id)).toHaveLength(1);
@@ -312,7 +488,8 @@ describe("open session handles", () => {
     const held = db.sessionDb(s.id);
     db.unpinSession(s.id);
     // unpinSession evicts immediately when the cache is already over the cap
-    for (let i = 0; i < 20; i++) db.sessionUsage(db.createSession("/w", "m1").id);
+    for (let i = 0; i < 20; i++)
+      db.sessionUsage(db.createSession("/w", "m1").id);
     expect(() => held.prepare("SELECT 1").get()).toThrow();
     expect(db.getSession(s.id)).toBeTruthy();
   });
@@ -340,7 +517,8 @@ describe("open session handles", () => {
     const held = db.sessionDb(live.id);
     const other = db.createSession("/w", "m1");
     const otherHeld = db.sessionDb(other.id);
-    for (let i = 0; i < 20; i++) db.sessionUsage(db.createSession("/w", "m1").id);
+    for (let i = 0; i < 20; i++)
+      db.sessionUsage(db.createSession("/w", "m1").id);
     expect(() => held.prepare("SELECT 1").get()).not.toThrow();
     expect(() => otherHeld.prepare("SELECT 1").get()).toThrow();
   });
@@ -355,14 +533,16 @@ describe("open session handles", () => {
       db.pinSession(s.id);
       held.push({ id: s.id, d: db.sessionDb(s.id) });
     }
-    for (const h of held) expect(() => h.d.prepare("SELECT 1").get()).not.toThrow();
+    for (const h of held)
+      expect(() => h.d.prepare("SELECT 1").get()).not.toThrow();
     for (const h of held) db.unpinSession(h.id);
   });
 });
 
 describe("index usage totals", () => {
   test("recordUsage maintains running totals on the index row", async () => {
-    const { createSession, recordUsage, getSession } = await import("../src/store/db.ts");
+    const { createSession, recordUsage, getSession } =
+      await import("../src/store/db.ts");
     const s = createSession("/w", "m1");
     expect(getSession(s.id)!.prompt_tokens).toBe(0);
     expect(getSession(s.id)!.cached_tokens).toBe(0);
@@ -381,18 +561,28 @@ describe("index usage totals", () => {
     t.recordUsage(s.id, null, 100, 10, 80);
     // session file and index row must agree — the status bar reads one, /usage
     // the other, and a hit rate computed from two different sums is a bug
-    expect(t.sessionUsage(s.id)).toEqual({ prompt: 200, completion: 20, cached: 140 });
+    expect(t.sessionUsage(s.id)).toEqual({
+      prompt: 200,
+      completion: 20,
+      cached: 140,
+    });
     expect(t.getSession(s.id)!.cached_tokens).toBe(140);
     expect(t.lastPromptTokens(s.id)).toBe(100); // untouched by the cache column
     // cached never exceeds what was billed as input
-    expect(t.sessionUsage(s.id).cached).toBeLessThanOrEqual(t.sessionUsage(s.id).prompt);
+    expect(t.sessionUsage(s.id).cached).toBeLessThanOrEqual(
+      t.sessionUsage(s.id).prompt,
+    );
   });
 
   test("recordUsage with no cache detail counts zero, not a hole", async () => {
     const t = await import("../src/store/db.ts");
     const s = t.createSession("/w", "m1");
     t.recordUsage(s.id, null, 100, 10); // 4-arg callers are legitimate: no cache info
-    expect(t.sessionUsage(s.id)).toEqual({ prompt: 100, completion: 10, cached: 0 });
+    expect(t.sessionUsage(s.id)).toEqual({
+      prompt: 100,
+      completion: 10,
+      cached: 0,
+    });
     expect(t.getSession(s.id)!.cached_tokens).toBe(0);
   });
 
@@ -403,7 +593,11 @@ describe("index usage totals", () => {
     t.recordUsage(s.id, null, 42, 7, 30);
 
     // simulate a row written before the index carried totals
-    t.indexDb().prepare("UPDATE sessions SET prompt_tokens = NULL, completion_tokens = NULL, cached_tokens = NULL WHERE id = ?").run(s.id);
+    t.indexDb()
+      .prepare(
+        "UPDATE sessions SET prompt_tokens = NULL, completion_tokens = NULL, cached_tokens = NULL WHERE id = ?",
+      )
+      .run(s.id);
     expect(sessionList().find((it) => it.id === s.id)!.tokens).toBe(49); // backfilled from the session file
     const row = t.getSession(s.id)!; // and written back: the next listing does no reopen
     expect(row.prompt_tokens).toBe(42);
@@ -414,7 +608,12 @@ describe("index usage totals", () => {
   test("a fork starts with zeroed totals even when the source has history", async () => {
     const t = await import("../src/store/db.ts");
     const s = t.createSession("/w", "m1");
-    t.appendMessage(s.id, { parent_id: null, role: "user", content: "hi", tokens: 1 });
+    t.appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: "hi",
+      tokens: 1,
+    });
     t.recordUsage(s.id, null, 100, 10);
     const fork = t.forkSession(s.id)!;
     expect(t.getSession(fork.id)!.prompt_tokens).toBe(0);

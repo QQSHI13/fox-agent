@@ -18,12 +18,14 @@ export const restartPlugin: FoxPlugin = {
   commands: [
     {
       name: "/restart",
-      description: "restart fox-agent in place, keeping the session (picks up a rebuilt binary)",
+      description:
+        "restart fox-agent in place, keeping the session (picks up a rebuilt binary)",
       run: (_arg, ctx) => {
         if (!canRestart()) {
           return {
             handled: true,
-            output: "restart is only available in the TUI — from a script, relaunch fox yourself",
+            output:
+              "restart is only available in the TUI — from a script, relaunch fox yourself",
           };
         }
         const refusal = requestRestart(ctx.sessionId);

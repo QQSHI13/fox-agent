@@ -35,8 +35,14 @@ export interface Rate {
 /** Catalog rate for a model id, or null when the catalog doesn't price it. */
 export function rateFor(model: string): Rate | null {
   const c = lookupCatalogModel(model)?.cost;
-  if (!c || typeof c.input !== "number" || typeof c.output !== "number") return null;
-  return { input: c.input, output: c.output, cacheRead: c.cache_read, cacheWrite: c.cache_write };
+  if (!c || typeof c.input !== "number" || typeof c.output !== "number")
+    return null;
+  return {
+    input: c.input,
+    output: c.output,
+    cacheRead: c.cache_read,
+    cacheWrite: c.cache_write,
+  };
 }
 
 /** Session cost in USD from stored token totals x catalog rates. Null = no rate. */
@@ -49,7 +55,9 @@ export function sessionCost(sessionId: string, model: string): number | null {
   const cached = Math.min(u.cached, u.prompt);
   const fresh = u.prompt - cached;
   const cachedRate = r.cacheRead ?? r.input;
-  return (fresh * r.input + cached * cachedRate + u.completion * r.output) / 1e6;
+  return (
+    (fresh * r.input + cached * cachedRate + u.completion * r.output) / 1e6
+  );
 }
 
 function fmt(usd: number): string {
@@ -141,7 +149,8 @@ export function costSegment(sessionId: string): string | null {
   const cached = Math.min(row.cached_tokens ?? 0, prompt);
   const fresh = prompt - cached;
   const cachedRate = r.cacheRead ?? r.input;
-  const usd = (fresh * r.input + cached * cachedRate + completion * r.output) / 1e6;
+  const usd =
+    (fresh * r.input + cached * cachedRate + completion * r.output) / 1e6;
   return usd === 0 ? null : fmt(usd);
 }
 

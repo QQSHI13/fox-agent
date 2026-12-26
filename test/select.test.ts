@@ -69,7 +69,10 @@ describe("orderSel + selRangeForRow", () => {
   });
 
   test("a right-to-left drag on one row still orders by column", () => {
-    expect(orderSel({ row: 1, col: 9 }, { row: 1, col: 2 })).toEqual([{ row: 1, col: 2 }, { row: 1, col: 9 }]);
+    expect(orderSel({ row: 1, col: 9 }, { row: 1, col: 2 })).toEqual([
+      { row: 1, col: 2 },
+      { row: 1, col: 9 },
+    ]);
   });
 
   test("rows outside the selection get no range", () => {
@@ -82,17 +85,23 @@ describe("orderSel + selRangeForRow", () => {
 
   test("middle rows of a multi-row selection are covered end to end", () => {
     const cells = rowCells(row("hello world"));
-    expect(selRangeForRow(3, { row: 2, col: 4 }, { row: 4, col: 1 }, cells)).toEqual({ from: 0, to: 10 });
+    expect(
+      selRangeForRow(3, { row: 2, col: 4 }, { row: 4, col: 1 }, cells),
+    ).toEqual({ from: 0, to: 10 });
   });
 
   test("a range is clamped to what the row actually paints", () => {
     // dragging off the right edge of a short row must not select past its text
     const cells = rowCells(row("hi"));
-    expect(selRangeForRow(1, { row: 1, col: 0 }, { row: 1, col: 400 }, cells)).toEqual({ from: 0, to: 1 });
+    expect(
+      selRangeForRow(1, { row: 1, col: 0 }, { row: 1, col: 400 }, cells),
+    ).toEqual({ from: 0, to: 1 });
   });
 
   test("an empty row inside a selection yields no range", () => {
-    expect(selRangeForRow(2, { row: 1, col: 0 }, { row: 3, col: 0 }, rowCells([]))).toBeNull();
+    expect(
+      selRangeForRow(2, { row: 1, col: 0 }, { row: 3, col: 0 }, rowCells([])),
+    ).toBeNull();
   });
 
   test("a middle row stops at its text, not at the padding that aligns it", () => {
@@ -118,14 +127,20 @@ describe("orderSel + selRangeForRow", () => {
     const cells = rowCells(row("hello        ")); // 5 chars, padded to 13
     const r = selRangeForRow(2, { row: 1, col: 0 }, { row: 3, col: 0 }, cells)!;
     expect(r.to).toBe(4); // 'o' — not 12
-    expect(cells.text.slice(cells.start[r.from], cells.end[r.to])).toBe("hello");
+    expect(cells.text.slice(cells.start[r.from], cells.end[r.to])).toBe(
+      "hello",
+    );
   });
 
   test("the highlight range and the copied text agree on every row", () => {
     // the invariant behind the fix: what the painter lights and what the
     // clipboard receives must be the same characters. Selecting the whole span
     // (col 0 to a column past every line's end) is the case that broke.
-    const rows = [row("first line   "), row("  padded middle     "), row("last   ")];
+    const rows = [
+      row("first line   "),
+      row("  padded middle     "),
+      row("last   "),
+    ];
     const a = { row: 0, col: 0 };
     const b = { row: 2, col: 999 };
     const copiedLines = extractSelection(rows, a, b).split("\n");
@@ -134,7 +149,9 @@ describe("orderSel + selRangeForRow", () => {
       const range = selRangeForRow(r, a, b, cells);
       expect(range).not.toBeNull();
       // the painted span, with the same trailing trim extraction applies
-      const painted = cells.text.slice(cells.start[range!.from], cells.end[range!.to]).replace(/[ \t]+$/, "");
+      const painted = cells.text
+        .slice(cells.start[range!.from], cells.end[range!.to])
+        .replace(/[ \t]+$/, "");
       // extraction also trims leading blanks on the FIRST line it emits
       expect(copiedLines[r].trimStart()).toBe(painted.trimStart());
     });
@@ -143,17 +160,29 @@ describe("orderSel + selRangeForRow", () => {
   test("the drag endpoint on the final row is still respected", () => {
     // clamping to content must not also clamp a deliberate mid-line endpoint
     const cells = rowCells(row("hello world    "));
-    expect(selRangeForRow(0, { row: 0, col: 0 }, { row: 0, col: 4 }, cells)).toEqual({ from: 0, to: 4 });
+    expect(
+      selRangeForRow(0, { row: 0, col: 0 }, { row: 0, col: 4 }, cells),
+    ).toEqual({ from: 0, to: 4 });
     // and dragging past the content on the final row stops at the content
-    expect(selRangeForRow(0, { row: 0, col: 0 }, { row: 0, col: 40 }, cells)).toEqual({ from: 0, to: 10 });
+    expect(
+      selRangeForRow(0, { row: 0, col: 0 }, { row: 0, col: 40 }, cells),
+    ).toEqual({ from: 0, to: 10 });
   });
 
   test("a row of only whitespace inside a span highlights nothing", () => {
     // padding-only rows used to light up as a full-width bar
     const cells = rowCells(row("        "));
-    expect(selRangeForRow(2, { row: 1, col: 0 }, { row: 3, col: 0 }, cells)).toBeNull();
+    expect(
+      selRangeForRow(2, { row: 1, col: 0 }, { row: 3, col: 0 }, cells),
+    ).toBeNull();
     // ...and it still contributes a blank line to the copy, which is correct
-    expect(extractSelection([row("a"), row("        "), row("b")], { row: 0, col: 0 }, { row: 2, col: 0 })).toBe("a\n\nb");
+    expect(
+      extractSelection(
+        [row("a"), row("        "), row("b")],
+        { row: 0, col: 0 },
+        { row: 2, col: 0 },
+      ),
+    ).toBe("a\n\nb");
   });
 
   test("wide characters are not mistaken for whitespace at the clamp", () => {
@@ -165,21 +194,32 @@ describe("orderSel + selRangeForRow", () => {
 });
 
 describe("extractSelection", () => {
-  const rows = [row("first line"), row("second line"), row(""), row("fourth line")];
+  const rows = [
+    row("first line"),
+    row("second line"),
+    row(""),
+    row("fourth line"),
+  ];
 
   test("a single-row selection is inclusive of both endpoints", () => {
     // dragging over "irst" must yield "irst" — an exclusive end would drop the
     // last character the user watched highlight
-    expect(extractSelection(rows, { row: 0, col: 1 }, { row: 0, col: 4 })).toBe("irst");
+    expect(extractSelection(rows, { row: 0, col: 1 }, { row: 0, col: 4 })).toBe(
+      "irst",
+    );
   });
 
   test("a multi-row selection takes the tail, the whole middle, then the head", () => {
-    expect(extractSelection(rows, { row: 0, col: 6 }, { row: 1, col: 5 })).toBe("line\nsecond");
+    expect(extractSelection(rows, { row: 0, col: 6 }, { row: 1, col: 5 })).toBe(
+      "line\nsecond",
+    );
   });
 
   test("a blank row inside the span survives as a blank line", () => {
     // paragraph breaks are content; collapsing them changes the pasted text
-    expect(extractSelection(rows, { row: 1, col: 0 }, { row: 3, col: 5 })).toBe("second line\n\nfourth");
+    expect(extractSelection(rows, { row: 1, col: 0 }, { row: 3, col: 5 })).toBe(
+      "second line\n\nfourth",
+    );
   });
 
   test("a backwards drag yields the same text", () => {
@@ -191,32 +231,46 @@ describe("extractSelection", () => {
   test("wide characters come back whole", () => {
     const wide = [row("日本語です")];
     // cells 0..3 cover exactly the first two characters
-    expect(extractSelection(wide, { row: 0, col: 0 }, { row: 0, col: 3 })).toBe("日本");
+    expect(extractSelection(wide, { row: 0, col: 0 }, { row: 0, col: 3 })).toBe(
+      "日本",
+    );
     // landing on a continuation cell still yields the whole character
-    expect(extractSelection(wide, { row: 0, col: 0 }, { row: 0, col: 2 })).toBe("日本");
+    expect(extractSelection(wide, { row: 0, col: 0 }, { row: 0, col: 2 })).toBe(
+      "日本",
+    );
   });
 
   test("trailing whitespace is dropped per line", () => {
     // wrapping pads rows with spaces; a paste full of invisible trailing
     // whitespace is worse than useless
     const padded = [row("text   "), row("more      ")];
-    expect(extractSelection(padded, { row: 0, col: 0 }, { row: 1, col: 40 })).toBe("text\nmore");
+    expect(
+      extractSelection(padded, { row: 0, col: 0 }, { row: 1, col: 40 }),
+    ).toBe("text\nmore");
   });
 
   test("blank rows at the edges of the drag are trimmed away", () => {
     const withGaps = [row(""), row("body"), row("")];
-    expect(extractSelection(withGaps, { row: 0, col: 0 }, { row: 2, col: 5 })).toBe("body");
+    expect(
+      extractSelection(withGaps, { row: 0, col: 0 }, { row: 2, col: 5 }),
+    ).toBe("body");
   });
 
   test("press and release on one cell selects exactly that cell", () => {
     // app.ts treats this as a click rather than a drag, so it never reaches the
     // clipboard — but the range math must still be sane if it does
-    expect(extractSelection(rows, { row: 1, col: 3 }, { row: 1, col: 3 })).toBe("o");
-    expect(extractSelection([row("")], { row: 0, col: 0 }, { row: 0, col: 0 })).toBe("");
+    expect(extractSelection(rows, { row: 1, col: 3 }, { row: 1, col: 3 })).toBe(
+      "o",
+    );
+    expect(
+      extractSelection([row("")], { row: 0, col: 0 }, { row: 0, col: 0 }),
+    ).toBe("");
   });
 
   test("a selection past the end of the transcript does not throw", () => {
-    expect(extractSelection(rows, { row: 2, col: 0 }, { row: 99, col: 0 })).toBe("fourth line");
+    expect(
+      extractSelection(rows, { row: 2, col: 0 }, { row: 99, col: 0 }),
+    ).toBe("fourth line");
   });
 });
 
@@ -245,7 +299,9 @@ describe("gestureFor: press decides nothing, drag never clicks", () => {
 
   test("release at or beyond the slop is a copy", () => {
     expect(gestureFor("up", press(10, 4), 12, 4)).toEqual({ kind: "copy" });
-    expect(gestureFor("up", { ...press(10, 4), moved: true }, 10, 4)).toEqual({ kind: "copy" });
+    expect(gestureFor("up", { ...press(10, 4), moved: true }, 10, 4)).toEqual({
+      kind: "copy",
+    });
   });
 
   test("release without movement is the click", () => {
@@ -265,7 +321,9 @@ describe("gestureFor: press decides nothing, drag never clicks", () => {
 
   test("a gesture that already moved stays a drag even if it returns home", () => {
     // dragging out and back must not resurrect the click and toggle the item
-    expect(gestureFor("up", { x: 10, y: 4, moved: true }, 10, 4)).toEqual({ kind: "copy" });
+    expect(gestureFor("up", { x: 10, y: 4, moved: true }, 10, 4)).toEqual({
+      kind: "copy",
+    });
   });
 
   test("motion under the slop does not start selecting", () => {
@@ -311,8 +369,14 @@ describe("wordRangeAt: double-click word selection", () => {
 
   test("punctuation is its own class, so a click on '/' selects just it", () => {
     // "open src/app.ts now": segments are words, separators are one-cell runs
-    expect(wordRangeAt(cells("open src/app.ts now"), 6)).toEqual({ from: 5, to: 7 }); // src
-    expect(wordRangeAt(cells("open src/app.ts now"), 8)).toEqual({ from: 8, to: 8 }); // /
+    expect(wordRangeAt(cells("open src/app.ts now"), 6)).toEqual({
+      from: 5,
+      to: 7,
+    }); // src
+    expect(wordRangeAt(cells("open src/app.ts now"), 8)).toEqual({
+      from: 8,
+      to: 8,
+    }); // /
     expect(wordRangeAt(cells("a  b"), 1)).toBeNull();
   });
 

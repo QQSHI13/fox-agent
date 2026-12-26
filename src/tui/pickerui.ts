@@ -31,7 +31,9 @@ export function setPickerWheelStep(n: number): void {
 
 // Same live palette as the app; the picker may be the first UI shown, so honor
 // the configured theme here too (set by pickSession before runPicker).
-const C = liveTheme<"fg" | "dim" | "sel" | "selBg" | "accent" | "warn" | "barBg">({
+const C = liveTheme<
+  "fg" | "dim" | "sel" | "selBg" | "accent" | "warn" | "barBg"
+>({
   dim: "hint",
   sel: "hintSel",
   warn: "error",
@@ -51,7 +53,14 @@ export interface PickerHandlers {
  */
 export async function runPicker(
   rows: PickerRow[],
-  opts: { title: string; allowNew?: boolean; allowDelete?: boolean; allowFork?: boolean; allowAll?: boolean; headers?: string[] },
+  opts: {
+    title: string;
+    allowNew?: boolean;
+    allowDelete?: boolean;
+    allowFork?: boolean;
+    allowAll?: boolean;
+    headers?: string[];
+  },
   handlers: PickerHandlers = {},
 ): Promise<PickerAction> {
   const term: Term = openTerm();
@@ -106,12 +115,25 @@ export async function runPicker(
       screen.fillRow(1, 0, W, S.sel);
       screen.text(1, 1, clip(entered || "type your answer", W - 2), S.sel);
     } else {
-      screen.text(1, 1, clip(q ? `filter: ${q}` : (opts.headers?.join("  ") ?? "type to filter"), W - 2), S.dim);
+      screen.text(
+        1,
+        1,
+        clip(
+          q ? `filter: ${q}` : (opts.headers?.join("  ") ?? "type to filter"),
+          W - 2,
+        ),
+        S.dim,
+      );
     }
 
     const win = picker.window(listH);
     if (!win.rows.length) {
-      screen.text(1, listTop, clip(q ? `no match for "${q}"` : "(nothing here)", W - 2), S.dim);
+      screen.text(
+        1,
+        listTop,
+        clip(q ? `no match for "${q}"` : "(nothing here)", W - 2),
+        S.dim,
+      );
     }
     for (let i = 0; i < win.rows.length; i++) {
       const r = win.rows[i];
@@ -119,12 +141,22 @@ export async function runPicker(
       const on = i === win.selRow;
       if (on) screen.fillRow(y, 0, W, S.sel);
       const mark = r.current ? "*" : on ? "›" : " ";
-      screen.text(1, y, clip(`${mark} ${r.cells.join("  ")}`, W - 2), on ? S.sel : S.base);
+      screen.text(
+        1,
+        y,
+        clip(`${mark} ${r.cells.join("  ")}`, W - 2),
+        on ? S.sel : S.base,
+      );
     }
 
     const confirm = picker.pendingConfirm();
     screen.fillRow(H - 1, 0, W, S.bar);
-    screen.text(1, H - 1, clip(picker.footer(), W - 2), confirm ? S.warn : S.bar);
+    screen.text(
+      1,
+      H - 1,
+      clip(picker.footer(), W - 2),
+      confirm ? S.warn : S.bar,
+    );
   }
 
   let done: ((a: PickerAction) => void) | null = null;
@@ -149,7 +181,8 @@ export async function runPicker(
       // who tilts rather than rolls.
       // one notch = tuiScrollStep rows, same as the transcript; a returned
       // action (delete confirm etc.) ends the repeat early
-      const dir = k.name === "wheelup" || k.name === "wheelleft" ? "up" : "down";
+      const dir =
+        k.name === "wheelup" || k.name === "wheelleft" ? "up" : "down";
       action = null;
       for (let i = 0; i < WHEEL_STEP && !action; i++) {
         action = picker.key({ name: dir });

@@ -64,9 +64,14 @@ export function pageMessages(
   q: PageQuery = {},
 ): { messages: LiteMessage[]; hasMore: boolean } {
   const limit = clampLimit(q.limit);
-  const before = typeof q.before === "number" && Number.isFinite(q.before) ? q.before : undefined;
-  const bounded = before === undefined ? all : all.filter((m) => m.seq < before);
-  if (bounded.length <= limit) return { messages: bounded.slice(), hasMore: false };
+  const before =
+    typeof q.before === "number" && Number.isFinite(q.before)
+      ? q.before
+      : undefined;
+  const bounded =
+    before === undefined ? all : all.filter((m) => m.seq < before);
+  if (bounded.length <= limit)
+    return { messages: bounded.slice(), hasMore: false };
   return { messages: bounded.slice(bounded.length - limit), hasMore: true };
 }
 

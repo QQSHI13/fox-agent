@@ -6,7 +6,14 @@
  * upgrade path, and overwriting a source tree's bin/ would lie about it.
  */
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, renameSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import {
+  createWriteStream,
+  existsSync,
+  renameSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { VERSION } from "./version.ts";
 import { isatty } from "node:tty";
@@ -21,7 +28,18 @@ const BAR_CELLS = 32;
 const GREEN = "\x1b[32m";
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
-const SPINNER = ["\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827", "\u2807", "\u280F"];
+const SPINNER = [
+  "\u280B",
+  "\u2819",
+  "\u2839",
+  "\u2838",
+  "\u283C",
+  "\u2834",
+  "\u2826",
+  "\u2827",
+  "\u2807",
+  "\u280F",
+];
 
 function formatBytes(n: number): string {
   if (n >= 1_073_741_824) return `${(n / 1_073_741_824).toFixed(1)}GB`;
@@ -35,7 +53,13 @@ function drawBar(pct: number, downloaded: string, eta: string): string {
   const empty = BAR_CELLS - filled;
 
   // filled cells green, empty cells dim — all same glyph
-  const bar = GREEN + BAR_GLYPH.repeat(filled) + RESET + DIM + BAR_GLYPH.repeat(empty) + RESET;
+  const bar =
+    GREEN +
+    BAR_GLYPH.repeat(filled) +
+    RESET +
+    DIM +
+    BAR_GLYPH.repeat(empty) +
+    RESET;
 
   const pctStr = `${String(pct).padStart(3)}%`;
   return `\r\x1b[2K  ${bar} ${DIM}${pctStr}${RESET} ${DIM}${downloaded}${RESET}  eta ${DIM}${eta}${RESET}`;
@@ -45,17 +69,29 @@ function drawSpinner(label: string, tick: number): string {
   return `\r\x1b[2K  ${SPINNER[tick % SPINNER.length]} ${label}`;
 }
 
-function showProgress(received: number, total: number, elapsedMs: number, spinnerTick: number): void {
+function showProgress(
+  received: number,
+  total: number,
+  elapsedMs: number,
+  spinnerTick: number,
+): void {
   if (!isatty(2)) return;
   if (total > 0) {
     const pct = Math.min(100, Math.round((received / total) * 100));
     const speed = elapsedMs > 0 ? received / (elapsedMs / 1000) : 0;
     const remaining = total - received;
     const etaSecs = speed > 0 ? Math.round(remaining / speed) : -1;
-    const etaFmt = etaSecs < 0 ? "\u2014" : etaSecs < 60 ? `${etaSecs}s` : `${Math.floor(etaSecs / 60)}m${etaSecs % 60}s`;
+    const etaFmt =
+      etaSecs < 0
+        ? "\u2014"
+        : etaSecs < 60
+          ? `${etaSecs}s`
+          : `${Math.floor(etaSecs / 60)}m${etaSecs % 60}s`;
     process.stderr.write(drawBar(pct, formatBytes(received), etaFmt));
   } else {
-    process.stderr.write(drawSpinner(`downloading ${formatBytes(received)}`, spinnerTick));
+    process.stderr.write(
+      drawSpinner(`downloading ${formatBytes(received)}`, spinnerTick),
+    );
   }
 }
 
@@ -69,21 +105,33 @@ export interface ReleaseInfo {
 
 /** True when running as a compiled single-file executable, not under bun. */
 export function isCompiledBinary(): boolean {
-  return basename(process.execPath) !== "bun" && !/bun([.-]|$)/.test(basename(process.execPath));
+  return (
+    basename(process.execPath) !== "bun" &&
+    !/bun([.-]|$)/.test(basename(process.execPath))
+  );
 }
 
 /** The asset name this platform's binary is published under. Windows is not
  *  published — nothing exercises its PTY/exec/key paths, so shipping it would
  *  be lying about support. */
 export function platformAsset(): string | null {
-  const p = process.platform === "linux" ? "linux" : process.platform === "darwin" ? "darwin" : null;
-  const a = process.arch === "x64" ? "x64" : process.arch === "arm64" ? "arm64" : null;
+  const p =
+    process.platform === "linux"
+      ? "linux"
+      : process.platform === "darwin"
+        ? "darwin"
+        : null;
+  const a =
+    process.arch === "x64" ? "x64" : process.arch === "arm64" ? "arm64" : null;
   return p && a ? `fox-${p}-${a}` : null;
 }
 
 /** API headers: identity always, bearer token when the user provided one. */
 export function githubHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { "User-Agent": `fox-agent/${VERSION}`, Accept: "application/vnd.github+json" };
+  const headers: Record<string, string> = {
+    "User-Agent": `fox-agent/${VERSION}`,
+    Accept: "application/vnd.github+json",
+  };
   // same tokens the gh CLI honors: an authenticated call gets 5,000 req/hour
   // instead of the shared unauthenticated 60
   const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
@@ -93,14 +141,20 @@ export function githubHeaders(): Record<string, string> {
 
 /** Recent releases, newest first, prereleases included. */
 export async function fetchReleases(limit = 10): Promise<ReleaseInfo[]> {
-  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=${limit}`, {
-    headers: githubHeaders(),
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await fetch(
+    `https://api.github.com/repos/${REPO}/releases?per_page=${limit}`,
+    {
+      headers: githubHeaders(),
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
   // unauthenticated API calls share 60 req/hour per IP — on a busy NAT that
   // budget is gone before fox-agent ever runs, and the API answers 403, not
   // 429. Name the fix instead of a bare status.
-  if (res.status === 403) throw new Error("release check failed: HTTP 403 (GitHub API rate limit — set GITHUB_TOKEN or GH_TOKEN to raise it)");
+  if (res.status === 403)
+    throw new Error(
+      "release check failed: HTTP 403 (GitHub API rate limit — set GITHUB_TOKEN or GH_TOKEN to raise it)",
+    );
   if (!res.ok) throw new Error(`release check failed: HTTP ${res.status}`);
   const j = (await res.json()) as {
     tag_name: string;
@@ -113,7 +167,10 @@ export async function fetchReleases(limit = 10): Promise<ReleaseInfo[]> {
     version: r.tag_name.replace(/^v/, ""),
     prerelease: r.prerelease,
     publishedAt: r.published_at.slice(0, 10),
-    assets: r.assets.map((a) => ({ name: a.name, url: a.browser_download_url })),
+    assets: r.assets.map((a) => ({
+      name: a.name,
+      url: a.browser_download_url,
+    })),
   }));
 }
 
@@ -165,8 +222,15 @@ export function promoteBinary(target: string, tmp: string, tag: string): void {
         { cause: restoreErr },
       );
     }
-    try { unlinkSync(tmp); } catch { /* the next attempt writes a fresh one */ }
-    throw new Error(`upgrade could not install ${tag}: ${(e as Error).message} — previous binary restored`, { cause: e });
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* the next attempt writes a fresh one */
+    }
+    throw new Error(
+      `upgrade could not install ${tag}: ${(e as Error).message} — previous binary restored`,
+      { cause: e },
+    );
   }
 }
 
@@ -222,7 +286,10 @@ export interface UpgradeOptions {
  * Pick the target release: an explicit version wins, then newest prerelease
  * for --beta, else newest stable. Returns undefined when nothing qualifies.
  */
-export function pickRelease(releases: ReleaseInfo[], opts: UpgradeOptions = {}): ReleaseInfo | undefined {
+export function pickRelease(
+  releases: ReleaseInfo[],
+  opts: UpgradeOptions = {},
+): ReleaseInfo | undefined {
   if (opts.to) {
     const want = opts.to.replace(/^v/, "");
     return releases.find((r) => r.version === want);
@@ -241,34 +308,58 @@ export async function upgrade(
   onLog: (line: string) => void = () => {},
 ): Promise<{ changed: boolean; version: string }> {
   if (!isCompiledBinary()) {
-    throw new Error("this fox-agent is running from source — upgrade with `git pull && bun run build`");
+    throw new Error(
+      "this fox-agent is running from source — upgrade with `git pull && bun run build`",
+    );
   }
   const asset = platformAsset();
-  if (!asset) throw new Error(`unsupported platform: ${process.platform}/${process.arch}`);
+  if (!asset)
+    throw new Error(
+      `unsupported platform: ${process.platform}/${process.arch}`,
+    );
 
   onLog(`current version: v${VERSION}`);
   const releases = await fetchReleases();
   const rel = pickRelease(releases, opts);
-  if (!rel) throw new Error(opts.to ? `no release '${opts.to}'` : "no suitable release found");
-  onLog(`target: ${rel.tag}${rel.prerelease ? " (beta)" : ""} · published ${rel.publishedAt}`);
-  if (versionCmp(rel.version, VERSION) <= 0 && !opts.to) return { changed: false, version: VERSION };
+  if (!rel)
+    throw new Error(
+      opts.to ? `no release '${opts.to}'` : "no suitable release found",
+    );
+  onLog(
+    `target: ${rel.tag}${rel.prerelease ? " (beta)" : ""} · published ${rel.publishedAt}`,
+  );
+  if (versionCmp(rel.version, VERSION) <= 0 && !opts.to)
+    return { changed: false, version: VERSION };
 
   const bin = rel.assets.find((a) => a.name === asset);
   const sums = rel.assets.find((a) => a.name === "SHA256SUMS");
-  if (!bin || !sums) throw new Error(`release ${rel.tag} has no ${asset} asset — check https://github.com/${REPO}/releases`);
+  if (!bin || !sums)
+    throw new Error(
+      `release ${rel.tag} has no ${asset} asset — check https://github.com/${REPO}/releases`,
+    );
 
   // fetch checksum (must succeed)
   let sumsText: string;
   try {
-    const sumsRes = await fetch(sums.url, { signal: AbortSignal.timeout(15_000) });
+    const sumsRes = await fetch(sums.url, {
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!sumsRes.ok) throw new Error(`HTTP ${sumsRes.status}`);
     sumsText = await sumsRes.text();
   } catch (e) {
-    throw new Error(`could not download checksums — refusing to install unverified binary: ${e}`, { cause: e });
+    throw new Error(
+      `could not download checksums — refusing to install unverified binary: ${e}`,
+      { cause: e },
+    );
   }
 
-  const wantLine = sumsText.split("\n").find((l) => l.trim().endsWith(` ${asset}`));
-  if (!wantLine) throw new Error(`SHA256SUMS has no entry for ${asset} — release ${rel.tag} may be corrupt`);
+  const wantLine = sumsText
+    .split("\n")
+    .find((l) => l.trim().endsWith(` ${asset}`));
+  if (!wantLine)
+    throw new Error(
+      `SHA256SUMS has no entry for ${asset} — release ${rel.tag} may be corrupt`,
+    );
   const expectedHash = wantLine.trim().split(/\s+/)[0];
 
   // check disk space before downloading
@@ -290,8 +381,12 @@ export async function upgrade(
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
-      onLog(`downloading ${asset}…${attempt > 1 ? ` (attempt ${attempt}/${MAX_RETRIES})` : ""}`);
-      const binRes = await fetch(bin.url, { signal: AbortSignal.timeout(120_000) });
+      onLog(
+        `downloading ${asset}…${attempt > 1 ? ` (attempt ${attempt}/${MAX_RETRIES})` : ""}`,
+      );
+      const binRes = await fetch(bin.url, {
+        signal: AbortSignal.timeout(120_000),
+      });
       if (!binRes.ok) throw new Error(`HTTP ${binRes.status}`);
 
       const totalBytes = Number(binRes.headers.get("content-length")) || 0;
@@ -333,7 +428,11 @@ export async function upgrade(
         });
       } catch (e) {
         fd.destroy();
-        try { unlinkSync(tmp); } catch { /* cleanup best-effort */ }
+        try {
+          unlinkSync(tmp);
+        } catch {
+          /* cleanup best-effort */
+        }
         throw e;
       }
 
@@ -344,7 +443,11 @@ export async function upgrade(
       // verify checksum
       const actualHash = hasher.digest("hex");
       if (expectedHash !== actualHash) {
-        try { unlinkSync(tmp); } catch { /* cleanup best-effort */ }
+        try {
+          unlinkSync(tmp);
+        } catch {
+          /* cleanup best-effort */
+        }
         throw new Error(
           `checksum mismatch — refusing to install (got ${actualHash.slice(0, 12)}…)`,
         );
@@ -358,7 +461,9 @@ export async function upgrade(
       // backup back before the error travels to the retry loop.
       promoteBinary(target, tmp, rel.tag);
       ensureAlias();
-      onLog(`installed ${rel.tag} → ${target} (previous kept as .fox-previous)`);
+      onLog(
+        `installed ${rel.tag} → ${target} (previous kept as .fox-previous)`,
+      );
       return { changed: true, version: rel.version };
     } catch (e) {
       lastError = e instanceof Error ? e : new Error(String(e));

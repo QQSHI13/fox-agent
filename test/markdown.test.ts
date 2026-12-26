@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { renderMarkdown, wrapCodeAware, codeGutterRow, type MdState } from "../src/tui/markdown.ts";
+import {
+  renderMarkdown,
+  wrapCodeAware,
+  codeGutterRow,
+  type MdState,
+} from "../src/tui/markdown.ts";
 import { charWidth } from "../src/tui/screen.ts";
 
 /** Parse text as the TUI's incremental stream cache does: settled prefix once, tail with carried state. */
@@ -12,7 +17,8 @@ function splitParse(text: string, cutAt: number) {
   return [...a, ...b];
 }
 
-const flat = (rows: { t?: string }[][]) => rows.map((r) => r.map((s) => s.t ?? "").join("")).join("\n");
+const flat = (rows: { t?: string }[][]) =>
+  rows.map((r) => r.map((s) => s.t ?? "").join("")).join("\n");
 
 describe("markdown incremental parse", () => {
   const doc = [
@@ -50,7 +56,7 @@ describe("markdown incremental parse", () => {
   });
 
   test("an unterminated fence streams line by line without a spurious placeholder", () => {
-    const open = doc.slice(0, doc.indexOf("```") ); // everything before the fence
+    const open = doc.slice(0, doc.indexOf("```")); // everything before the fence
     const withOpen = open + "```ts\n";
     const oneLine = withOpen + "const x = 1;\n";
     // prefix through the opener, tail is the code line
@@ -72,23 +78,37 @@ describe("markdown incremental parse", () => {
 
 describe("tables", () => {
   test("a GFM table renders as a bordered box with a header rule", () => {
-    const rows = renderMarkdown("| name | ctx |\n| --- | --- |\n| foo | 128k |\n| longer | 256k |");
+    const rows = renderMarkdown(
+      "| name | ctx |\n| --- | --- |\n| foo | 128k |\n| longer | 256k |",
+    );
     const text = rows.map((r) => r.map((s) => s.t).join(""));
     expect(text[0]).toBe("│ name   │ ctx  │");
     expect(text[1]).toBe("├────────┼──────┤");
     expect(text[2]).toBe("│ foo    │ 128k │");
     expect(text[3]).toBe("│ longer │ 256k │");
-    expect(rows[0].every((s) => s.bold || !s.t.trim() || s.t.includes("│"))).toBe(true); // header is bold
+    expect(
+      rows[0].every((s) => s.bold || !s.t.trim() || s.t.includes("│")),
+    ).toBe(true); // header is bold
   });
 
   test("separator colons align columns left, center and right", () => {
-    const rows = renderMarkdown("| a | b | c |\n| :--- | :---: | ---: |\n| x | y | z |");
+    const rows = renderMarkdown(
+      "| a | b | c |\n| :--- | :---: | ---: |\n| x | y | z |",
+    );
     const text = rows.map((r) => r.map((s) => s.t).join(""));
     expect(text[2]).toBe("│ x │ y │ z │");
-    const wide = renderMarkdown("| a | b | c |\n| :--- | :---: | ---: |\n| xx | yy | zz |");
-    expect(wide.map((r) => r.map((s) => s.t).join(""))[2]).toBe("│ xx │ yy │ zz │");
-    const padded = renderMarkdown("| aa | bb | cc |\n| ---: | :---: | :--- |\n| x | y | z |");
-    expect(padded.map((r) => r.map((s) => s.t).join(""))[2]).toBe("│  x │ y  │ z  │");
+    const wide = renderMarkdown(
+      "| a | b | c |\n| :--- | :---: | ---: |\n| xx | yy | zz |",
+    );
+    expect(wide.map((r) => r.map((s) => s.t).join(""))[2]).toBe(
+      "│ xx │ yy │ zz │",
+    );
+    const padded = renderMarkdown(
+      "| aa | bb | cc |\n| ---: | :---: | :--- |\n| x | y | z |",
+    );
+    expect(padded.map((r) => r.map((s) => s.t).join(""))[2]).toBe(
+      "│  x │ y  │ z  │",
+    );
   });
 
   test("a list directly under a text line still renders as a list", () => {
@@ -96,11 +116,23 @@ describe("tables", () => {
     // the paragraph gatherer used to swallow those lines and print `- one`
     // literally — the "lists don't render after a bold line" report.
     const viaBold = renderMarkdown("**Steps:**\n- one\n- two");
-    expect(viaBold.map((r) => r.map((s) => s.t).join(""))).toEqual(["Steps:", "• one", "• two"]);
+    expect(viaBold.map((r) => r.map((s) => s.t).join(""))).toEqual([
+      "Steps:",
+      "• one",
+      "• two",
+    ]);
     const viaProse = renderMarkdown("Here is a list:\n* one\n+ two");
-    expect(viaProse.map((r) => r.map((s) => s.t).join(""))).toEqual(["Here is a list:", "• one", "• two"]);
+    expect(viaProse.map((r) => r.map((s) => s.t).join(""))).toEqual([
+      "Here is a list:",
+      "• one",
+      "• two",
+    ]);
     const ordered = renderMarkdown("Steps:\n1. one\n2. two");
-    expect(ordered.map((r) => r.map((s) => s.t).join(""))).toEqual(["Steps:", "1. one", "2. two"]);
+    expect(ordered.map((r) => r.map((s) => s.t).join(""))).toEqual([
+      "Steps:",
+      "1. one",
+      "2. two",
+    ]);
     // a footnote definition may also follow with no blank line
     const fn = renderMarkdown("text[^1] here\n[^1]: the note body");
     expect(fn.some((r) => r.some((s) => s.t === "  [1] "))).toBe(true);
@@ -110,7 +142,10 @@ describe("tables", () => {
     // deliberately NOT a paragraph interrupt: `Text` + `---` must not turn the
     // text into a setext heading or eat the break
     const rows = renderMarkdown("Text\n---");
-    expect(rows.map((r) => r.map((s) => s.t).join(""))).toEqual(["Text", "---"]);
+    expect(rows.map((r) => r.map((s) => s.t).join(""))).toEqual([
+      "Text",
+      "---",
+    ]);
   });
 
   test("a table following a paragraph line is not swallowed into it", () => {
@@ -127,7 +162,9 @@ describe("tables", () => {
     expect(text[2]).toBe("│ 1 │ 2 │");
     // two-dash separators too (`-- | --`), another common model spelling
     const short = renderMarkdown("Name | Qty\n-- | --\nfoo | 3");
-    expect(short.map((r) => r.map((s) => s.t).join(""))[0]).toBe("│ Name │ Qty │");
+    expect(short.map((r) => r.map((s) => s.t).join(""))[0]).toBe(
+      "│ Name │ Qty │",
+    );
   });
 
   test("every composed row fits the caller's width — no shredded gutters", () => {
@@ -144,7 +181,15 @@ describe("tables", () => {
       "| Q1 T/F x4, 5 marks each | ✅ Format predicted exactly. 3 of 4 themes overlapped: (2) conv params vs input size, (3) freezing, (4) Hessian ⇒ descent |",
     ].join("\n");
     const width = (row: { t?: string }[]) =>
-      row.reduce((n, s) => n + [...(s.t ?? "")].reduce((m, ch) => m + charWidth(ch.codePointAt(0)!), 0), 0);
+      row.reduce(
+        (n, s) =>
+          n +
+          [...(s.t ?? "")].reduce(
+            (m, ch) => m + charWidth(ch.codePointAt(0)!),
+            0,
+          ),
+        0,
+      );
 
     for (let W = 60; W <= 160; W++) {
       const rows = renderMarkdown(src, undefined, W);
@@ -175,23 +220,35 @@ describe("task lists", () => {
     expect(rows.length).toBe(1);
     expect(rows[0][0].t).toBe("[x] ");
     expect(rows[0][0].fg).toBeDefined();
-    const body = rows[0].slice(1).map((s) => s.t).join("");
+    const body = rows[0]
+      .slice(1)
+      .map((s) => s.t)
+      .join("");
     expect(body).toBe("fix the login bug");
     // done items recede: dimmed content
-    expect(rows[0].some((s) => s.fg !== undefined && s.t === "fix the login bug")).toBe(true);
+    expect(
+      rows[0].some((s) => s.fg !== undefined && s.t === "fix the login bug"),
+    ).toBe(true);
   });
 
   test("[~] renders an in-flight marker with bold content", () => {
     const rows = renderMarkdown("- [~] migrating the store");
     expect(rows[0][0].t).toBe("[~] ");
     const body = rows[0].slice(1);
-    expect(body.some((s) => s.bold && s.t.includes("migrating the store"))).toBe(true);
+    expect(
+      body.some((s) => s.bold && s.t.includes("migrating the store")),
+    ).toBe(true);
   });
 
   test("[ ] renders an open box with plain content", () => {
     const rows = renderMarkdown("- [ ] write tests first");
     expect(rows[0][0].t).toBe("[.] ");
-    expect(rows[0].slice(1).map((s) => s.t).join("")).toBe("write tests first");
+    expect(
+      rows[0]
+        .slice(1)
+        .map((s) => s.t)
+        .join(""),
+    ).toBe("write tests first");
     expect(rows[0].slice(1).some((s) => s.bold)).toBe(false);
   });
 
@@ -227,7 +284,9 @@ describe("inline formatting", () => {
   });
 
   test("a link label keeps its inline formatting", () => {
-    const rows = renderMarkdown("a [link with **bold** inside](https://x.com) here");
+    const rows = renderMarkdown(
+      "a [link with **bold** inside](https://x.com) here",
+    );
     const boldSeg = rows[0].find((s) => s.t === "bold");
     expect(boldSeg?.bold).toBe(true);
     expect(boldSeg?.href).toBe("https://x.com");
@@ -238,7 +297,9 @@ describe("inline formatting", () => {
     const refRow = rows[0];
     expect(refRow.some((s) => s.t === "[1]" && s.italic)).toBe(true);
     // definition line renders as a receded dim entry
-    const defRow = rows.find((r) => r.some((s) => s.t.includes("the note body")));
+    const defRow = rows.find((r) =>
+      r.some((s) => s.t.includes("the note body")),
+    );
     expect(defRow?.some((s) => s.t === "  [1] ")).toBe(true);
   });
 });
@@ -266,8 +327,10 @@ describe("code fence wrapping", () => {
     const longCode = "x".repeat(60);
     const rows = renderMarkdown("```\n" + longCode + "\n```");
     const codeRow = rows.find((r) => codeGutterRow(r))!;
-    const widthOf = (segs: { t: string }[]) => segs.reduce((n, s) => n + s.t.length, 0);
-    for (const r of wrapCodeAware(codeRow, 20)) expect(widthOf(r)).toBeLessThanOrEqual(20);
+    const widthOf = (segs: { t: string }[]) =>
+      segs.reduce((n, s) => n + s.t.length, 0);
+    for (const r of wrapCodeAware(codeRow, 20))
+      expect(widthOf(r)).toBeLessThanOrEqual(20);
   });
 
   test("a non-code row passes through wrapCodeAware unchanged", () => {

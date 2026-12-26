@@ -8,10 +8,18 @@
  */
 
 /** LSP `DiagnosticSeverity`. 1 is the worst; 4 is a hint. */
-export const SEVERITY = { error: 1, warning: 2, information: 3, hint: 4 } as const;
+export const SEVERITY = {
+  error: 1,
+  warning: 2,
+  information: 3,
+  hint: 4,
+} as const;
 
 export interface Diagnostic {
-  range: { start: { line: number; character: number }; end: { line: number; character: number } };
+  range: {
+    start: { line: number; character: number };
+    end: { line: number; character: number };
+  };
   severity?: number;
   code?: string | number;
   source?: string;
@@ -34,7 +42,12 @@ export function reportable(d: Diagnostic): boolean {
   return sev === SEVERITY.error || sev === SEVERITY.warning;
 }
 
-const LABEL: Record<number, string> = { 1: "error", 2: "warning", 3: "info", 4: "hint" };
+const LABEL: Record<number, string> = {
+  1: "error",
+  2: "warning",
+  3: "info",
+  4: "hint",
+};
 
 /**
  * Render diagnostics as a block appended to an `edit`/`write` result, or null
@@ -45,13 +58,26 @@ const LABEL: Record<number, string> = { 1: "error", 2: "warning", 3: "info", 4: 
  * here. Getting this wrong is invisible in tests that only check for a substring
  * and infuriating in use.
  */
-export function formatDiagnostics(rel: string, server: string, all: Diagnostic[]): string | null {
+export function formatDiagnostics(
+  rel: string,
+  server: string,
+  all: Diagnostic[],
+): string | null {
   const shown = all.filter(reportable);
   if (!shown.length) return null;
-  shown.sort((a, b) => a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character);
-  const errors = shown.filter((d) => (d.severity ?? 1) === SEVERITY.error).length;
+  shown.sort(
+    (a, b) =>
+      a.range.start.line - b.range.start.line ||
+      a.range.start.character - b.range.start.character,
+  );
+  const errors = shown.filter(
+    (d) => (d.severity ?? 1) === SEVERITY.error,
+  ).length;
   const warnings = shown.length - errors;
-  const counts = [errors && `${errors} error${errors === 1 ? "" : "s"}`, warnings && `${warnings} warning${warnings === 1 ? "" : "s"}`]
+  const counts = [
+    errors && `${errors} error${errors === 1 ? "" : "s"}`,
+    warnings && `${warnings} warning${warnings === 1 ? "" : "s"}`,
+  ]
     .filter(Boolean)
     .join(", ");
 
@@ -64,6 +90,7 @@ export function formatDiagnostics(rel: string, server: string, all: Diagnostic[]
     const msg = d.message.split("\n")[0].trim();
     return `  ${where} ${LABEL[d.severity ?? 1] ?? "error"}${code}  ${msg}`;
   });
-  if (shown.length > MAX_REPORTED) lines.push(`  … and ${shown.length - MAX_REPORTED} more`);
+  if (shown.length > MAX_REPORTED)
+    lines.push(`  … and ${shown.length - MAX_REPORTED} more`);
   return `diagnostics (${server}, ${counts}):\n${lines.join("\n")}`;
 }

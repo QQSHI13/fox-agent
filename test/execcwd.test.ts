@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 function ctx(): ToolContext {
-  return { sessionId: "execcwd", cwd: session,  } as ToolContext;
+  return { sessionId: "execcwd", cwd: session } as ToolContext;
 }
 
 describe("exec never drifts", () => {
@@ -86,18 +86,22 @@ describe("exec vs pty: the contrast is deliberate", () => {
   test("pty keeps a cd that exec discards", async () => {
     if (!Bun.which("tmux")) return; // covered by test/pty.test.ts when tmux exists
     const { execRun } = await import("../src/tools/exec.ts");
-    const { drivePty, cleanupPty } = await import("../src/plugins/bundled/pty.ts");
+    const { drivePty, cleanupPty } =
+      await import("../src/plugins/bundled/pty.ts");
     process.env.FOX_AGENT_HOME = root;
-  // BOTH: loadConfig reads the global config from FOX_AGENT_CONFIG when set,
-  // else ~/.config — setting only the home left this suite asserting against
-  // the developer's real config (a stray key there flips expect(warnings)).
-  // Point it inside the tmp home; never touch the real config (CLAUDE.md).
-  process.env.FOX_AGENT_CONFIG = join(root, "config.toml");
+    // BOTH: loadConfig reads the global config from FOX_AGENT_CONFIG when set,
+    // else ~/.config — setting only the home left this suite asserting against
+    // the developer's real config (a stray key there flips expect(warnings)).
+    // Point it inside the tmp home; never touch the real config (CLAUDE.md).
+    process.env.FOX_AGENT_CONFIG = join(root, "config.toml");
     const c = ctx();
     c.sessionId = `execpty${Math.random().toString(36).slice(2, 8)}`;
     try {
       await drivePty({ keys: `cd ${sub}\n`, quiet_ms: 400 }, c);
-      const ptyPwd = await drivePty({ keys: "echo AT:$(pwd):END\n", quiet_ms: 400 }, c);
+      const ptyPwd = await drivePty(
+        { keys: "echo AT:$(pwd):END\n", quiet_ms: 400 },
+        c,
+      );
       const execPwd = await execRun({ cmd: "pwd" }, c);
       expect(ptyPwd.output).toContain(`AT:${sub}:END`); // drifted, as intended
       expect(execPwd.output).toContain(session); // did not

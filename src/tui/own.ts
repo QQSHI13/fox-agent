@@ -50,7 +50,14 @@
  * become a failure path — the TUI still runs.
  */
 import { dlopen, FFIType } from "bun:ffi";
-import { closeSync, openSync, readSync, statSync, unlinkSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -87,7 +94,8 @@ function libc(): Libc | null {
     return null;
   }
   try {
-    const name = process.platform === "darwin" ? "libSystem.dylib" : "libc.so.6";
+    const name =
+      process.platform === "darwin" ? "libSystem.dylib" : "libc.so.6";
     const lib = dlopen(name, {
       dup: { args: [FFIType.i32], returns: FFIType.i32 },
       dup2: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
@@ -135,8 +143,10 @@ export function ownTerminal(): TerminalOwnership | null {
     return null;
   }
 
-
-  const capturePath = join(tmpdir(), `fox-capture-${process.pid}-${Date.now().toString(36)}.log`);
+  const capturePath = join(
+    tmpdir(),
+    `fox-capture-${process.pid}-${Date.now().toString(36)}.log`,
+  );
   let capFd: number;
   try {
     capFd = openSync(capturePath, "w+");

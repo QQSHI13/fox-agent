@@ -24,7 +24,8 @@ function contributionPairs(manifest: PluginManifest): string[] {
     // not resources one plugin owns. Two plugins implementing the same hook is
     // the normal case and must compose.
     if (kind === "hooks") continue;
-    for (const id of manifest.contributes[kind] ?? []) out.push(`${kind}:${id}`);
+    for (const id of manifest.contributes[kind] ?? [])
+      out.push(`${kind}:${id}`);
   }
   return out;
 }
@@ -43,16 +44,22 @@ export function composePluginManifests(nodes: ManifestNode[]): ComposeResult {
   for (const node of nodes) {
     const id = node.manifest.id;
     if (byId.has(id)) {
-      errors.push(`duplicate plugin id '${id}' (${byId.get(id)!.source} and ${node.source})`);
+      errors.push(
+        `duplicate plugin id '${id}' (${byId.get(id)!.source} and ${node.source})`,
+      );
       continue;
     }
     byId.set(id, node);
     for (const contribution of contributionPairs(node.manifest)) {
       const owner = contributionOwner.get(contribution);
       if (owner === id) {
-        errors.push(`duplicate contribution '${contribution}' declared twice by plugin '${id}'`);
+        errors.push(
+          `duplicate contribution '${contribution}' declared twice by plugin '${id}'`,
+        );
       } else if (owner) {
-        errors.push(`duplicate contribution '${contribution}' from '${owner}' and '${id}'`);
+        errors.push(
+          `duplicate contribution '${contribution}' from '${owner}' and '${id}'`,
+        );
       } else {
         contributionOwner.set(contribution, id);
       }
@@ -71,7 +78,9 @@ export function composePluginManifests(nodes: ManifestNode[]): ComposeResult {
         continue;
       }
       if (!byId.has(dependency)) {
-        errors.push(`plugin '${node.manifest.id}' has unknown dependency '${dependency}'`);
+        errors.push(
+          `plugin '${node.manifest.id}' has unknown dependency '${dependency}'`,
+        );
         continue;
       }
       incoming.set(node.manifest.id, incoming.get(node.manifest.id)! + 1);
@@ -81,8 +90,13 @@ export function composePluginManifests(nodes: ManifestNode[]): ComposeResult {
     }
   }
 
-  const stable = [...nodes].sort((a, b) => Number(b.bundled) - Number(a.bundled));
-  const ready = stable.filter((node) => byId.has(node.manifest.id) && incoming.get(node.manifest.id) === 0);
+  const stable = [...nodes].sort(
+    (a, b) => Number(b.bundled) - Number(a.bundled),
+  );
+  const ready = stable.filter(
+    (node) =>
+      byId.has(node.manifest.id) && incoming.get(node.manifest.id) === 0,
+  );
   const order: ManifestNode[] = [];
   const placed = new Set<string>();
 
@@ -107,5 +121,10 @@ export function composePluginManifests(nodes: ManifestNode[]): ComposeResult {
     errors.push(`dependency cycle among plugins: ${unresolved.join(", ")}`);
   }
 
-  return { order: errors.length ? [] : order, warnings, errors, contributions: contributionOwner };
+  return {
+    order: errors.length ? [] : order,
+    warnings,
+    errors,
+    contributions: contributionOwner,
+  };
 }

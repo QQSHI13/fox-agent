@@ -21,33 +21,9 @@ import type { Seg } from "./wrap.ts";
 
 /** 6x7 glyphs. `#` is ink, `.` is background. */
 const GLYPHS: string[][] = [
-  [
-    "######",
-    "##....",
-    "##....",
-    "#####.",
-    "##....",
-    "##....",
-    "##....",
-  ],
-  [
-    ".####.",
-    "##..##",
-    "##..##",
-    "##..##",
-    "##..##",
-    "##..##",
-    ".####.",
-  ],
-  [
-    "##..##",
-    "##..##",
-    ".####.",
-    "..##..",
-    ".####.",
-    "##..##",
-    "##..##",
-  ],
+  ["######", "##....", "##....", "#####.", "##....", "##....", "##...."],
+  [".####.", "##..##", "##..##", "##..##", "##..##", "##..##", ".####."],
+  ["##..##", "##..##", ".####.", "..##..", ".####.", "##..##", "##..##"],
 ];
 
 const TRACKING = 1;
@@ -80,9 +56,13 @@ const X_WEIGHT = 0.8;
 const Y_WEIGHT = 0.2;
 
 function sweepHex(x: number, y: number, w: number, h: number): string {
-  const raw = (x / Math.max(1, w - 1)) * X_WEIGHT + (y / Math.max(1, h - 1)) * Y_WEIGHT;
+  const raw =
+    (x / Math.max(1, w - 1)) * X_WEIGHT + (y / Math.max(1, h - 1)) * Y_WEIGHT;
   const t = Math.min(1, Math.max(0, raw));
-  const mix = (a: number, b: number) => Math.round(a + (b - a) * t).toString(16).padStart(2, "0");
+  const mix = (a: number, b: number) =>
+    Math.round(a + (b - a) * t)
+      .toString(16)
+      .padStart(2, "0");
   return `#${mix(FROM.r, TO.r)}${mix(FROM.g, TO.g)}${mix(FROM.b, TO.b)}`;
 }
 

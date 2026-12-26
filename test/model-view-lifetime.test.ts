@@ -38,16 +38,26 @@ async function seed(n = 4) {
   const db = await import("../src/store/db.ts");
   const s = db.createSession(dir, "m1");
   for (let i = 0; i < n; i++) {
-    db.appendMessage(s.id, { parent_id: null, role: i % 2 ? "assistant" : "user", content: `message ${i} some words here`, tokens: 5 });
+    db.appendMessage(s.id, {
+      parent_id: null,
+      role: i % 2 ? "assistant" : "user",
+      content: `message ${i} some words here`,
+      tokens: 5,
+    });
   }
   return s.id;
 }
 
 /** Observable fingerprint, as in viewcache.test.ts. */
-const fingerprint = (nodes: { msg: { seq: number }; content: string; deleted: boolean }[]) =>
-  nodes.map((n) => `${n.msg.seq}:${n.content}:${n.deleted}`);
+const fingerprint = (
+  nodes: { msg: { seq: number }; content: string; deleted: boolean }[],
+) => nodes.map((n) => `${n.msg.seq}:${n.content}:${n.deleted}`);
 
-const cfg = () => ({ baseUrl: "http://localhost:9", apiKey: "test", model: "test-model" });
+const cfg = () => ({
+  baseUrl: "http://localhost:9",
+  apiKey: "test",
+  model: "test-model",
+});
 
 type Script = import("../src/providers/types.ts").StreamEvent[];
 const textDone = (t: string): Script => [
@@ -58,7 +68,9 @@ const textDone = (t: string): Script => [
 /** A scripted provider that runs `onCall` while the turn is genuinely in flight. */
 function mockChat(scripts: Script[], onCall?: (n: number) => void) {
   let n = 0;
-  const fn = async function* (): AsyncGenerator<import("../src/providers/types.ts").StreamEvent> {
+  const fn = async function* (): AsyncGenerator<
+    import("../src/providers/types.ts").StreamEvent
+  > {
     onCall?.(n);
     const script = scripts[n];
     if (!script) throw new Error("mock exhausted");
@@ -68,7 +80,9 @@ function mockChat(scripts: Script[], onCall?: (n: number) => void) {
   return { fn, count: () => n };
 }
 
-async function collect(gen: AsyncGenerator<import("../src/core/events.ts").AgentEvent>) {
+async function collect(
+  gen: AsyncGenerator<import("../src/core/events.ts").AgentEvent>,
+) {
   const events: import("../src/core/events.ts").AgentEvent[] = [];
   for await (const ev of gen) events.push(ev);
   return events;
@@ -76,7 +90,8 @@ async function collect(gen: AsyncGenerator<import("../src/core/events.ts").Agent
 
 describe("model view lifetime", () => {
   test("a released model view rebuilds identically instead of staying resident", async () => {
-    const { projectView, retainModelView, releaseModelView } = await import("../src/context/view.ts");
+    const { projectView, retainModelView, releaseModelView } =
+      await import("../src/context/view.ts");
     const id = await seed(6);
     const before = fingerprint(projectView(id));
     const warm = projectView(id);
@@ -92,7 +107,8 @@ describe("model view lifetime", () => {
   });
 
   test("retention is counted: one release does not drop a view another holder retains", async () => {
-    const { projectView, retainModelView, releaseModelView } = await import("../src/context/view.ts");
+    const { projectView, retainModelView, releaseModelView } =
+      await import("../src/context/view.ts");
     const id = await seed(3);
     projectView(id);
 
@@ -108,7 +124,8 @@ describe("model view lifetime", () => {
   });
 
   test("release is idempotent: an unmatched release never evicts a fresh view", async () => {
-    const { projectView, releaseModelView } = await import("../src/context/view.ts");
+    const { projectView, releaseModelView } =
+      await import("../src/context/view.ts");
     const id = await seed(3);
     const warm = projectView(id);
     // no matching retain — this must be a no-op, not a way to drop someone
@@ -118,7 +135,8 @@ describe("model view lifetime", () => {
   });
 
   test("LRU eviction skips a retained session", async () => {
-    const { projectView, retainModelView, releaseModelView } = await import("../src/context/view.ts");
+    const { projectView, retainModelView, releaseModelView } =
+      await import("../src/context/view.ts");
     const retained = await seed(4);
     const warm = projectView(retained);
     retainModelView(retained);
@@ -134,7 +152,8 @@ describe("model view lifetime", () => {
   });
 
   test("a completed turn releases its model view", async () => {
-    const { projectView, visibleNodes } = await import("../src/context/view.ts");
+    const { projectView, visibleNodes } =
+      await import("../src/context/view.ts");
     const { createSession, allMessages } = await import("../src/store/db.ts");
     const { runTurnCore } = await import("../src/loop/turn.ts");
 
@@ -150,7 +169,12 @@ describe("model view lifetime", () => {
       expect(projectView(s.id)).toBe(during);
     });
 
-    await collect(runTurnCore(s.id, cfg(), "hi", undefined, { chat: mock.fn as any, quiet: true }));
+    await collect(
+      runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        quiet: true,
+      }),
+    );
 
     expect(allMessages(s.id).length).toBeGreaterThan(0);
     expect(visibleNodes(during!).length).toBeGreaterThan(0);

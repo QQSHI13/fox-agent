@@ -18,7 +18,10 @@ const refuse = (): never => {
 };
 
 /** Shape-compatible with the real `gateway` provider object. */
-export const gateway = new Proxy({}, { get: () => refuse }) as Record<string, unknown>;
+export const gateway = new Proxy({}, { get: () => refuse }) as Record<
+  string,
+  unknown
+>;
 export const createGateway = refuse;
 export default gateway;
 
