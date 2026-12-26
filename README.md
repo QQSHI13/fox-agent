@@ -76,7 +76,7 @@ curl -fsSL https://github.com/QQSHI13/fox-agent/raw/main/install.sh | bash
 
 Binaries self-update with `fox upgrade` (`--beta` for prereleases, `fox upgrade <version>` to pin); downloads are SHA-256 verified and the previous binary is kept as `.fox-previous`.
 
-**From source** (requires [Bun](https://bun.sh) >= 1.4.0):
+**From source** (requires [Bun](https://bun.sh) >= 1.5.0):
 
 ```bash
 git clone https://github.com/QQSHI13/fox-agent.git
