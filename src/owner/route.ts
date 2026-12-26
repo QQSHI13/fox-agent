@@ -34,6 +34,12 @@ import { ownerSocketPath } from "./daemon.ts";
 export interface RoutedTurnOptions extends TurnOptions {
   config?: Config;
   /**
+   * The caller's own turn id (the TUI generates one so its broadcast
+   * subscription can recognise — and skip — the duplicate copy of a turn it is
+   * rendering itself from the direct reply stream).
+   */
+  turnId?: string;
+  /**
    * Test seam: name an existing owner socket explicitly. When set, the router
    * does not ask whether this process can self-exec (under `bun test` it never
    * can), so a suite can exercise the remote path against a spawned daemon.
@@ -59,20 +65,31 @@ export async function* runTurnRouted(
   opts: RoutedTurnOptions = {},
 ): AsyncGenerator<AgentEvent> {
   const sockPath = opts.ownerSockPath;
+  // There is no in-process mode any more: every front end talks to the owner
+  // daemon, which is what keeps one transcript writer per session. The two
+  // exceptions are not a "mode": a caller-supplied chat mock or an injected
+  // registry cannot cross a socket, so those turns (tests, the SDK) run here.
   const remote =
-    opts.config?.ownerDaemon === true &&
-    (sockPath !== undefined || canSelfExec()) &&
-    !needsLocalHost(opts);
+    (sockPath !== undefined || canSelfExec()) && !needsLocalHost(opts);
   if (remote) {
-    yield* runTurnRemote(sockPath ?? ownerSocketPath(), sessionId, provider, text, {
-      signal,
-      config: opts.config,
-      source: opts.source,
-      lockKind: opts.lockKind,
-      ...(opts.continuationParentId ? { continuationParentId: opts.continuationParentId } : {}),
-      ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
-      ...(opts.ui ? { ui: true } : {}),
-    });
+    yield* runTurnRemote(
+      sockPath ?? ownerSocketPath(),
+      sessionId,
+      provider,
+      text,
+      {
+        signal,
+        config: opts.config,
+        source: opts.source,
+        lockKind: opts.lockKind,
+        ...(opts.turnId ? { turnId: opts.turnId } : {}),
+        ...(opts.continuationParentId
+          ? { continuationParentId: opts.continuationParentId }
+          : {}),
+        ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
+        ...(opts.ui ? { ui: true } : {}),
+      },
+    );
     return;
   }
   yield* runTurnCore(sessionId, provider, text, signal, opts);

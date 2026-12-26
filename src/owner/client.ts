@@ -38,7 +38,10 @@ const links = new Map<string, Link>();
  */
 const uiBridges = new Map<string, UiBridge>();
 
-export function registerUiBridge(sessionId: string, ui: UiBridge | undefined): void {
+export function registerUiBridge(
+  sessionId: string,
+  ui: UiBridge | undefined,
+): void {
   if (ui) uiBridges.set(sessionId, ui);
   else uiBridges.delete(sessionId);
 }
@@ -50,22 +53,36 @@ export function registerUiBridge(sessionId: string, ui: UiBridge | undefined): v
  * tool) to the front end that started the turn. One process can have several
  * sessions with different bridges, so the sessionId picks which.
  */
-async function handleOwnerRequest(msg: Record<string, unknown>): Promise<unknown> {
+async function handleOwnerRequest(
+  msg: Record<string, unknown>,
+): Promise<unknown> {
   const method = String(msg.method ?? "");
   if (method !== "ui") throw new Error(`unknown owner request ${method}`);
   const sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
   const ui = uiBridges.get(sessionId);
-  if (!ui) throw new Error("no interactive UI attached to this session in this window");
+  if (!ui)
+    throw new Error(
+      "no interactive UI attached to this session in this window",
+    );
   const op = String(msg.op ?? "");
   const title = String(msg.title ?? "");
   if (op === "select") {
-    const options = Array.isArray(msg.options) ? (msg.options as { value: string; label?: string }[]) : [];
+    const options = Array.isArray(msg.options)
+      ? (msg.options as { value: string; label?: string }[])
+      : [];
     const opts = (msg.opts ?? undefined) as { initial?: string } | undefined;
     const value = await ui.select(title, options, opts);
     return { ok: true, value };
   }
   if (op === "input") {
-    const opts = (msg.opts ?? undefined) as { initial?: string; hint?: string; secret?: boolean; allowEmpty?: boolean } | undefined;
+    const opts = (msg.opts ?? undefined) as
+      | {
+          initial?: string;
+          hint?: string;
+          secret?: boolean;
+          allowEmpty?: boolean;
+        }
+      | undefined;
     const value = await ui.input(title, opts);
     return { ok: true, value };
   }
@@ -104,13 +121,16 @@ function ownerReloadMarker() {
  * decide whether the running owner is older than this client
  * ({@link connect} asks it to reload itself when it is).
  */
-async function connectOnce(sockPath: string): Promise<{ link: Link; build?: string } | null> {
+async function connectOnce(
+  sockPath: string,
+): Promise<{ link: Link; build?: string } | null> {
   const link = await connectIpc(sockPath, handleOwnerRequest);
   if (!link) return null;
   // The owner speaks one protocol version. A mismatch must be reported, not
   // silently misread — an old client against a new daemon would otherwise get
   // fields it does not understand and appear to work until something breaks.
-  const pong = (await link.request({ method: "ping" }, 2_000)) as { ok?: boolean; proto?: number; build?: string } | undefined;
+  const pong = (await link.request({ method: "ping" }, 2_000)) as
+    { ok?: boolean; proto?: number; build?: string } | undefined;
   if (!pong?.ok) {
     link.sock.destroy();
     return null;
@@ -121,7 +141,10 @@ async function connectOnce(sockPath: string): Promise<{ link: Link; build?: stri
       `the running fox-agent owner speaks protocol ${pong.proto}, this client speaks ${OWNER_PROTO} — restart both (quit the other windows and the owner)`,
     );
   }
-  return { link, ...(typeof pong.build === "string" ? { build: pong.build } : {}) };
+  return {
+    link,
+    ...(typeof pong.build === "string" ? { build: pong.build } : {}),
+  };
 }
 
 /**
@@ -167,7 +190,8 @@ async function connect(sockPath: string): Promise<Link | null> {
   // entry, not fox-agent's code, so "they differ" would be meaningless — and
   // would make every test connection ask a healthy owner to swap itself.
   if (canSelfExec() && first.build && first.build !== daemonBuildId()) {
-    const res = (await first.link.request({ method: "reload" }, 5_000)) as { reloaded?: boolean } | undefined;
+    const res = (await first.link.request({ method: "reload" }, 5_000)) as
+      { reloaded?: boolean } | undefined;
     if (res?.reloaded === true) {
       try {
         first.link.sock.destroy();
@@ -184,7 +208,9 @@ async function connect(sockPath: string): Promise<Link | null> {
  * Returns null when this process cannot relaunch fox-agent (tests, an embedder):
  * the caller then runs the turn in-process, exactly as before the daemon.
  */
-export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise<Link | null> {
+export async function connectOrSpawnOwner(
+  sockPath = ownerSocketPath(),
+): Promise<Link | null> {
   const cached = links.get(sockPath);
   if (cached && !cached.closed) return cached;
   if (cached) links.delete(sockPath);
@@ -217,7 +243,6 @@ export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise
       if (!now || now.phase === "failed" || !pidAlive(now.pid)) break;
     }
   }
-
 
   if (!canSelfExec()) return null;
   const { command, args } = selfCommand();
@@ -259,7 +284,10 @@ export async function connectOrSpawnOwner(sockPath = ownerSocketPath()): Promise
  * exec). NEVER spawns an owner just to reload it: with no live link answering,
  * there is nothing to reload.
  */
-export async function ownerReload(opts: { force?: boolean } = {}, sockPath = ownerSocketPath()): Promise<boolean> {
+export async function ownerReload(
+  opts: { force?: boolean } = {},
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   // No spawn here: use a raw dial, not connectOrSpawnOwner.
   const cached = links.get(sockPath);
   let link: Link | null = cached && !cached.closed ? cached : null;
@@ -270,9 +298,10 @@ export async function ownerReload(opts: { force?: boolean } = {}, sockPath = own
     link = once?.link ?? null;
   }
   if (!link) return false;
-  const res = (await link.request({ method: "reload", ...(opts.force ? { force: true } : {}) }, 5_000)) as
-    | { ok?: boolean; reloaded?: boolean }
-    | undefined;
+  const res = (await link.request(
+    { method: "reload", ...(opts.force ? { force: true } : {}) },
+    5_000,
+  )) as { ok?: boolean; reloaded?: boolean } | undefined;
   return res?.ok === true && res.reloaded === true;
 }
 
@@ -285,7 +314,9 @@ export async function ownerReload(opts: { force?: boolean } = {}, sockPath = own
  * re-subscribe would dial the old daemon during its drain and then be cut off
  * by the exec. Resolves false when the reload failed or timed out.
  */
-export async function waitOwnerReload(sockPath = ownerSocketPath()): Promise<boolean> {
+export async function waitOwnerReload(
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   const link = await waitForReloadedOwner(sockPath);
   if (!link) return false;
   const prev = links.get(sockPath);
@@ -306,30 +337,57 @@ async function ownerCall(
   const link = await connectOrSpawnOwner(sockPath);
   if (!link) return undefined;
   const res = await link.request(msg, 2_000);
-  return res && typeof res === "object" ? (res as Record<string, unknown>) : undefined;
+  return res && typeof res === "object"
+    ? (res as Record<string, unknown>)
+    : undefined;
 }
 
-export async function abortRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+export async function abortRemote(
+  sessionId: string,
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   const res = await ownerCall(sockPath, { method: "abort", sessionId });
   return res?.ok === true;
 }
 
-export async function steerRemote(sessionId: string, text: string, sockPath = ownerSocketPath()): Promise<boolean> {
+export async function steerRemote(
+  sessionId: string,
+  text: string,
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   const res = await ownerCall(sockPath, { method: "steer", sessionId, text });
   return res?.ok === true;
 }
 
-export async function peekRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<string[]> {
+export async function peekRemote(
+  sessionId: string,
+  sockPath = ownerSocketPath(),
+): Promise<string[]> {
   const res = await ownerCall(sockPath, { method: "peek", sessionId });
   return Array.isArray(res?.steers) ? (res.steers as string[]) : [];
 }
 
-export async function runningRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+/** Take the newest parked message back, so any window can withdraw a steer. */
+export async function withdrawRemote(
+  sessionId: string,
+  sockPath = ownerSocketPath(),
+): Promise<string | undefined> {
+  const res = await ownerCall(sockPath, { method: "withdraw", sessionId });
+  return typeof res?.text === "string" ? res.text : undefined;
+}
+
+export async function runningRemote(
+  sessionId: string,
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   const res = await ownerCall(sockPath, { method: "running", sessionId });
   return res?.running === true;
 }
 
-export async function sessionEndRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+export async function sessionEndRemote(
+  sessionId: string,
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   const res = await ownerCall(sockPath, { method: "sessionEnd", sessionId });
   return res?.ok === true;
 }
@@ -352,7 +410,10 @@ export async function attachRemote(
   return res?.ok === true;
 }
 
-export async function detachRemote(sessionId: string, sockPath = ownerSocketPath()): Promise<boolean> {
+export async function detachRemote(
+  sessionId: string,
+  sockPath = ownerSocketPath(),
+): Promise<boolean> {
   const res = await ownerCall(sockPath, { method: "detach", sessionId });
   return res?.ok === true;
 }
@@ -371,6 +432,12 @@ export interface RemoteTurnOptions {
    * `ui` request is answered by whatever registerUiBridge(sessionId) holds.
    */
   ui?: boolean;
+  /**
+   * The caller's own turn id, so a window that ALSO subscribes to the
+   * broadcast can recognise its own turn and skip the duplicate copy. Omitted
+   * (a one-shot run) means a fresh id is generated here.
+   */
+  turnId?: string;
 }
 
 /**
@@ -387,9 +454,13 @@ export async function subscribeSession(
   sessionId: string,
   onMessage: (msg: Record<string, unknown>) => void,
   sockPath = ownerSocketPath(),
+  opts: { onLinkClosed?: () => void } = {},
 ): Promise<() => void> {
   const link = await connectOrSpawnOwner(sockPath);
-  if (!link) return () => {};
+  // Loud, not silent: a window whose subscription is missing renders nothing
+  // for turns it did not start, and a no-op return makes that look like a
+  // working window. The caller decides how to surface it.
+  if (!link) throw new Error("no owner daemon to subscribe to");
   const release = link.hold();
   const prev = link.onEvent;
   const onEvent = (msg: Record<string, unknown>) => {
@@ -397,9 +468,34 @@ export async function subscribeSession(
     if (msg.sessionId === sessionId) onMessage(msg);
   };
   link.onEvent = onEvent;
-  await link.request({ method: "subscribe", sessionId }, 2_000);
+  const prevOnClose = link.onClose;
+  const onClose = () => {
+    prevOnClose?.();
+    if (link.onClose === onClose) link.onClose = prevOnClose;
+    opts.onLinkClosed?.();
+  };
+  link.onClose = onClose;
+  const res = (await link.request(
+    { method: "subscribe", sessionId },
+    2_000,
+  )) as { ok?: boolean; running?: boolean; steers?: string[] } | undefined;
+  if (!res?.ok) {
+    if (link.onEvent === onEvent) link.onEvent = prev;
+    if (link.onClose === onClose) link.onClose = prevOnClose;
+    release();
+    throw new Error("owner refused the subscription");
+  }
+  // Seed the live state the daemon already knows, so a window that just
+  // attached paints the current spinner/steer rows without polling.
+  onMessage({ sessionId, type: "running", running: res.running === true });
+  onMessage({
+    sessionId,
+    type: "steers",
+    steers: Array.isArray(res.steers) ? res.steers : [],
+  });
   return () => {
     if (link.onEvent === onEvent) link.onEvent = prev;
+    if (link.onClose === onClose) link.onClose = prevOnClose;
     void link.request({ method: "unsubscribe", sessionId }, 2_000);
     release();
   };
@@ -421,13 +517,16 @@ export async function* runTurnRemote(
   opts: RemoteTurnOptions = {},
 ): AsyncGenerator<AgentEvent> {
   const link = await connectOrSpawnOwner(sockPath);
-  if (!link) throw new Error("no owner daemon and this process cannot start one");
+  if (!link)
+    throw new Error("no owner daemon and this process cannot start one");
   // The cached link is unref'd so an idle one never keeps a process alive. A
   // turn is not idle: events arrive on this channel until `turn_end`, so hold
   // the event loop open for that long or a one-shot `-p` would exit first.
   const release = link.hold();
 
-  const turnId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const turnId =
+    opts.turnId ??
+    `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   // Events for THIS turn, in arrival order. The link is shared by every client
   // call, so a second turn's events must not leak into this generator.
   const queue: AgentEvent[] = [];
@@ -488,7 +587,9 @@ export async function* runTurnRemote(
         ...(opts.config ? { config: opts.config } : {}),
         ...(opts.source ? { source: opts.source } : {}),
         ...(opts.lockKind ? { lockKind: opts.lockKind } : {}),
-        ...(opts.continuationParentId ? { continuationParentId: opts.continuationParentId } : {}),
+        ...(opts.continuationParentId
+          ? { continuationParentId: opts.continuationParentId }
+          : {}),
         ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
         ...(opts.ui ? { ui: true } : {}),
       },

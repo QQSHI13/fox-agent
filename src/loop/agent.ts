@@ -16,6 +16,7 @@ export async function* runTurn(
   ui?: UiBridge,
   lockKind?: string,
   continuationParentId?: string,
+  turnId?: string,
 ): AsyncGenerator<AgentEvent> {
   yield* runTurnRouted(sessionId, cfg, userText, signal, {
     maxSteps: config?.maxSteps,
@@ -34,5 +35,8 @@ export async function* runTurn(
     // set when core's steering layer starts this turn to answer a durable
     // message that landed and needs a turn (see loop/steer.ts notifyTurn)
     ...(continuationParentId ? { continuationParentId } : {}),
+    // the caller's own turn id, so its broadcast subscription can recognise and
+    // skip the duplicate copy of a turn it is rendering from the reply stream
+    ...(turnId ? { turnId } : {}),
   });
 }

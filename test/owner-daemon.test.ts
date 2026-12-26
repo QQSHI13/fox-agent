@@ -11,10 +11,20 @@
  * concurrent turn on the same session.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
+import {
+  startFakeProvider,
+  FAKE_TEXT_REPLY,
+} from "./fixtures/fake-provider.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -39,17 +49,20 @@ afterEach(() => {
 });
 
 async function startOwner(): Promise<void> {
-  daemon = Bun.spawn([process.execPath, "run", CLI, "--owner-daemon", sockPath], {
-    cwd: work,
-    env: {
-      ...process.env,
-      FOX_AGENT_HOME: home,
-      FOX_AGENT_CONFIG: join(home, "config.toml"),
+  daemon = Bun.spawn(
+    [process.execPath, "run", CLI, "--owner-daemon", sockPath],
+    {
+      cwd: work,
+      env: {
+        ...process.env,
+        FOX_AGENT_HOME: home,
+        FOX_AGENT_CONFIG: join(home, "config.toml"),
+      },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
     },
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "ignore",
-  });
+  );
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const link = await connectOwner();
@@ -100,18 +113,33 @@ describe("owner daemon", () => {
         model: "test-model",
         provider: "openai-compatible",
       };
-      const res = (await link.request({ method: "turn", turnId: "t1", sessionId: session.id, text: "hi there", provider }, 10_000)) as {
+      const res = (await link.request(
+        {
+          method: "turn",
+          turnId: "t1",
+          sessionId: session.id,
+          text: "hi there",
+          provider,
+        },
+        10_000,
+      )) as {
         ok?: boolean;
       };
       expect(res.ok).toBe(true);
 
       // wait for the turn to end
       const deadline = Date.now() + 20_000;
-      while (Date.now() < deadline && !events.some((e) => e.type === "turn_end")) await Bun.sleep(25);
+      while (
+        Date.now() < deadline &&
+        !events.some((e) => e.type === "turn_end")
+      )
+        await Bun.sleep(25);
       expect(events.some((e) => e.type === "turn_end")).toBe(true);
 
       // the event stream: user → ... → text deltas → done, in order
-      const evs = events.filter((e) => e.type === "event").map((e) => (e.event as { type: string }).type);
+      const evs = events
+        .filter((e) => e.type === "event")
+        .map((e) => (e.event as { type: string }).type);
       expect(evs[0]).toBe("user");
       expect(evs).toContain("text");
       expect(evs.at(-1)).toBe("done");
@@ -127,10 +155,15 @@ describe("owner daemon", () => {
       // the rows landed on disk, not just in the stream
       db.closeAll();
       const msgs = db.allMessages(session.id);
-      expect(msgs.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual([
+        "user",
+        "assistant",
+      ]);
       expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
 
-      const turnEnd = events.find((e) => e.type === "turn_end") as { reason?: string };
+      const turnEnd = events.find((e) => e.type === "turn_end") as {
+        reason?: string;
+      };
       expect(turnEnd.reason).toBe("stop");
       link.sock.destroy();
     } finally {
@@ -143,18 +176,26 @@ describe("owner daemon", () => {
     await startOwner();
     // a second spawn against the same socket path: the live owner must answer,
     // the newcomer must exit without replacing it
-    const second = Bun.spawn([process.execPath, "run", CLI, "--owner-daemon", sockPath], {
-      cwd: work,
-      env: { ...process.env, FOX_AGENT_HOME: home, FOX_AGENT_CONFIG: join(home, "config.toml") },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
+    const second = Bun.spawn(
+      [process.execPath, "run", CLI, "--owner-daemon", sockPath],
+      {
+        cwd: work,
+        env: {
+          ...process.env,
+          FOX_AGENT_HOME: home,
+          FOX_AGENT_CONFIG: join(home, "config.toml"),
+        },
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
     const code = await second.exited;
     expect(code).toBe(0);
     // the original is still the one answering
     const link = await connectOwner();
-    const pong = (await link?.request({ method: "ping" }, 2_000)) as { pid?: number } | undefined;
+    const pong = (await link?.request({ method: "ping" }, 2_000)) as
+      { pid?: number } | undefined;
     expect(pong?.pid).toBe(daemon!.pid);
     link?.sock.destroy();
   }, 60_000);
@@ -179,7 +220,13 @@ describe("owner client", () => {
       };
       const seen: string[] = [];
       let text = "";
-      for await (const ev of runTurnRemote(sockPath, session.id, provider, "hi there", { source: "owner" })) {
+      for await (const ev of runTurnRemote(
+        sockPath,
+        session.id,
+        provider,
+        "hi there",
+        { source: "owner" },
+      )) {
         seen.push(ev.type);
         if (ev.type === "text") text += ev.delta;
       }
@@ -191,7 +238,10 @@ describe("owner client", () => {
 
       db.closeAll();
       const msgs = db.allMessages(session.id);
-      expect(msgs.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual([
+        "user",
+        "assistant",
+      ]);
 
       const { closeOwner } = await import("../src/owner/client.ts");
       closeOwner();
@@ -209,7 +259,8 @@ describe("owner client", () => {
       process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
       const db = await import("../src/store/db.ts");
       const session = db.createSession(work, "test-model");
-      const { runTurnRemote, closeOwner } = await import("../src/owner/client.ts");
+      const { runTurnRemote, closeOwner } =
+        await import("../src/owner/client.ts");
 
       const provider = {
         baseUrl: fake.baseUrl,
@@ -220,12 +271,20 @@ describe("owner client", () => {
       const ac = new AbortController();
       ac.abort(); // already aborted: the turn should end as aborted
       const reasons: string[] = [];
-      for await (const ev of runTurnRemote(sockPath, session.id, provider, "hi", { signal: ac.signal })) {
+      for await (const ev of runTurnRemote(
+        sockPath,
+        session.id,
+        provider,
+        "hi",
+        { signal: ac.signal },
+      )) {
         if (ev.type === "done") reasons.push(ev.reason);
       }
       // either it never started (aborted before the first step) or it ended
       // aborted — both are "the abort reached the owner"
-      expect(reasons.length === 0 || reasons.some((r) => r === "aborted")).toBe(true);
+      expect(reasons.length === 0 || reasons.some((r) => r === "aborted")).toBe(
+        true,
+      );
       closeOwner();
       db.closeAll();
     } finally {
@@ -247,7 +306,10 @@ describe("owner broadcasts one turn to every subscriber", () => {
 
       // the second window: connected and subscribed, but it does NOT ask for the turn
       const watcher = await connectWithEvents();
-      await watcher.link.request({ method: "subscribe", sessionId: session.id }, 2_000);
+      await watcher.link.request(
+        { method: "subscribe", sessionId: session.id },
+        2_000,
+      );
 
       // the first window starts the turn
       const asker = await connectWithEvents();
@@ -258,7 +320,13 @@ describe("owner broadcasts one turn to every subscriber", () => {
         provider: "openai-compatible",
       };
       const res = (await asker.link.request(
-        { method: "turn", turnId: "b1", sessionId: session.id, text: "hello", provider },
+        {
+          method: "turn",
+          turnId: "b1",
+          sessionId: session.id,
+          text: "hello",
+          provider,
+        },
         10_000,
       )) as { ok?: boolean };
       expect(res.ok).toBe(true);
@@ -268,14 +336,21 @@ describe("owner broadcasts one turn to every subscriber", () => {
       const deadline = Date.now() + 20_000;
       while (
         Date.now() < deadline &&
-        !(watcher.events.some((e) => e.type === "turn_end") && asker.events.some((e) => e.type === "turn_end"))
+        !(
+          watcher.events.some((e) => e.type === "turn_end") &&
+          asker.events.some((e) => e.type === "turn_end")
+        )
       ) {
         await Bun.sleep(25);
       }
 
       // BOTH saw the event stream — the thing that makes two windows live
-      const watcherTypes = watcher.events.filter((e) => e.type === "event").map((e) => (e.event as { type: string }).type);
-      const askerTypes = asker.events.filter((e) => e.type === "event").map((e) => (e.event as { type: string }).type);
+      const watcherTypes = watcher.events
+        .filter((e) => e.type === "event")
+        .map((e) => (e.event as { type: string }).type);
+      const askerTypes = asker.events
+        .filter((e) => e.type === "event")
+        .map((e) => (e.event as { type: string }).type);
       expect(watcherTypes).toContain("text");
       expect(watcherTypes).toContain("done");
       expect(askerTypes).toContain("text");
@@ -290,16 +365,201 @@ describe("owner broadcasts one turn to every subscriber", () => {
       (await import("../src/store/db.ts")).closeAll();
     }
   }, 60_000);
+
+  test("a second turn on a busy session waits its turn instead of being refused", async () => {
+    // Every window has the same rights: a request that arrives while another
+    // window's turn is live is QUEUED, then runs once the session is free —
+    // two turns never interleave one transcript.
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+
+      const one = await connectWithEvents();
+      const two = await connectWithEvents();
+      const a = (await one.link.request(
+        {
+          method: "turn",
+          turnId: "q1",
+          sessionId: session.id,
+          text: "first",
+          provider,
+        },
+        10_000,
+      )) as {
+        ok?: boolean;
+        queued?: number;
+      };
+      expect(a.ok).toBe(true);
+      // the second request is ACCEPTED (not refused) and reports its queue depth
+      const b = (await two.link.request(
+        {
+          method: "turn",
+          turnId: "q2",
+          sessionId: session.id,
+          text: "second",
+          provider,
+        },
+        10_000,
+      )) as {
+        ok?: boolean;
+        queued?: number;
+      };
+      expect(b.ok).toBe(true);
+
+      // both turns run, both finish, and both subscribers see both
+      const deadline = Date.now() + 25_000;
+      while (Date.now() < deadline) {
+        const ends = new Set(
+          one.events.filter((e) => e.type === "turn_end").map((e) => e.turnId),
+        );
+        if (ends.has("q1") && ends.has("q2")) break;
+        await Bun.sleep(25);
+      }
+      const ends = one.events
+        .filter((e) => e.type === "turn_end")
+        .map((e) => e.turnId);
+      expect(ends).toContain("q1");
+      expect(ends).toContain("q2");
+      // serialised: q1's turn_end lands before q2's first event
+      const firstQ2 = one.events.findIndex(
+        (e) => e.type === "event" && e.turnId === "q2",
+      );
+      const endQ1 = one.events.findIndex(
+        (e) => e.type === "turn_end" && e.turnId === "q1",
+      );
+      expect(endQ1).toBeGreaterThanOrEqual(0);
+      expect(firstQ2).toBeGreaterThan(endQ1);
+
+      // the transcript has both user messages, in the order they were asked
+      db.closeAll();
+      const users = db
+        .allMessages(session.id)
+        .filter((m: { role: string }) => m.role === "user");
+      expect(users.map((m: { content: string }) => m.content)).toEqual([
+        "first",
+        "second",
+      ]);
+
+      one.link.sock.destroy();
+      two.link.sock.destroy();
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
 });
 
 describe("owner control helpers", () => {
+  test("a turn keeps running when the window that asked for it exits", async () => {
+    // Exiting a window must not cancel work: the turn runs on the owner and its
+    // rows still land. (The bug this pins: a client that closed mid-turn used to
+    // tear the session down under a live turn.)
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+
+      const asker = await connectWithEvents();
+      const res = (await asker.link.request(
+        {
+          method: "turn",
+          turnId: "gone1",
+          sessionId: session.id,
+          text: "keep going",
+          provider,
+        },
+        10_000,
+      )) as { ok?: boolean };
+      expect(res.ok).toBe(true);
+
+      // the window exits right away, before the turn finishes
+      asker.link.sock.destroy();
+
+      // the turn still completes on the daemon and its rows land
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline) {
+        db.closeAll();
+        const msgs = db.allMessages(session.id);
+        if (msgs.some((m: { role: string }) => m.role === "assistant")) break;
+        await Bun.sleep(50);
+      }
+      db.closeAll();
+      const msgs = db.allMessages(session.id);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual([
+        "user",
+        "assistant",
+      ]);
+      expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
+
+      // and the owner is still alive and serving (it did not exit with its only client)
+      const ping = await connectOwner();
+      const pong = (await ping?.request({ method: "ping" }, 2_000)) as
+        { ok?: boolean } | undefined;
+      expect(pong?.ok).toBe(true);
+      ping?.sock.destroy();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
+  test("a subscriber's link dying is reported, so the window can reconnect", async () => {
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const session = db.createSession(work, "test-model");
+    const { subscribeSession, closeOwner } =
+      await import("../src/owner/client.ts");
+
+    let closed = 0;
+    const off = await subscribeSession(session.id, () => {}, sockPath, {
+      onLinkClosed: () => closed++,
+    });
+    // the daemon goes away: the subscription must REPORT it, never go silent
+    daemon!.kill("SIGKILL");
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline && closed === 0) await Bun.sleep(25);
+    expect(closed).toBe(1);
+
+    off();
+    closeOwner();
+    db.closeAll();
+  }, 60_000);
+
   test("steer, peek, running and sessionEnd go over the wire", async () => {
     await startOwner();
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
     const db = await import("../src/store/db.ts");
     const session = db.createSession(work, "test-model");
-    const { steerRemote, peekRemote, runningRemote, sessionEndRemote, closeOwner } = await import("../src/owner/client.ts");
+    const {
+      steerRemote,
+      peekRemote,
+      runningRemote,
+      sessionEndRemote,
+      closeOwner,
+    } = await import("../src/owner/client.ts");
 
     // nothing is running and no steers are parked yet
     expect(await runningRemote(session.id, sockPath)).toBe(false);
@@ -309,6 +569,12 @@ describe("owner control helpers", () => {
     expect(await steerRemote(session.id, "parked text", sockPath)).toBe(true);
     expect(await peekRemote(session.id, sockPath)).toEqual(["parked text"]);
     expect(await runningRemote(session.id, sockPath)).toBe(false);
+
+    // any window can take the newest parked steer back (withdraw over the wire)
+    const { withdrawRemote } = await import("../src/owner/client.ts");
+    expect(await withdrawRemote(session.id, sockPath)).toBe("parked text");
+    expect(await peekRemote(session.id, sockPath)).toEqual([]);
+    expect(await withdrawRemote(session.id, sockPath)).toBeUndefined();
 
     // session teardown answers ok and is repeatable across sessions
     expect(await sessionEndRemote(session.id, sockPath)).toBe(true);
@@ -331,7 +597,12 @@ describe("turn routing", () => {
       const { defaultConfig } = await import("../src/core/config.ts");
       const { runTurnRouted } = await import("../src/owner/route.ts");
       const session = db.createSession(work, "test-model");
-      const provider = { baseUrl: fake.baseUrl, apiKey: "test", model: "test-model", provider: "openai-compatible" };
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
       const config = defaultConfig({
         ownerDaemon: true,
         baseUrl: fake.baseUrl,
@@ -342,11 +613,17 @@ describe("turn routing", () => {
 
       const seen: string[] = [];
       let text = "";
-      for await (const ev of runTurnRouted(session.id, provider, "routed hello", undefined, {
-        config,
-        source: "owner",
-        ownerSockPath: sockPath,
-      })) {
+      for await (const ev of runTurnRouted(
+        session.id,
+        provider,
+        "routed hello",
+        undefined,
+        {
+          config,
+          source: "owner",
+          ownerSockPath: sockPath,
+        },
+      )) {
         seen.push(ev.type);
         if (ev.type === "text") text += ev.delta;
       }
@@ -358,7 +635,10 @@ describe("turn routing", () => {
       // the DAEMON wrote the rows, not this process
       db.closeAll();
       const msgs = db.allMessages(session.id);
-      expect(msgs.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+      expect(msgs.map((m: { role: string }) => m.role)).toEqual([
+        "user",
+        "assistant",
+      ]);
       expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
 
       const { closeOwner } = await import("../src/owner/client.ts");
@@ -377,24 +657,37 @@ describe("turn routing", () => {
     const { runTurnRouted } = await import("../src/owner/route.ts");
     const session = db.createSession(work, "test-model");
     const config = defaultConfig({ ownerDaemon: true });
-    const provider = { baseUrl: "http://127.0.0.1:1", apiKey: "test", model: "test-model", provider: "openai-compatible" };
+    const provider = {
+      baseUrl: "http://127.0.0.1:1",
+      apiKey: "test",
+      model: "test-model",
+      provider: "openai-compatible",
+    };
     const chat = async function* () {
       yield { type: "text", delta: "local reply" };
       yield { type: "done", reason: "stop" };
     };
     const seen: string[] = [];
-    for await (const ev of runTurnRouted(session.id, provider, "local hello", undefined, {
-      config,
-      chat: chat as never,
-      registryOverride: new Map(),
-      ownerSockPath: join(home, "no-daemon.sock"),
-    })) {
+    for await (const ev of runTurnRouted(
+      session.id,
+      provider,
+      "local hello",
+      undefined,
+      {
+        config,
+        chat: chat as never,
+        registryOverride: new Map(),
+        ownerSockPath: join(home, "no-daemon.sock"),
+      },
+    )) {
       seen.push(ev.type);
     }
     expect(seen).toContain("text");
     expect(seen.at(-1)).toBe("done");
     const msgs = db.allMessages(session.id);
-    expect(msgs.some((m: { role: string }) => m.role === "assistant")).toBe(true);
+    expect(msgs.some((m: { role: string }) => m.role === "assistant")).toBe(
+      true,
+    );
     db.closeAll();
   }, 30_000);
 });
@@ -408,17 +701,34 @@ describe("subscribeSession", () => {
       process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
       const db = await import("../src/store/db.ts");
       const session = db.createSession(work, "test-model");
-      const { runTurnRemote, subscribeSession, closeOwner } = await import("../src/owner/client.ts");
+      const { runTurnRemote, subscribeSession, closeOwner } =
+        await import("../src/owner/client.ts");
 
       const seen: string[] = [];
       let ended = false;
-      const off = await subscribeSession(session.id, (msg) => {
-        if (msg.type === "event") seen.push((msg.event as { type: string }).type);
-        if (msg.type === "turn_end") ended = true;
-      }, sockPath);
+      const off = await subscribeSession(
+        session.id,
+        (msg) => {
+          if (msg.type === "event")
+            seen.push((msg.event as { type: string }).type);
+          if (msg.type === "turn_end") ended = true;
+        },
+        sockPath,
+      );
 
-      const provider = { baseUrl: fake.baseUrl, apiKey: "test", model: "test-model", provider: "openai-compatible" };
-      for await (const _ev of runTurnRemote(sockPath, session.id, provider, "from window one", { source: "owner" })) {
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+      for await (const _ev of runTurnRemote(
+        sockPath,
+        session.id,
+        provider,
+        "from window one",
+        { source: "owner" },
+      )) {
         // window one is just the asker here
       }
 
@@ -436,22 +746,74 @@ describe("subscribeSession", () => {
       (await import("../src/store/db.ts")).closeAll();
     }
   }, 60_000);
+
+  test("subscribing seeds the live state, and changes are pushed (no polling)", async () => {
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const session = db.createSession(work, "test-model");
+    const { subscribeSession, steerRemote, closeOwner } =
+      await import("../src/owner/client.ts");
+
+    // a steer parked before anyone subscribed
+    await steerRemote(session.id, "early steer", sockPath);
+    const seen: Record<string, unknown>[] = [];
+    const off = await subscribeSession(
+      session.id,
+      (m) => seen.push(m),
+      sockPath,
+    );
+    // the subscribe answer seeds both: nothing to poll for
+    expect(seen.some((m) => m.type === "running" && m.running === false)).toBe(
+      true,
+    );
+    expect(
+      seen.some(
+        (m) =>
+          m.type === "steers" &&
+          Array.isArray(m.steers) &&
+          (m.steers as string[])[0] === "early steer",
+      ),
+    ).toBe(true);
+
+    // a later steer change is PUSHED to the subscriber
+    seen.length = 0;
+    await steerRemote(session.id, "second steer", sockPath);
+    const deadline = Date.now() + 3_000;
+    while (Date.now() < deadline && !seen.some((m) => m.type === "steers"))
+      await Bun.sleep(20);
+    const pushed = seen.find((m) => m.type === "steers") as
+      { steers?: string[] } | undefined;
+    expect(pushed?.steers).toEqual(["early steer", "second steer"]);
+
+    off();
+    closeOwner();
+    db.closeAll();
+  }, 60_000);
 });
 
 describe("owner reload", () => {
   /** How many owner daemons are running for THIS test's socket path. */
   function ownerProcs(): number {
-    return Bun.spawnSync(["pgrep", "-f", sockPath]).stdout.toString().trim().split("\n").filter(Boolean).length;
+    return Bun.spawnSync(["pgrep", "-f", sockPath])
+      .stdout.toString()
+      .trim()
+      .split("\n")
+      .filter(Boolean).length;
   }
 
   test("force reload swaps in place and the SAME pid answers ping afterwards", async () => {
     await startOwner();
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
-    const { ownerReload, waitOwnerReload, closeOwner } = await import("../src/owner/client.ts");
+    const { ownerReload, waitOwnerReload, closeOwner } =
+      await import("../src/owner/client.ts");
 
     const link = await connectOwner();
-    const before = (await link!.request({ method: "ping" }, 2_000)) as { pid?: number };
+    const before = (await link!.request({ method: "ping" }, 2_000)) as {
+      pid?: number;
+    };
     link!.sock.destroy();
     expect(before.pid).toBe(daemon!.pid);
 
@@ -463,7 +825,10 @@ describe("owner reload", () => {
     // execve keeps the PID: the daemon that answers after the reload is the
     // SAME process, now running the code on disk, not a second daemon.
     const after = await connectOwner();
-    const pong = (await after!.request({ method: "ping" }, 2_000)) as { ok?: boolean; pid?: number };
+    const pong = (await after!.request({ method: "ping" }, 2_000)) as {
+      ok?: boolean;
+      pid?: number;
+    };
     after!.sock.destroy();
     expect(pong.ok).toBe(true);
     expect(pong.pid).toBe(before.pid);
@@ -476,12 +841,18 @@ describe("owner reload", () => {
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
     const link = await connectOwner();
-    const pong = (await link!.request({ method: "reload" }, 3_000)) as { ok?: boolean; reloaded?: boolean };
+    const pong = (await link!.request({ method: "reload" }, 3_000)) as {
+      ok?: boolean;
+      reloaded?: boolean;
+    };
     // the build id the daemon booted with is still the one on disk, so the
     // daemon refuses to pay for an exec that would change nothing
     expect(pong).toMatchObject({ ok: true, reloaded: false });
     await Bun.sleep(200);
-    const again = (await link!.request({ method: "ping" }, 2_000)) as { ok?: boolean; pid?: number };
+    const again = (await link!.request({ method: "ping" }, 2_000)) as {
+      ok?: boolean;
+      pid?: number;
+    };
     expect(again.ok).toBe(true);
     expect(again.pid).toBe(daemon!.pid);
     link!.sock.destroy();
@@ -491,7 +862,8 @@ describe("owner reload", () => {
     await startOwner();
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
-    const { connectOrSpawnOwner, closeOwner } = await import("../src/owner/client.ts");
+    const { connectOrSpawnOwner, closeOwner } =
+      await import("../src/owner/client.ts");
     const pid = daemon!.pid;
     const { connectIpc } = await import("../src/core/ipc.ts");
 
@@ -500,13 +872,18 @@ describe("owner reload", () => {
     // The client must poll for the same daemon instead of spawning one.
     const bak = `${sockPath}.bak`;
     renameSync(sockPath, bak);
-    writeFileSync(join(home, "owner.reload"), JSON.stringify({ phase: "starting", pid }));
+    writeFileSync(
+      join(home, "owner.reload"),
+      JSON.stringify({ phase: "starting", pid }),
+    );
     const pending = connectOrSpawnOwner(sockPath);
     await Bun.sleep(200);
     renameSync(bak, sockPath);
     const link = await pending;
     expect(link).not.toBeNull();
-    const pong = (await link!.request({ method: "ping" }, 2_000)) as { pid?: number };
+    const pong = (await link!.request({ method: "ping" }, 2_000)) as {
+      pid?: number;
+    };
     expect(pong.pid).toBe(pid);
     expect(ownerProcs()).toBe(1);
     link!.sock.destroy();
@@ -514,7 +891,10 @@ describe("owner reload", () => {
 
     // and the marker `failed` bails out immediately instead of waiting 45 s
     renameSync(sockPath, bak);
-    writeFileSync(join(home, "owner.reload"), JSON.stringify({ phase: "failed", pid }));
+    writeFileSync(
+      join(home, "owner.reload"),
+      JSON.stringify({ phase: "failed", pid }),
+    );
     const t0 = Date.now();
     const none = await connectOrSpawnOwner(sockPath);
     expect(none).toBeNull();
@@ -535,13 +915,24 @@ describe("owner reload", () => {
         buf += b.toString();
         let i: number;
         while ((i = buf.indexOf("\n")) >= 0) {
-          const msg = JSON.parse(buf.slice(0, i)) as { id?: number; method?: string };
+          const msg = JSON.parse(buf.slice(0, i)) as {
+            id?: number;
+            method?: string;
+          };
           buf = buf.slice(i + 1);
           if (typeof msg.id !== "number") continue;
           if (msg.method === "ping") {
-            sock.write(JSON.stringify({ id: msg.id, result: { ok: true, pid: process.pid, proto: 1 } }) + "\n");
+            sock.write(
+              JSON.stringify({
+                id: msg.id,
+                result: { ok: true, pid: process.pid, proto: 1 },
+              }) + "\n",
+            );
           } else if (msg.method === "turn") {
-            sock.write(JSON.stringify({ id: msg.id, result: { ok: true, proto: 1 } }) + "\n");
+            sock.write(
+              JSON.stringify({ id: msg.id, result: { ok: true, proto: 1 } }) +
+                "\n",
+            );
             // the swap: connection dies with the turn in flight
             setTimeout(() => sock.destroy(), 50);
           }
@@ -550,11 +941,22 @@ describe("owner reload", () => {
     });
     await new Promise<void>((resolve) => srv.listen(fakeSock, resolve));
     try {
-      const { runTurnRemote, closeOwner } = await import("../src/owner/client.ts");
-      const provider = { baseUrl: "http://127.0.0.1:1", apiKey: "x", model: "m", provider: "openai-compatible" };
+      const { runTurnRemote, closeOwner } =
+        await import("../src/owner/client.ts");
+      const provider = {
+        baseUrl: "http://127.0.0.1:1",
+        apiKey: "x",
+        model: "m",
+        provider: "openai-compatible",
+      };
       let err: Error | null = null;
       try {
-        for await (const _ev of runTurnRemote(fakeSock, "sess-1", provider, "hi")) {
+        for await (const _ev of runTurnRemote(
+          fakeSock,
+          "sess-1",
+          provider,
+          "hi",
+        )) {
           // nothing: the fake never sends an event
         }
       } catch (e) {
@@ -581,9 +983,15 @@ describe("owner reload", () => {
       const db = await import("../src/store/db.ts");
       const { defaultConfig } = await import("../src/core/config.ts");
       const { runTurnRouted } = await import("../src/owner/route.ts");
-      const { registerUiBridge, closeOwner } = await import("../src/owner/client.ts");
+      const { registerUiBridge, closeOwner } =
+        await import("../src/owner/client.ts");
       const session = db.createSession(work, "test-model");
-      const provider = { baseUrl: fake.baseUrl, apiKey: "test", model: "test-model", provider: "openai-compatible" };
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
       const config = defaultConfig({
         ownerDaemon: true,
         baseUrl: fake.baseUrl,
@@ -605,17 +1013,26 @@ describe("owner reload", () => {
       registerUiBridge(session.id, bridge);
 
       const events = [];
-      for await (const ev of runTurnRouted(session.id, provider, "ask me", undefined, {
-        config,
-        source: "owner",
-        ownerSockPath: sockPath,
-        ui: bridge,
-      })) {
+      for await (const ev of runTurnRouted(
+        session.id,
+        provider,
+        "ask me",
+        undefined,
+        {
+          config,
+          source: "owner",
+          ownerSockPath: sockPath,
+          ui: bridge,
+        },
+      )) {
         events.push(ev);
       }
       // the daemon ran the `question` tool, which asked THIS process's wizard
       expect(asked).toEqual(["fake question"]);
-      const te = events.find((e): e is Extract<typeof e, { type: "tool_end" }> => e.type === "tool_end");
+      const te = events.find(
+        (e): e is Extract<typeof e, { type: "tool_end" }> =>
+          e.type === "tool_end",
+      );
       expect(te?.output).toContain("pick: beta");
       expect(events.at(-1)?.type).toBe("done");
       registerUiBridge(session.id, undefined);

@@ -4,12 +4,34 @@
 import { openTerm, type Term } from "./term.ts";
 import { clipRead, clipWrite, osc52Encode } from "./clipboard.ts";
 export { osc52Encode };
-import { appendFileSync, watch, type FSWatcher } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PushCompositor, Plane, charWidth, type Style } from "./screen.ts";
-import { computed, counter, effect, flushNow, setScheduler, signal, type Disposable } from "./reactive.ts";
-import { computeFrame, dockRows, itemEdgeSpan, scrollbarScrollTop, viewportHeight, contentOrigin, contentOriginForChip, contentWidth, scrollPositionLabel, type CountEntry, type Frame, type FrameInput, type TranscriptSource } from "./layout.ts";
+import {
+  computed,
+  counter,
+  effect,
+  flushNow,
+  setScheduler,
+  signal,
+  type Disposable,
+} from "./reactive.ts";
+import {
+  computeFrame,
+  dockRows,
+  itemEdgeSpan,
+  scrollbarScrollTop,
+  viewportHeight,
+  contentOrigin,
+  contentOriginForChip,
+  contentWidth,
+  scrollPositionLabel,
+  type CountEntry,
+  type Frame,
+  type FrameInput,
+  type TranscriptSource,
+} from "./layout.ts";
 import { activePlugins, setRepaintHandler } from "../plugins/load.ts";
 import { setRestartHandler } from "../core/restart.ts";
 import type { TuiRegionPlane, TuiWrapOptions } from "../plugins/types.ts";
@@ -28,20 +50,48 @@ import { renderMarkdown } from "./markdown.ts";
 import { codeContRow, codeGutterRow, wrapCodeAware } from "./markdown.ts";
 import { createPlainRows, createStreamRows, isStreamRewind } from "./rows.ts";
 import { wrapProse, wrapSegs, wrapText, type Seg } from "./wrap.ts";
-import { createInputModule, type InputModule, type InputLayout } from "./input.ts";
+import {
+  createInputModule,
+  type InputModule,
+  type InputLayout,
+} from "./input.ts";
 import { Picker, type PickerAction, type PickerRow } from "./picker.ts";
 import { sessionRows, setPickerWheelStep } from "./pickerui.ts";
 import { VERSION } from "../core/version.ts";
 import type { AgentEvent } from "../core/events.ts";
-import { steer, peekSteer, withdrawSteer, attachHost, detachHost, abortTurn, adoptTurnController } from "../loop/steer.ts";
-import { abortRemote, attachRemote, detachRemote, peekRemote, ownerReload, registerUiBridge, waitOwnerReload, runningRemote, sessionEndRemote, steerRemote, subscribeSession } from "../owner/client.ts";
-import { pollDisplayStamp, projectDisplay, replacedContent, type DisplayNode } from "../context/display.ts";
+import { abortTurn, adoptTurnController } from "../loop/steer.ts";
+import {
+  abortRemote,
+  attachRemote,
+  detachRemote,
+  ownerReload,
+  registerUiBridge,
+  waitOwnerReload,
+  sessionEndRemote,
+  steerRemote,
+  subscribeSession,
+  withdrawRemote,
+} from "../owner/client.ts";
+import {
+  projectDisplay,
+  replacedContent,
+  type DisplayNode,
+} from "../context/display.ts";
 import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
 import { bundledDisabled } from "../plugins/bundled.ts";
 import { costSegment } from "../plugins/bundled/cost.ts";
-import { sessionsDir } from "../core/paths.ts";
-import { allMessagesLite, applyViewOps, createSession, forkSession, getMessage, getSession, kvGet, kvSet, pinSession, unpinSession, type MessageRow } from "../store/db.ts";
+import {
+  allMessagesLite,
+  applyViewOps,
+  createSession,
+  forkSession,
+  getMessage,
+  getSession,
+  pinSession,
+  unpinSession,
+  type MessageRow,
+} from "../store/db.ts";
 
 import {
   runSlashCommand,
@@ -64,12 +114,36 @@ import { killTree } from "../tools/exec.ts";
 import { droppedPath, expandMentions } from "../core/mentions.ts";
 import { diagnoseProviderError } from "../core/errors.ts";
 import { liveTheme, setTheme, theme, themeName, type Theme } from "./themes.ts";
-import { diffSegs, jsonSegs, statusSegs, pathSegs, wordDiff, ansiSegs, highlightVersion } from "./highlight.ts";
-import { argsSummary, argsFull, argsJson, keepTail, diffTouchKeys } from "./helpers.ts";
+import {
+  diffSegs,
+  jsonSegs,
+  statusSegs,
+  pathSegs,
+  wordDiff,
+  ansiSegs,
+  highlightVersion,
+} from "./highlight.ts";
+import {
+  argsSummary,
+  argsFull,
+  argsJson,
+  keepTail,
+  diffTouchKeys,
+} from "./helpers.ts";
 export { argsSummary, argsFull, argsJson, keepTail, diffTouchKeys };
 
-import { nodeToItems as buildNodeItems, type Item, type ItemKind, type CallMaps } from "../view/model.ts";
-import { arrayItemSource, concatSources, overlaySources, VirtualTranscript } from "./transcript.ts";
+import {
+  nodeToItems as buildNodeItems,
+  type Item,
+  type ItemKind,
+  type CallMaps,
+} from "../view/model.ts";
+import {
+  arrayItemSource,
+  concatSources,
+  overlaySources,
+  VirtualTranscript,
+} from "./transcript.ts";
 import { foxMarkAnsi } from "./logo.ts";
 export type { Item, ItemKind };
 
@@ -189,7 +263,10 @@ const liveTools = new Map<string, { head: Item; body: Item; text: string }>();
 /** Subagent progress lines, keyed by the delegated session's label — module
  * scoped (not per-turn) so refresh() can re-attach them across a rebuild.
  * Cleared when a turn ends (their lifetime is the delegation's run). */
-const childItems = new Map<string, { item: Item; count: number; last: string }>();
+const childItems = new Map<
+  string,
+  { item: Item; count: number; last: string }
+>();
 /** Reply fragments pushed at tool boundaries (one per step's pre-tool text).
  * Stage 3b tracks them so the `assistant` reconcile can replace them all with
  * the single anchored node — the store holds ONE assistant row per step, so
@@ -214,8 +291,6 @@ const BANNERS = [
   "selection, sessions, and sqlite",
   "scriptable to the bone",
 ];
-
-
 
 // Minted keys start above the seq-derived range: log items take their key
 // from their storage seq (seq*4+slot), so keys are STABLE across refresh()
@@ -253,12 +328,12 @@ export function chromeKeys(): readonly number[] {
 }
 
 type PluginRegion = {
-    key: string;
-    z: number;
-    rect: [number, number, number, number];
-    plane: Plane;
-    owner: string;
-  };
+  key: string;
+  z: number;
+  rect: [number, number, number, number];
+  plane: Plane;
+  owner: string;
+};
 
 /**
  * Every piece of state the TUI controller owns.
@@ -305,10 +380,6 @@ interface TuiState {
   ac: AbortController | null;
   exiting: boolean;
   exitCode: number;
-  /** the read-only viewer's live-status poll (created in run(), cleared here) */
-  mirrorTimer: ReturnType<typeof setInterval> | null;
-  mirrorWatcher: FSWatcher | null;
-  mirrorDebounce: ReturnType<typeof setTimeout> | null;
   finish: (() => void) | null;
   /**
    * The think item the current reasoning stream is writing into, or null.
@@ -389,7 +460,7 @@ interface TuiState {
   selB: Anchor | null;
   /** last pointer position seen (any button/wheel event) — keyboard page keys,
    *  which carry no position of their own, route by where the pointer sits */
-  lastMouse: { x: number; y: number; };
+  lastMouse: { x: number; y: number };
   /**
    * The session overlay, or null when there is no modal up.
    *
@@ -443,7 +514,10 @@ interface TuiState {
  * `sig` maps an item to a render signature; `sigs` is the caller-held map of
  * key -> signature, mutated in place so it stays in sync across rebuilds.
  */
-export async function startTui(state: HarnessState, applyConfig?: () => { warnings: string[] }): Promise<string | null> {
+export async function startTui(
+  state: HarnessState,
+  applyConfig?: () => { warnings: string[] },
+): Promise<string | null> {
   const tui: TuiState = {
     pluginRegionsRev: -1,
     pluginRegions: [],
@@ -467,9 +541,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     ac: null,
     exiting: false,
     exitCode: 0,
-    mirrorTimer: null,
-    mirrorWatcher: null,
-    mirrorDebounce: null,
     finish: null,
     liveThink: null,
     expandMode: null,
@@ -552,7 +623,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     tui.pluginRegionsRev = rev;
 
     const wanted = new Set<string>();
-    for (const p of activePlugins()) for (const name of Object.keys(p.regions ?? {})) wanted.add(`${p.name}/${name}`);
+    for (const p of activePlugins())
+      for (const name of Object.keys(p.regions ?? {}))
+        wanted.add(`${p.name}/${name}`);
     // dispose the effects of regions that vanished this reload, before any
     // plane is dropped: a live effect on a dropped plane would paint into a
     // buffer nothing composites
@@ -569,42 +642,73 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         const key = `${p.name}/${name}`;
         const plane = screen.createPlane(`plugin:${key}`, r.z);
         plane.clip = r.rect;
-        tui.pluginRegions.push({ key, z: r.z, rect: r.rect, plane, owner: p.name });
+        tui.pluginRegions.push({
+          key,
+          z: r.z,
+          rect: r.rect,
+          plane,
+          owner: p.name,
+        });
 
         if (pluginRegionEffects.has(key)) continue; // already wired; keep its state
         const handle: TuiRegionPlane = {
-          text: (x: number, y: number, str: string, style: Style) => void plane.text(x, y, str, screen.sgr(style)),
-          fillRow: (y: number, x0: number, x1: number, style: Style) => plane.fillRow(y, x0, x1, screen.sgr(style)),
-          restyle: (y: number, x0: number, x1: number, bg: string) => plane.restyle(y, x0, x1, bg),
+          text: (x: number, y: number, str: string, style: Style) =>
+            void plane.text(x, y, str, screen.sgr(style)),
+          fillRow: (y: number, x0: number, x1: number, style: Style) =>
+            plane.fillRow(y, x0, x1, screen.sgr(style)),
+          restyle: (y: number, x0: number, x1: number, bg: string) =>
+            plane.restyle(y, x0, x1, bg),
           // GETTERS that READ the size signal: a plugin laying out against `p.w`
           // both learns the live width and subscribes to resizes. Copying the
           // number here would freeze the width at registration — the bug that
           // left a widened terminal with a panel stranded mid-screen.
-          get w() { sizeV(); return tui.W; },
-          get h() { sizeV(); return tui.H; },
+          get w() {
+            sizeV();
+            return tui.W;
+          },
+          get h() {
+            sizeV();
+            return tui.H;
+          },
           // The transcript's usable width. `tui.painted.contentWidth` is already
           // "W, or W-2 when the scrollbar strip shows" — computed by the same
           // two-pass decision that decides whether the strip appears at all, so
           // a plugin cannot disagree with it. Reading paintedV subscribes the
           // region to transcript growth, which is what makes the strip appear.
-          get contentW() { paintedV(); sizeV(); return tui.painted?.contentWidth ?? tui.W; },
+          get contentW() {
+            paintedV();
+            sizeV();
+            return tui.painted?.contentWidth ?? tui.W;
+          },
           // Where the input dock starts. The dock's height is not a constant (it
           // grows as the input wraps) and the queue stack above it grows with
           // pending messages, so a panel anchored to `h - 1 - boxH` slides under
           // the input box the moment the user types a second line. dockTopY()
           // is the same function the mouse hit-tests use, so a panel anchored to
           // it cannot disagree with the pixels.
-          get dockTop() { paintedV(); sizeV(); bufV(); return dockTopY(); },
+          get dockTop() {
+            paintedV();
+            sizeV();
+            bufV();
+            return dockTopY();
+          },
           // The live theme. `theme()` reads the same current palette the built-in
           // regions paint with, so a panel follows /theme instead of looking
           // foreign. themeV subscribes the region to the switch.
-          get theme() { themeV(); return theme(); },
+          get theme() {
+            themeV();
+            return theme();
+          },
           // Which session this frame shows, so a region can seed itself from
           // history (foxHost.sessions.messages) instead of starting blank.
           // Reads `sessionV` so a session switch repaints the region: reading
           // `state.sessionId` directly subscribed to nothing.
-          get sessionId() { sessionV(); return state.sessionId || null; },
-          wrap: (text: string, width: number, opts?: TuiWrapOptions) => wrapText(text, width, opts),
+          get sessionId() {
+            sessionV();
+            return state.sessionId || null;
+          },
+          wrap: (text: string, width: number, opts?: TuiWrapOptions) =>
+            wrapText(text, width, opts),
         };
         pluginRegionEffects.set(
           key,
@@ -623,7 +727,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
               } catch (e) {
                 if (!regionWarned.has(key)) {
                   regionWarned.add(key);
-                  push("error", `region '${key}' (${p.name}) paint threw: ${(e as Error)?.message ?? e}`, { ephemeral: true });
+                  push(
+                    "error",
+                    `region '${key}' (${p.name}) paint threw: ${(e as Error)?.message ?? e}`,
+                    { ephemeral: true },
+                  );
                 }
               } finally {
                 tui.inPaint = false;
@@ -636,11 +744,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     }
     // drop planes whose region vanished this reload
     const live = new Set(tui.pluginRegions.map((r) => `plugin:${r.key}`));
-    for (const name of screen.planeNames()) if (name.startsWith("plugin:") && !live.has(name)) screen.dropPlane(name);
+    for (const name of screen.planeNames())
+      if (name.startsWith("plugin:") && !live.has(name)) screen.dropPlane(name);
     return tui.pluginRegions;
   }
-  
-  
 
   // ---- state ----
   /** Max visual rows the input dock flexes to before scrolling. */
@@ -651,12 +758,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     if (!state.sessionId) return { prompt: 0, cached: 0 };
     if (!tui.hitTotals || tui.hitTotals.id !== state.sessionId) {
       const row = getSession(state.sessionId);
-      tui.hitTotals = { id: state.sessionId, prompt: row?.prompt_tokens ?? 0, cached: row?.cached_tokens ?? 0 };
+      tui.hitTotals = {
+        id: state.sessionId,
+        prompt: row?.prompt_tokens ?? 0,
+        cached: row?.cached_tokens ?? 0,
+      };
     }
     return tui.hitTotals;
   }
-  /** what the status bar + spinner + title treat as "a turn is running" — the
-   *  owner's own turn locally, or the mirrored owner turn in a viewer */
+  /** what the status bar + spinner + title treat as "a turn is running":
+   *  our own turn, or one the owner daemon just told us about */
   const displayBusy = () => tui.busy || tui.remoteBusy;
 
   const revs = new Map<number, number>();
@@ -681,7 +792,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   const itemsV = counter("items");
   const streamV = counter("stream");
   const scrollV = counter("scroll");
-  const sizeV = signal({ w: 0, h: 0 }, { label: "size", equals: (a, b) => a.w === b.w && a.h === b.h });
+  const sizeV = signal(
+    { w: 0, h: 0 },
+    { label: "size", equals: (a, b) => a.w === b.w && a.h === b.h },
+  );
   const scrollbarV = signal(true, { label: "scrollbar" });
   const themeV = signal("", { label: "theme" });
   /**
@@ -720,10 +834,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   /** Mark the input dock's content/caret as changed. */
   const bumpBuf = () => bufV.bump();
   const itemSigs = new Map<number, string>();
-  const itemSig = (it: Item): string => `${it.kind}|${it.text}|${it.expanded ? 1 : 0}|${it.mdBody ? 1 : 0}|${it.detail ?? ""}`;
+  const itemSig = (it: Item): string =>
+    `${it.kind}|${it.text}|${it.expanded ? 1 : 0}|${it.mdBody ? 1 : 0}|${it.detail ?? ""}`;
   const BURST_MS = 8;
   const IDLE_MS = 24;
-  
+
   const schedulePaint = (ms = BURST_MS) => {
     if (tui.paintTimer || tui.microPending) return;
     if (performance.now() - tui.lastTickAt >= IDLE_MS) {
@@ -784,7 +899,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   const bumpCmdOut = () => cmdOutV.bump();
   const bumpHintSel = () => hintSelV.bump();
   const bumpOverlay = () => overlayV.bump();
-  const bumpBusy = () => { busyV(displayBusy()); remoteBusyV(tui.remoteBusy); };
+  const bumpBusy = () => {
+    busyV(displayBusy());
+    remoteBusyV(tui.remoteBusy);
+  };
   /**
    * The queue/steering stack changed shape.
    *
@@ -800,7 +918,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * covered by accident because they call `bumpCmdOut()` directly.
    */
   const bumpQueue = () => cmdOutV.bump();
-
 
   // The scheduler: the reactive core asks for a flush, and the existing
   // frame-slot logic decides when. Without this the core would fall back to a
@@ -820,12 +937,21 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   // mutable buf/cur/inSelAnchor state and keep the ~30 call sites unchanged.
   // dockGeom is deferred: it is declared below (hoisted) and reads `painted`,
   // which is null until the first frame; the module only calls it on a hit-test.
-  
+
   {
-    const dockGeomRef: () => { layout: InputLayout; caret: { visRow: number; colW: number }; shownCount: number; firstShown: number; inputTop: number } = dockGeom;
+    const dockGeomRef: () => {
+      layout: InputLayout;
+      caret: { visRow: number; colW: number };
+      shownCount: number;
+      firstShown: number;
+      inputTop: number;
+    } = dockGeom;
     tui.inputMod = createInputModule({
       display: () => tui.buf.map((c) => c.c).join(""),
-      isSecret: () => { const st = getPrompt()?.steps[getPrompt()!.idx]; return !!st?.secret; },
+      isSecret: () => {
+        const st = getPrompt()?.steps[getPrompt()!.idx];
+        return !!st?.secret;
+      },
       width: () => tui.W,
       markDirty: bumpBuf,
       dockGeom: () => dockGeomRef(),
@@ -838,18 +964,21 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // same count, and the computed stops — so the O(session) frame derive never
     // runs on a keystroke. Reading `bufV` in the frame effect directly would
     // re-derive the whole transcript on every character.
-    tui.inputRowsV = computed(() => {
-      // All three inputs, or the count goes stale: the buffer (text changed),
-      // the width (a resize re-wraps the same text to a different row count),
-      // and the prompt (a secret step masks the buffer to bullets, which wraps
-      // differently from the plain text). A missing dependency here shows up as
-      // a viewport that is one row wrong after a resize — the transcript's
-      // height would not track the dock.
-      bufV();
-      sizeV();
-      promptV();
-      return tui.inputMod.inputLayout().rows.length;
-    }, { label: "inputRows" });
+    tui.inputRowsV = computed(
+      () => {
+        // All three inputs, or the count goes stale: the buffer (text changed),
+        // the width (a resize re-wraps the same text to a different row count),
+        // and the prompt (a secret step masks the buffer to bullets, which wraps
+        // differently from the plain text). A missing dependency here shows up as
+        // a viewport that is one row wrong after a resize — the transcript's
+        // height would not track the dock.
+        bufV();
+        sizeV();
+        promptV();
+        return tui.inputMod.inputLayout().rows.length;
+      },
+      { label: "inputRows" },
+    );
   }
   function deleteInSel(): boolean {
     const r = tui.inputMod.deleteInSel(tui.buf, tui.cur, tui.inSelAnchor);
@@ -871,7 +1000,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * these three do not, which is exactly how the missing bump stayed invisible.
    */
   function moveCaretVertical(dir: -1 | 1, extend: boolean) {
-    const r = tui.inputMod.moveCaretVertical(dir, extend, tui.cur, tui.inSelAnchor);
+    const r = tui.inputMod.moveCaretVertical(
+      dir,
+      extend,
+      tui.cur,
+      tui.inSelAnchor,
+    );
     if (r.cur === tui.cur && r.anchor === tui.inSelAnchor) return; // no movement, no repaint
     tui.cur = r.cur;
     tui.inSelAnchor = r.anchor;
@@ -881,7 +1015,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   // ---- mouse / selection state ----
   /** multi-click tracking: same spot inside the window extends the streak */
   const clickStreak = { x: -1, y: -1, at: 0, count: 0 };
-
 
   /**
    * The question wizard's live state is owned by ./wizard.ts; app.ts hosts the
@@ -894,7 +1027,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * core/ui.ts).
    */
   const wizard: Wizard = createWizard({
-    getBuf: () => ({ buf: tui.buf, cur: tui.cur, inputRev: tui.inputMod.rev() }),
+    getBuf: () => ({
+      buf: tui.buf,
+      cur: tui.cur,
+      inputRev: tui.inputMod.rev(),
+    }),
     setBuf: (b, c) => {
       tui.buf = b as Ch[];
       tui.cur = c;
@@ -913,13 +1050,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     reportError: (...a) => reportError(...a),
   });
   /** The command's run handler, captured when startPrompt opens the wizard. */
-  
+
   function runPromptHandler(answers: Record<string, string>): unknown {
     const h = tui.promptHandler;
     tui.promptHandler = null;
     return h ? h(answers) : undefined;
   }
-  const hasSel = () => tui.selA !== null && tui.selB !== null && !(tui.selA.row === tui.selB.row && tui.selA.col === tui.selB.col);
+  const hasSel = () =>
+    tui.selA !== null &&
+    tui.selB !== null &&
+    !(tui.selA.row === tui.selB.row && tui.selA.col === tui.selB.col);
   function clearSel() {
     if (tui.selA || tui.selB) {
       tui.selA = null;
@@ -932,8 +1072,35 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   // ---- item mutations ----
-  function push(kind: ItemKind, text: string, opts?: { ref?: number; seq?: number; expanded?: boolean; ephemeral?: boolean; toolResult?: boolean; detail?: string; welcome?: boolean; mdBody?: boolean; markerCont?: boolean }) {
-    const it: Item = { k: nk(), kind, text, ref: opts?.ref, seq: opts?.seq, expanded: opts?.expanded, ephemeral: opts?.ephemeral, toolResult: opts?.toolResult, detail: opts?.detail, welcome: opts?.welcome, mdBody: opts?.mdBody, markerCont: opts?.markerCont };
+  function push(
+    kind: ItemKind,
+    text: string,
+    opts?: {
+      ref?: number;
+      seq?: number;
+      expanded?: boolean;
+      ephemeral?: boolean;
+      toolResult?: boolean;
+      detail?: string;
+      welcome?: boolean;
+      mdBody?: boolean;
+      markerCont?: boolean;
+    },
+  ) {
+    const it: Item = {
+      k: nk(),
+      kind,
+      text,
+      ref: opts?.ref,
+      seq: opts?.seq,
+      expanded: opts?.expanded,
+      ephemeral: opts?.ephemeral,
+      toolResult: opts?.toolResult,
+      detail: opts?.detail,
+      welcome: opts?.welcome,
+      mdBody: opts?.mdBody,
+      markerCont: opts?.markerCont,
+    };
     tui.items.push(it);
     touch(it.k);
     bumpItems();
@@ -948,7 +1115,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       tui.liveThink.text += delta;
       touch(tui.liveThink.k);
     } else {
-      tui.liveThink = push("think", delta, { expanded: tui.expandMode ?? false });
+      tui.liveThink = push("think", delta, {
+        expanded: tui.expandMode ?? false,
+      });
       // a new think block will persist BEFORE the streaming text (turn.ts appends
       // reasoning first), so the reply's seq is one higher than predicted — bump it
       if (tui.streamSeq > 0) tui.streamSeq++;
@@ -964,7 +1133,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * Expansion arrives as a getter: the config cap can change under /reload, and
    * a snapshot would freeze the cap the transcript was constructed with.
    */
-  const displayNodes = (): DisplayNode[] => (state.sessionId ? projectDisplay(state.sessionId) : NO_DISPLAY);
+  const displayNodes = (): DisplayNode[] =>
+    state.sessionId ? projectDisplay(state.sessionId) : NO_DISPLAY;
 
   // The row the transcript renders. Tool bodies return the FULL stored row on
   // purpose — truncation is a model-facing presentation (context/truncate.ts)
@@ -976,7 +1146,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     const raw = getMessage(state.sessionId, seq);
     if (!raw || raw.role === "tool") return raw;
     const repl = replacedContent(state.sessionId).get(seq);
-    return repl !== undefined && repl !== raw.content ? { ...raw, content: repl } : raw;
+    return repl !== undefined && repl !== raw.content
+      ? { ...raw, content: repl }
+      : raw;
   }
   const transcript = new VirtualTranscript(
     {
@@ -1022,17 +1194,26 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // answered from the slot index — no materialization.
     const live = new Set(tui.items.map((i) => i.k));
     for (const k of chromeKeys()) live.add(k);
-    for (const k of lineCache.keys()) if (!live.has(k) && !transcript.hasKey(k)) lineCache.delete(k);
+    for (const k of lineCache.keys())
+      if (!live.has(k) && !transcript.hasKey(k)) lineCache.delete(k);
     // `revs` needs the same sweep. Every minted item (a notice on each session
     // switch, a warning, each streaming md fragment) takes a NEW key from a
     // monotonically increasing counter, and nothing ever deleted from this
     // map — so a TUI left open for days accumulated one permanent entry per
     // item it had ever minted.
-    for (const k of revs.keys()) if (!live.has(k) && !transcript.hasKey(k)) revs.delete(k);
+    for (const k of revs.keys())
+      if (!live.has(k) && !transcript.hasKey(k)) revs.delete(k);
     // Diff-and-touch: bump the revision ONLY of overlay items whose render
     // signature changed. Settled nodes are append-only; the virtual source's own
     // signature check drops a materialized item only when its metadata moved.
-    for (const k of diffTouchKeys(prev, tui.items, (i) => i.k, itemSig, itemSigs)) touch(k);
+    for (const k of diffTouchKeys(
+      prev,
+      tui.items,
+      (i) => i.k,
+      itemSig,
+      itemSigs,
+    ))
+      touch(k);
     // the rebuild drops any chrome header lifetime — it re-derives from state
     bumpItems();
     bumpStats();
@@ -1064,8 +1245,23 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * answer to the model's three host questions: how to mint a cache key, which
    * seqs are expanded, and the configured body cap.
    */
-  function nodeToItems(m: MessageRow, cm: CallMaps, hidden?: boolean, modelTruncated?: boolean): Item[] {
-    return buildNodeItems(m, cm, { key: seqKey, expanded: (seq) => expandedRefs.has(seq), keptChars: KEPT_TOOL_CHARS }, hidden, modelTruncated);
+  function nodeToItems(
+    m: MessageRow,
+    cm: CallMaps,
+    hidden?: boolean,
+    modelTruncated?: boolean,
+  ): Item[] {
+    return buildNodeItems(
+      m,
+      cm,
+      {
+        key: seqKey,
+        expanded: (seq) => expandedRefs.has(seq),
+        keptChars: KEPT_TOOL_CHARS,
+      },
+      hidden,
+      modelTruncated,
+    );
   }
 
   /**
@@ -1077,7 +1273,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * is fetched by `seq`; null (read failure) leaves the caller's fallback in
    * place. Returns the anchored items, or null if the row was unreadable.
    */
-  function reconcileNode(seq: number, callMaps: { label: Map<string, string>; raw: Map<string, string>; name: Map<string, string> }, replace: Item[]): Item[] | null {
+  function reconcileNode(
+    seq: number,
+    callMaps: {
+      label: Map<string, string>;
+      raw: Map<string, string>;
+      name: Map<string, string>;
+    },
+    replace: Item[],
+  ): Item[] | null {
     if (!state.sessionId) return null;
     const row = getMessage(state.sessionId, seq);
     if (!row) return null;
@@ -1131,11 +1335,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const timer = setTimeout(() => {
         kill.cancel = killTree(proc.pid);
       }, 120_000);
-      const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      const [out, err] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
       clearTimeout(timer);
       const code = await proc.exited;
       kill.cancel?.();
-      const merged = (out + (err ? (out ? "\n[stderr]\n" : "") + err : "")).trimEnd() || "(no output)";
+      const merged =
+        (out + (err ? (out ? "\n[stderr]\n" : "") + err : "")).trimEnd() ||
+        "(no output)";
       push("info", `${merged}\nexit ${code}`);
     } catch (e) {
       push("error", `shell error: ${(e as Error).message}`);
@@ -1189,14 +1398,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           // new command stayed "unknown command" until the next turn's
           // `buildRegistry`. Syncing the active set here is what makes /reload
           // mean what it says.
-          const { reloadPlugins, loadPlugins, setActivePlugins } = await import("../plugins/load.ts");
+          const { reloadPlugins, loadPlugins, setActivePlugins } =
+            await import("../plugins/load.ts");
           reloadPlugins();
-          const { bundledPlugins, bundledDisabled: isBundledOff } = await import("../plugins/bundled.ts");
+          const { bundledPlugins, bundledDisabled: isBundledOff } =
+            await import("../plugins/bundled.ts");
           const { effectiveConfigPath } = await import("../core/config.ts");
           const { dirname } = await import("node:path");
           const disabled = state.config?.disabledPlugins ?? [];
           const cfgPath = effectiveConfigPath(state.configPath);
-          const loaded = await loadPlugins(state.config?.plugins ?? [], dirname(cfgPath), disabled);
+          const loaded = await loadPlugins(
+            state.config?.plugins ?? [],
+            dirname(cfgPath),
+            disabled,
+          );
           setActivePlugins([
             ...bundledPlugins().filter((p) => !isBundledOff(p.name, disabled)),
             ...loaded.plugins,
@@ -1204,7 +1419,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           // Plugin THEMES are registered only from `buildRegistry`, so a theme
           // added by a reloaded plugin was not selectable until a turn ran.
           const { registerThemes } = await import("./themes.ts");
-          for (const p of activePlugins()) if (p.themes) registerThemes(p.themes);
+          for (const p of activePlugins())
+            if (p.themes) registerThemes(p.themes);
           // Same for plugin-provided PROVIDERS: `registerPluginProviders` is what
           // makes `provider = "<plugin name>"` resolve, and it only ran from
           // buildRegistry. A plugin that adds a provider was invisible to /model
@@ -1215,10 +1431,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           // state is only recomputed by buildRegistry. Without this,
           // `/plugins off anthropic` reported success while `/model` still
           // offered and resolved anthropic until the next turn.
-          const { BUNDLED_PROVIDER_PLUGIN_NAMES } = await import("../providers/bundled.ts");
-          const { setDisabledBundledProviders } = await import("../providers/index.ts");
+          const { BUNDLED_PROVIDER_PLUGIN_NAMES } =
+            await import("../providers/bundled.ts");
+          const { setDisabledBundledProviders } =
+            await import("../providers/index.ts");
           setDisabledBundledProviders(
-            BUNDLED_PROVIDER_PLUGIN_NAMES.filter((n) => isBundledOff(n, disabled)).map((n) => n.replace(/^bundled:/, "")),
+            BUNDLED_PROVIDER_PLUGIN_NAMES.filter((n) =>
+              isBundledOff(n, disabled),
+            ).map((n) => n.replace(/^bundled:/, "")),
           );
           // The configured theme may name a theme a plugin registered ABOVE
           // (applyRuntimeConfig ran before that, so its setTheme silently
@@ -1237,7 +1457,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
               // removed from config is pruned now instead of at the next turn
               // (which may be hours later), and it warms what remains.
               if (state.config?.mcpSharedPool !== false) {
-                await m.poolTools(state.config?.mcpServers ?? {}).catch(() => null);
+                await m
+                  .poolTools(state.config?.mcpServers ?? {})
+                  .catch(() => null);
               }
             })
             .catch(() => {});
@@ -1253,7 +1475,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
               const started = await ownerReload().catch(() => false);
               if (!started) return;
               await waitOwnerReload().catch(() => false);
-              if (state.sessionId && state.config?.ownerDaemon) await resubscribeRemote(state.sessionId).catch(() => {});
+              if (state.sessionId)
+                await resubscribeRemote(state.sessionId).catch(() => {});
             })
             .catch(() => {});
           for (const w of loaded.warnings) push("info", `! ${w}`);
@@ -1265,7 +1488,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // the skill list is cached on the configured directory list, so an edited
         // SKILL.md under the same `skills` key would otherwise serve the old
         // description until a restart
-        void import("../skills/load.ts").then((m) => m.resetSkills()).catch(() => {});
+        void import("../skills/load.ts")
+          .then((m) => m.resetSkills())
+          .catch(() => {});
         // Regions and the status bar resolve against `statsRev()`: the plugin
         // list just changed, so this bump is what makes a NEW region appear and
         // a REMOVED one's plane be disposed without waiting for another event.
@@ -1274,7 +1499,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // the "reloaded" state is transient and self-describing — float it in the
         // command-output plane like /todo so it dies on the next keypress and
         // never enters the transcript
-        setCmdOut(`reloaded config + plugins — model ${state.provider.model} · theme ${themeName()}`);
+        setCmdOut(
+          `reloaded config + plugins — model ${state.provider.model} · theme ${themeName()}`,
+        );
       })();
     };
     // a result carrying both runs the work first and reloads after: /plugins
@@ -1348,7 +1575,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             key: "v",
             label: title,
             kind: "select",
-            options: options.map((o) => ({ value: o.value, label: o.label ?? o.value })),
+            options: options.map((o) => ({
+              value: o.value,
+              label: o.label ?? o.value,
+            })),
             initial: opts?.initial,
           },
         ])
@@ -1421,10 +1651,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // Welcome banner only — for a genuinely fresh launch (pendingSession). A
     // bound session's info line is an EPHEMERAL notice (pushed on create/switch),
     // not a persistent virtual header.
-    if (!tui.banner) tui.banner = BANNERS[Math.floor(Math.random() * BANNERS.length)];
+    if (!tui.banner)
+      tui.banner = BANNERS[Math.floor(Math.random() * BANNERS.length)];
     const info = lookupModel(state.provider.model);
     return [
-      { k: CHROME_KEY, kind: "info", text: `fox-agent v${VERSION} — ${tui.banner}` },
+      {
+        k: CHROME_KEY,
+        kind: "info",
+        text: `fox-agent v${VERSION} — ${tui.banner}`,
+      },
       {
         k: CHROME_KEY - 1,
         kind: "toolbody",
@@ -1433,9 +1668,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           "session none — created on first message",
           ...(state.provider.apiKey
             ? []
-            : ["no API key configured — /login opens the setup wizard (saved to ~/.config/fox-agent/config.toml)"]),
+            : [
+                "no API key configured — /login opens the setup wizard (saved to ~/.config/fox-agent/config.toml)",
+              ]),
           `model ${state.provider.model} (${Math.round(info.contextWindow / 1000)}k ctx) · ${providerDisplayName(state)}` +
-            (state.provider.baseUrl && !/api\.openai\.com/.test(state.provider.baseUrl) ? ` · ${state.provider.baseUrl}` : ""),
+            (state.provider.baseUrl &&
+            !/api\.openai\.com/.test(state.provider.baseUrl)
+              ? ` · ${state.provider.baseUrl}`
+              : ""),
           "enter send · \\ escapes · ! shell · / commands · esc interrupt · ctrl+t expand all · drag/dbl-click select",
           "/login setup · /model switch · /sessions resume · /usage tokens · /prune context · /upgrade update · /help all",
         ].join("\n"),
@@ -1448,84 +1688,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     return !!state.pendingSession && !state.sessionId;
   }
 
-  /** Steers the owner daemon has queued for this session, mirrored on the poll. */
+  /** Parked steers the owner daemon pushed for this session. */
   let remoteSteers: string[] = [];
 
-  /**
-   * Ask the owner whether a turn is live here and mirror the answer into
-   * `readOnly`. Read-only is a live condition — it comes and goes with the
-   * owner's turn — so the boot call seeds it and the poll keeps it current.
-   */
-
-  function applyReadOnly(ro: boolean, id: string, announce: boolean, who?: string) {
-    if (ro === state.readOnly) return;
-    state.readOnly = ro;
-    bumpStats(); // the status bar's readOnly segment just changed meaning
-    if (!ro) {
-      // Stand down the mirrored owner state. A crashed owner leaves its `live`
-      // kv saying busy:true forever, and the mirror only refreshes while
-      // readOnly — so without this the spinner would run with no turn behind it.
-      if (tui.remoteBusy) {
-        tui.remoteBusy = false;
-        tui.busyMsg = null;
-        tui.streamText = null;
-        tui.startedAt = 0;
-        bumpBusy();
-        bumpStream();
-      }
-    }
-
-    if (ro && announce) {
-      // the state it describes is transient (the other process's turn may end
-      // at any moment) — float it in the command-output plane like /todo so one
-      // keypress dismisses it and it never enters the transcript
-      setCmdOut(
-        `a turn is running in ${who ?? "another window"} on session ${id} — read-only until it finishes: drafting works, /todo /sessions /usage /help work, but nothing sends or writes`,
-      );
-    }
-  }
-
-  /**
-   * Daemon mode: ask the owner whether a turn is live here (the socket
-   * equivalent of the PID-file probe). A turn THIS window is running does not
-   * make it read-only — the daemon runs it on our behalf.
-   */
-  async function refreshLockRemote(id: string, announce = true) {
-    const running = await runningRemote(id);
-    if (state.sessionId !== id) return; // switched while the request was in flight
-    applyReadOnly(running && !tui.busy && !tui.ac, id, announce, "the owner daemon");
-  }
-
-  function refreshLock(id: string, announce = true) {
-    if (state.config?.ownerDaemon) {
-      void refreshLockRemote(id, announce).catch(() => {});
-    }
-  }
-
-  /** Mirror the owner's parked steers for the dock rows (daemon mode). */
-  async function peekRefresh(id: string) {
-    const steers = await peekRemote(id);
-    if (state.sessionId !== id) return;
-    const changed = steers.length !== remoteSteers.length || steers.some((s, i) => s !== remoteSteers[i]);
-    remoteSteers = steers;
-    if (changed) bumpCmdOut();
-  }
-
-  /** Queue text for the running turn — locally, or on the owner daemon. */
+  /** Queue text for the running turn on the owner daemon. */
   function sendSteer(id: string, text: string) {
-    if (state.config?.ownerDaemon) {
-      remoteSteers.push(text);
-      void steerRemote(id, text).catch(() => {});
-      return;
-    }
-    steer(id, text);
+    remoteSteers.push(text);
+    void steerRemote(id, text).catch(() => {});
   }
 
-  /** Abort the live turn: our own controller if this process holds it, else the owner's. */
+  /** Abort the live turn — ours through the local controller, theirs on the owner. */
   function interruptTurn() {
     if (!state.sessionId) return;
-    if (abortTurn(state.sessionId, "user interrupt")) return;
-    if (state.config?.ownerDaemon) void abortRemote(state.sessionId).catch(() => {});
+    abortTurn(state.sessionId, "user interrupt");
+    void abortRemote(state.sessionId).catch(() => {});
   }
 
   /**
@@ -1548,13 +1724,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     if (state.sessionId) {
       // the old session's resources belong to it — onSessionEnd lets every plugin
       // release what it holds (the bundled pty plugin kills its tmux session here)
-      void import("../plugins/load.ts").then((m) => m.fireSessionEnd(state.sessionId, "switch")).catch(() => {});
+      void import("../plugins/load.ts")
+        .then((m) => m.fireSessionEnd(state.sessionId, "switch"))
+        .catch(() => {});
       unpinSession(state.sessionId);
       detachTuiHost(state.sessionId);
-      if (state.config?.ownerDaemon) void sessionEndRemote(state.sessionId).catch(() => {});
+      void sessionEndRemote(state.sessionId).catch(() => {});
     }
     state.pendingSession = false;
-    state.readOnly = false;
     remoteSteers = [];
     state.sessionId = id;
     sessionV(id);
@@ -1571,7 +1748,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     tui.lastPromptTokens = 0;
     tui.hitTotals = null;
     refresh();
-    refreshLock(id);
     // The ephemeral session-info line announces the switch, then dies on the
     // next keypress (like /todo's notices) — a confirmation, not a persistent
     // header that would ride the transcript.
@@ -1584,12 +1760,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     tui.sessAllDirs = false;
     tui.overlay = new Picker(currentSessionRows(), {
       title: "sessions — most recently used first",
-      // a read-only viewer may create and fork: both write to a NEW session,
-      // never the one locked by the owner — after the switch this TUI owns the
-      // target and sheds read-only (switchSession -> attachLock). Delete stays
-      // owner-only: removing the session another process is live in is its call.
+      // every window has the same rights: creating, forking and deleting are
+      // open to all of them, because one owner process does the writing.
       allowNew: true,
-      allowDelete: !state.readOnly,
+      allowDelete: true,
       allowFork: true,
       allowAll: true,
     });
@@ -1611,13 +1785,18 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       return flash("withdrawn — enter resends, esc drops");
     }
     if (state.sessionId) {
-      // daemon mode has no remote withdraw yet: take the back off the mirrored copy
-      const s = state.config?.ownerDaemon ? remoteSteers.pop() : withdrawSteer(state.sessionId);
-      if (s !== undefined) {
-        chsSet(s);
-        bumpCmdOut();
-        return flash("steering withdrawn — enter resends, esc drops");
-      }
+      // The owner takes the back off its queue, so ANY window can withdraw a
+      // steer someone else parked. Fall back to the local copy only if the
+      // call did not land.
+      void withdrawRemote(state.sessionId)
+        .then((s) => {
+          if (s === undefined) return;
+          chsSet(s);
+          bumpCmdOut();
+          flash("steering withdrawn — enter resends, esc drops");
+        })
+        .catch(() => {});
+      return;
     }
     return flash("queue is empty");
   }
@@ -1625,7 +1804,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   function currentSessionRows(): PickerRow[] {
     const scope = tui.sessAllDirs ? {} : { cwd: process.cwd() };
     return sessionRows(
-      sessionList({ currentId: state.sessionId, limit: state.config?.sessionListLimit, ...scope }),
+      sessionList({
+        currentId: state.sessionId,
+        limit: state.config?.sessionListLimit,
+        ...scope,
+      }),
       relTime,
       tui.sessAllDirs,
     );
@@ -1646,11 +1829,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       return true;
     }
     let action: PickerAction | null = null;
-    if (k.type === "named" && (k.name === "wheelup" || k.name === "wheeldown")) {
+    if (
+      k.type === "named" &&
+      (k.name === "wheelup" || k.name === "wheeldown")
+    ) {
       // tuiScrollStep rows per notch, same repeat as the standalone picker;
       // an action (delete confirm etc.) ends the repeat early
       for (let i = 0; i < SCROLL_STEP && !action; i++) {
-        action = tui.overlay.key({ name: k.name === "wheelup" ? "up" : "down" });
+        action = tui.overlay.key({
+          name: k.name === "wheelup" ? "up" : "down",
+        });
       }
     } else if (k.type === "char") action = tui.overlay.key({ ch: k.ch });
     else action = tui.overlay.key({ name: k.name, ctrl: k.ctrl });
@@ -1688,7 +1876,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       }
       case "all":
         tui.sessAllDirs = !tui.sessAllDirs;
-        tui.overlay.opts.title = tui.sessAllDirs ? "sessions — all directories" : "sessions — most recently used first";
+        tui.overlay.opts.title = tui.sessAllDirs
+          ? "sessions — all directories"
+          : "sessions — most recently used first";
         tui.overlay.setRows(currentSessionRows());
         break;
     }
@@ -1784,7 +1974,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // of the captured `let liveThink` (read after → typed never).
         const liveItem: Item = tui.liveThink as Item;
         const wasExpanded = !!liveItem.expanded;
-        const anchored = reconcileNode(ev.thinkSeq, { label: new Map(), raw: new Map(), name: new Map() }, [liveItem]);
+        const anchored = reconcileNode(
+          ev.thinkSeq,
+          { label: new Map(), raw: new Map(), name: new Map() },
+          [liveItem],
+        );
         if (anchored) {
           if (wasExpanded) expandedRefs.add(ev.thinkSeq);
           tui.liveThink = null;
@@ -1795,7 +1989,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // single anchored node via reconcileNode — it removes the fragments and
       // lands the anchored node at the first fragment's position.
       if (state.sessionId && (mdFragments.length > 0 || trMd)) {
-        reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, [...mdFragments]);
+        reconcileNode(
+          ev.seq,
+          { label: new Map(), raw: new Map(), name: new Map() },
+          [...mdFragments],
+        );
         mdFragments.length = 0;
         trMd = "";
         tui.streamText = null;
@@ -1810,18 +2008,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // Anchor it NOW. `replace` is empty, so the item lands at the end —
         // which is the right place: the tool items do not exist yet (they are
         // created per tool_start, and those arrive after this event).
-        reconcileNode(ev.seq, { label: new Map(), raw: new Map(), name: new Map() }, []);
+        reconcileNode(
+          ev.seq,
+          { label: new Map(), raw: new Map(), name: new Map() },
+          [],
+        );
       }
     } else if (ev.type === "reasoning") {
       clearRetryLabel();
       appendToLastThink(ev.delta);
-      publishLive(); // think deltas markDirty anyway; piggyback the status
     } else if (ev.type === "text") {
       clearRetryLabel();
       trMd += ev.delta;
       if (tui.streamText !== trMd) {
         tui.streamText = trMd;
-        publishLive(); // viewers mirror the streaming text
         bumpStream();
         bumpStats(); // the status bar's "responding" state and ctx figure
       }
@@ -1862,11 +2062,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             detail: argsJson(trArgs.get(ev.id) ?? ""),
             expanded: tui.expandMode === true || undefined,
           }),
-          body: push("toolbody", "", { toolResult: true, expanded: tui.expandMode === true }),
+          body: push("toolbody", "", {
+            toolResult: true,
+            expanded: tui.expandMode === true,
+          }),
           text: "",
         });
       }
-      publishLive(true); // tool flips are sparse enough to write unthrottled
       term.setTitle(`▶ fox — ${state.sessionId || "new"} — ${ev.name}`);
     } else if (ev.type === "tool_output") {
       // Live output of an in-flight call (exec streaming). Shown as a pair
@@ -1930,17 +2132,23 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // The live pair was already removed above; pass it as `replace` so the
       // anchored pair lands where it sat. Capture the expand state first.
       const livePair: Item[] = live ? [live.head, live.body] : [];
-      const anchoredPair = reconcileNode(ev.seq, {
-        label: new Map([[ev.id, `${ev.name}${argsSummary(ev.args)}`]]),
-        raw: new Map([[ev.id, ev.args]]),
-        name: new Map([[ev.id, ev.name]]),
-      }, livePair);
+      const anchoredPair = reconcileNode(
+        ev.seq,
+        {
+          label: new Map([[ev.id, `${ev.name}${argsSummary(ev.args)}`]]),
+          raw: new Map([[ev.id, ev.args]]),
+          name: new Map([[ev.id, ev.name]]),
+        },
+        livePair,
+      );
       if (anchoredPair) {
         // carry mid-stream expand into expandedRefs (the mechanism refresh
         // honors), so output you were watching does not snap shut
-        if (bodyOpen || tui.expandMode === true || headOpen) expandedRefs.add(ev.seq);
+        if (bodyOpen || tui.expandMode === true || headOpen)
+          expandedRefs.add(ev.seq);
         for (const it of anchoredPair) {
-          if (it.kind === "toolhead" && (headOpen || tui.expandMode === true)) it.expanded = true;
+          if (it.kind === "toolhead" && (headOpen || tui.expandMode === true))
+            it.expanded = true;
         }
       } else {
         // raw text, newlines intact: collapsed rendering shows an arrow line,
@@ -1948,16 +2156,34 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // rides `seq` (rendered as the column-0 gutter chip), NOT baked into
         // text like the old prefix.
         const detail = argsJson(ev.args);
-        push("toolhead", `» ${trLabels.get(ev.id) ?? `${ev.name}${argsSummary(ev.args)}`}${ev.ok ? "" : " — failed"}`, { seq: ev.seq, detail, expanded: headOpen || tui.expandMode === true || undefined });
-        const bodyOpenFinal = expandedRefs.has(ev.seq) || bodyOpen || tui.expandMode === true;
+        push(
+          "toolhead",
+          `» ${trLabels.get(ev.id) ?? `${ev.name}${argsSummary(ev.args)}`}${ev.ok ? "" : " — failed"}`,
+          {
+            seq: ev.seq,
+            detail,
+            expanded: headOpen || tui.expandMode === true || undefined,
+          },
+        );
+        const bodyOpenFinal =
+          expandedRefs.has(ev.seq) || bodyOpen || tui.expandMode === true;
         if (bodyOpenFinal) expandedRefs.add(ev.seq);
         // todo bodies are markdown task lists — always visible, rendered
         // as trMd (see itemRows mdBody); a task list hidden behind a click is
         // useless and collapsed markdown punctuation looks like garbage
         if (ev.name === "todo") {
-          push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), { ref: ev.seq, expanded: true, toolResult: true, mdBody: true });
+          push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), {
+            ref: ev.seq,
+            expanded: true,
+            toolResult: true,
+            mdBody: true,
+          });
         } else {
-          push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), { ref: ev.seq, expanded: bodyOpenFinal, toolResult: true });
+          push("toolbody", keepTail(ev.output, KEPT_TOOL_CHARS * 4), {
+            ref: ev.seq,
+            expanded: bodyOpenFinal,
+            toolResult: true,
+          });
         }
       }
       // a tool result grows the ctx estimate — the status bar must repaint,
@@ -2066,7 +2292,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     const errored = tui.items[tui.items.length - 1]?.kind === "error";
     if (errored || ran >= 10_000) {
       const secs = Math.round(ran / 1000);
-      term.notify(errored ? `fox-agent — turn failed (${secs}s)` : `fox-agent — turn done (${secs}s)`);
+      term.notify(
+        errored
+          ? `fox-agent — turn failed (${secs}s)`
+          : `fox-agent — turn done (${secs}s)`,
+      );
       term.flush();
     }
     // title back to the idle header (suggested format: `fox — <session>`)
@@ -2080,18 +2310,25 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     drainQueue();
   };
 
-  async function* turnStream(raw: string, signal: AbortSignal, ctl: AbortController, extra?: { continuationParentId?: string }): AsyncGenerator<AgentEvent> {
+  async function* turnStream(
+    raw: string,
+    signal: AbortSignal,
+    ctl: AbortController,
+    extra?: { continuationParentId?: string },
+  ): AsyncGenerator<AgentEvent> {
     // Hand core the SAME controller this turn runs under. The abort key paths
     // (esc, ctrl+c, graceful exit) all call abortTurn(sessionId), which reads
-    // the controller core holds — and nothing registered a typed turn's
-    // controller, so those keys did nothing at all. ACP does the same for
-    // session/prompt (loop/steer.ts adoptTurnController).
+    // the controller core holds.
     adoptTurnController(state.sessionId!, ctl);
-    // In daemon mode the turn's events are painted by the session subscription
-    // (attachRemoteHost, which brackets its own beginTurnRender/endTurnRender),
-    // so this generator only drives the request and forwards the raw events.
-    const remoteDaemon = state.config?.ownerDaemon === true;
-    if (!remoteDaemon) beginTurnRender(raw);
+    // This window's own turn renders from ITS OWN reply stream — the events the
+    // daemon sends back on the request — not from the broadcast. That is the
+    // one guarantee that a window always draws what it sent, even if the
+    // broadcast subscription is momentarily dead. The subscription still
+    // delivers other windows' turns and steered continuations; it skips events
+    // carrying `ownTurnId` so nothing is painted twice.
+    const turnId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    ownTurnId = turnId;
+    beginTurnRender(raw);
     try {
       // F3: lazy-import the turn loop — it pulls the whole provider/agent graph
       // (~52ms) but is only needed when a turn actually runs, not to paint or
@@ -2103,21 +2340,23 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         raw,
         signal,
         state.config,
-        // In daemon mode the bridge stays in THIS process: the owner asks for it
-        // over the link (`ui` request) and `registerUiBridge` resolves it, so the
+        // The bridge stays in THIS process: the owner asks for it over the
+        // link (`ui` request) and `registerUiBridge` resolves it, so the
         // question wizard works whether the turn runs here or in the daemon.
         uiBridge,
         "tui",
         extra?.continuationParentId,
+        turnId,
       )) {
-        if (!remoteDaemon) renderEvent(ev);
+        renderEvent(ev);
         yield ev; // painted; the consumer (typed turn or core's steer dispatch) decides what next
       }
     } catch (e) {
       if (signal.aborted) push("error", "[interrupted]");
       else reportError(`fox-agent error: ${(e as Error).message ?? e}`, e);
     } finally {
-      if (!remoteDaemon) endTurnRender(signal.aborted);
+      if (ownTurnId === turnId) ownTurnId = null;
+      endTurnRender(signal.aborted);
     }
   }
 
@@ -2176,48 +2415,117 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    */
   /** Unsubscribe handlers installed by `attachRemoteHost`, by session. */
   const remoteOffs = new Map<string, () => void>();
-  /** True between a remote turn's first event and its `done`/`turn_end`. */
-  let streaming = false;
+  /** This window's own in-flight turn id, so the broadcast copy is skipped. */
+  let ownTurnId: string | null = null;
+  /** The turn currently being rendered from the BROADCAST, by turn id. */
+  let broadcastTurnId: string | null = null;
+  /** A reconnect loop already running for this session (one at a time). */
+  let reconnecting: string | null = null;
 
   /**
-   * Daemon mode: follow the session's turns on the owner instead of hosting
-   * them here. Every window subscribed renders the same broadcast turn live;
-   * `streaming` brackets the render scratch the way begin/endTurnRender does
-   * for a locally driven turn.
+   * Follow this session's turns on the owner daemon.
+   *
+   * A window renders its OWN turn from the direct reply stream (see
+   * `turnStream`), and every OTHER window's turn — plus steered continuations
+   * the daemon starts itself — from this broadcast. One rule: the broadcast off
+   * the same connection and tied to the turn id, so the two copies can never be
+   * painted twice.
    */
   async function attachRemoteHost(id: string) {
-    const off = await subscribeSession(id, (msg) => {
-      if (msg.sessionId !== id) return;
-      if (msg.type === "event") {
-        const ev = msg.event as AgentEvent;
-        if (!streaming) {
-          streaming = true;
-          bumpCmdOut(); // the steering float disappears as the text is claimed
-          beginTurnRender(ev.type === "user" ? ev.text : "");
+    const off = await subscribeSession(
+      id,
+      (msg) => {
+        if (msg.sessionId !== id) return;
+        if (msg.type === "event") {
+          // our own turn is already painted from its reply stream
+          if (typeof msg.turnId === "string" && msg.turnId === ownTurnId)
+            return;
+          const ev = msg.event as AgentEvent;
+          if (!broadcastTurnId) {
+            broadcastTurnId = typeof msg.turnId === "string" ? msg.turnId : "";
+            bumpCmdOut(); // the steering float disappears as the text is claimed
+            beginTurnRender(ev.type === "user" ? ev.text : "");
+          }
+          renderEvent(ev);
+          if (ev.type === "done") {
+            broadcastTurnId = null;
+            endTurnRender(ev.reason === "aborted");
+          }
+        } else if (msg.type === "turn_end") {
+          if (typeof msg.turnId === "string" && msg.turnId === ownTurnId)
+            return;
+          if (broadcastTurnId) {
+            broadcastTurnId = null;
+            endTurnRender(msg.reason === "aborted");
+          }
+        } else if (msg.type === "running") {
+          // The owner PUSHES whether a turn is live on this session, so no
+          // window polls for it. Ours is already tracked by `tui.busy`.
+          const running = msg.running === true;
+          if (running !== tui.remoteBusy) {
+            tui.remoteBusy = running;
+            bumpBusy();
+            bumpStats();
+          }
+        } else if (msg.type === "steers") {
+          // The owner PUSHES the queue shape (it is process memory, not SQLite),
+          // so the dock row disappears the moment a turn claims the text — the
+          // optimistic push in sendSteer is only there to paint it immediately.
+          const steers = Array.isArray(msg.steers)
+            ? (msg.steers as string[])
+            : [];
+          remoteSteers = steers;
+          bumpCmdOut();
         }
-        renderEvent(ev);
-        if (ev.type === "done") {
-          streaming = false;
-          endTurnRender(ev.reason === "aborted");
-        }
-      } else if (msg.type === "turn_end" && streaming) {
-        streaming = false;
-        endTurnRender(msg.reason === "aborted");
-      } else if (msg.type === "steers") {
-        // The owner PUSHES the queue shape (it is process memory, not SQLite),
-        // so the dock row disappears the moment a turn claims the text — the
-        // optimistic push in sendSteer is only there to paint it immediately.
-        const steers = Array.isArray(msg.steers) ? (msg.steers as string[]) : [];
-        remoteSteers = steers;
-        bumpCmdOut();
-      }
-    });
+      },
+      undefined,
+      {
+        // The link died — the daemon reloaded itself, was killed, or a newer
+        // owner took over. Reconnect by itself instead of going dead silent.
+        onLinkClosed: () => {
+          if (tui.exiting) return;
+          if (state.sessionId === id) void reconnectRemote(id);
+        },
+      },
+    );
     remoteOffs.set(id, off);
     // The bridge answers `ui` requests the owner daemon sends back while this
     // session's turn runs there (question tool, wizard). Registered until this
     // window detaches the session.
     registerUiBridge(id, uiBridge);
-    await attachRemote(id, state.provider, state.config, undefined, { ui: true });
+    await attachRemote(id, state.provider, state.config, undefined, {
+      ui: true,
+    });
+  }
+
+  /**
+   * Re-attach this window after the daemon link dropped, retrying until it works
+   * or the user leaves the session. The daemon is respawned on demand by
+   * `connectOrSpawnOwner`, so a dead daemon is not a terminal state.
+   */
+  async function reconnectRemote(id: string) {
+    if (reconnecting === id) return;
+    reconnecting = id;
+    let delay = 200;
+    try {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await Bun.sleep(delay);
+        if (tui.exiting || state.sessionId !== id) return;
+        try {
+          await resubscribeRemote(id);
+          push("info", "reconnected to the owner daemon", { ephemeral: true });
+          return;
+        } catch {
+          delay = Math.min(delay * 2, 5_000);
+        }
+      }
+      push(
+        "error",
+        "lost the connection to the owner daemon — /reload to retry",
+      );
+    } finally {
+      if (reconnecting === id) reconnecting = null;
+    }
   }
 
   /** Drop this window's daemon subscription/host for a session. */
@@ -2228,16 +2536,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       off();
       remoteOffs.delete(id);
     }
-    if (state.config?.ownerDaemon) void detachRemote(id).catch(() => {});
-    else detachHost(id);
+    void detachRemote(id).catch(() => {});
   }
 
   /**
-   * Re-establish the owner subscription + host after the daemon swapped itself
-   * in place (/reload, or a newer client asking an old owner to swap). The old
-   * link died with the exec, so the subscription `attachRemoteHost` installed
-   * lives on a dead socket; without this the window would render nothing for
-   * steered turns until the session is switched.
+   * Re-establish the owner subscription + host (after a reload, a reconnect, or
+   * a session switch). The old link's subscription lives on a dead socket, so
+   * it is replaced rather than re-used.
    */
   async function resubscribeRemote(id: string) {
     const off = remoteOffs.get(id);
@@ -2245,30 +2550,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       off();
       remoteOffs.delete(id);
     }
+    broadcastTurnId = null;
     await attachRemoteHost(id);
   }
 
   function attachTuiHost(id: string) {
-    if (state.config?.ownerDaemon) {
-      void attachRemoteHost(id).catch(() => {});
-      return;
-    }
-    attachHost(id, {
-      provider: () => state.provider,
-      config: () => state.config,
-      chat: undefined, // let runTurnCore resolve it
-      ui: uiBridge,
-      onTurnStart: (text) => {
-        bumpCmdOut(); // the steering float disappears as the text is claimed
-        beginTurnRender(text);
-      },
-      onTurnEnd: (reason) => {
-        // "aborted" is the done reason runTurnCore reports for an interrupted
-        // turn, so the renderer can drop the in-flight tool pairs like it does
-        // for an aborted typed turn.
-        endTurnRender(reason === "aborted");
-      },
-      sink: (ev) => renderEvent(ev),
+    void attachRemoteHost(id).catch((e) => {
+      push(
+        "error",
+        `could not reach the owner daemon: ${(e as Error).message ?? e}`,
+      );
     });
   }
 
@@ -2296,7 +2587,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   const display = () => tui.buf.map((c) => c.c).join("");
-  const firstCharLit = () => tui.buf.find((c) => c.c.trim().length > 0)?.lit ?? false;
+  const firstCharLit = () =>
+    tui.buf.find((c) => c.c.trim().length > 0)?.lit ?? false;
 
   function chsSet(text: string) {
     // iterate code points, not UTF-16 units: `split("")` would tear an emoji
@@ -2315,15 +2607,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     if (!raw) return;
     const lit = firstCharLit();
     const t0 = raw.trim();
-    // Read-only is a LIVE question, not a stored flag: the marker exists only
-    // while another process runs a turn, so ask it here rather than trusting
-    // the 500ms poll — otherwise the first message after the owner's turn ends
-    // is refused for up to half a second. Slash commands still flow (the
-    // allowlist in runSlashCommand decides what a viewer may run).
-    if (state.sessionId) refreshLock(state.sessionId, false);
-    if (state.readOnly && (lit || !t0.startsWith("/"))) {
-      return flash("read-only — a turn is running in another process here; drafting is fine, sending waits");
-    }
     tui.inSelAnchor = null;
     tui.buf = [];
     tui.cur = 0; // a stale index past the new (empty) buffer crashes graphemeBack on the next backspace
@@ -2432,17 +2715,18 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     regionDisposers.length = 0;
     for (const d of pluginRegionEffects.values()) d.dispose();
     pluginRegionEffects.clear();
-    try {
-      interruptTurn();
-    } catch {}
-    // Start the tool teardown NOW, so the slow closers (MCP children, the
-    // polite LSP exit window, plugin session-end hooks) overlap the terminal
-    // teardown + resume hint below instead of stacking after them — that
-    // serial stretch read as a hang after exit. The await in cli.ts's finally
-    // joins this same in-flight pass (shutdownTools is idempotent during it).
+    // NO interruptTurn here: a turn runs on the owner daemon and keeps running
+    // (and keeps appending) after this window closes — that is the whole point
+    // of one owner process. Exiting a client must not cancel work.
+    //
+    // Start the teardown for what THIS process holds (MCP pool sockets, LSP
+    // children) so the slow closers overlap the terminal teardown + resume hint
+    // below instead of stacking after them. The session-scoped teardown belongs
+    // to the daemon: doing it here would kill a tmux/session a live turn is
+    // still using.
     try {
       void import("../tools/index.ts")
-        .then((m) => m.beginShutdown(state.sessionId))
+        .then((m) => m.beginClientShutdown())
         .catch(() => {}); // shutdown rejects routinely (MCP close, plugin hook) — never surface as "internal error"
     } catch {}
     try {
@@ -2464,11 +2748,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     } catch {}
     try {
       term.end();
-    } catch {}
-    try {
-      if (tui.mirrorTimer) clearInterval(tui.mirrorTimer); // viewer's live-status fallback poll
-      if (tui.mirrorDebounce) clearTimeout(tui.mirrorDebounce);
-      tui.mirrorWatcher?.close(); // viewer's fs.watch on the session store
     } catch {}
     try {
       tui.restoreOutputRef?.(); // replay anything captured while the grid was up
@@ -2497,8 +2776,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           // not a list index — `fox -c 2` breaks the moment any session in the
           // list is touched, a prefix survives that. Full id stays as the
           // forever-valid fallback.
-          const short = shortResumeArg(state.sessionId, state.config?.sessionListLimit ?? 0);
-          console.error(`\x1b[90mto resume: fox -c ${short}\x1b[0m (or fox -c ${state.sessionId})`);
+          const short = shortResumeArg(
+            state.sessionId,
+            state.config?.sessionListLimit ?? 0,
+          );
+          console.error(
+            `\x1b[90mto resume: fox -c ${short}\x1b[0m (or fox -c ${state.sessionId})`,
+          );
         }
       } catch {}
     }
@@ -2532,40 +2816,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       term.progress(0);
     }
     // read-only viewers poll this — publish what the status bar shows
-    publishLive();
     bumpBusy();
-  }
-
-  // ---- live status channel (owner publishes, read-only viewers poll) ----
-  /**
-   * What the owner TUI currently shows in its status bar, written to the
-   * session kv so a read-only viewer (second terminal) can mirror it: same
-   * spinner, same "thinking — exec" label, same streaming text. A fired-and-
-   * forgotten write — a viewer that misses one poll just shows one stale
-   * frame until the next.
-   */
-  interface LiveStatus {
-    busy: boolean;
-    busyMsg: string | null;
-    streaming: string | null;
-    startedAt: number;
-    at: number;
-  }
-  
-  function publishLive(force = false) {
-    if (!state.sessionId) return;
-    const now = Date.now();
-    if (!force && now - tui.lastPublishAt < 250) return; // throttle stream writes
-    tui.lastPublishAt = now;
-    try {
-      kvSet(state.sessionId, "live", {
-        busy: tui.busy,
-        busyMsg: tui.busyMsg,
-        streaming: tui.streamText,
-        startedAt: tui.startedAt,
-        at: now,
-      } satisfies LiveStatus);
-    } catch {}
   }
 
   // ---- input helpers (cursor-aware) ----
@@ -2595,7 +2846,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // toolhead too: the "▸ input — click or ctrl+t" affordance is painted only
     // when argsFull produced a detail, and without this branch clicking it did
     // nothing — the reported "tool call content doesn't display" bug
-    if (it.kind !== "think" && it.kind !== "toolbody" && it.kind !== "toolhead") return;
+    if (it.kind !== "think" && it.kind !== "toolbody" && it.kind !== "toolhead")
+      return;
     if (!it.expanded) {
       fillDetail(it); // first expand pays the pretty-print, not the load
       // a body whose text was cut for display (or whose model-facing view is a
@@ -2618,7 +2870,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // it). Keep that override in step with this explicit toggle, or a later
     // touchSeq would re-materialize the stale ctrl+t direction. Live overlay
     // items have no settled slot, so this is a no-op for them.
-    if (transcript.hasKey(it.k)) transcript.syncExpandedItem(it.k, !!it.expanded);
+    if (transcript.hasKey(it.k))
+      transcript.syncExpandedItem(it.k, !!it.expanded);
     touch(it.k);
     // ctrl+t toggles N items in a loop and bumps once at the end; a single
     // click toggles one and wants the repaint now.
@@ -2657,7 +2910,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   /** Floating command output (/help, /todo, /usage…): painted above the dock
    *  like the slash hints, never pushed into the transcript. Dismissed by any
    *  keypress or click. Slash hints outrank it while a "/" command is typed. */
-  
+
   function setCmdOut(text: string) {
     tui.cmdOut = text.split("\n");
     bumpCmdOut();
@@ -2690,7 +2943,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const chord = chordOf(k);
       if (chord) {
         for (const p of activePlugins()) {
-          const hit = p.keybindings?.find((b) => normalizeChord(b.key) === chord);
+          const hit = p.keybindings?.find(
+            (b) => normalizeChord(b.key) === chord,
+          );
           if (!hit) continue;
           void Promise.resolve()
             .then(() =>
@@ -2702,7 +2957,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
                 notify: (message) => flash(message),
               }),
             )
-            .catch((e: unknown) => flash(`plugin '${p.name}' key ${chord} failed: ${(e as Error).message.slice(0, 120)}`));
+            .catch((e: unknown) =>
+              flash(
+                `plugin '${p.name}' key ${chord} failed: ${(e as Error).message.slice(0, 120)}`,
+              ),
+            );
           return;
         }
       }
@@ -2712,7 +2971,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // When every token names a real file, insert mentions, not raw text.
       const toks = k.text.trim().split(/\s+/).filter(Boolean);
       const paths = toks.map((t) => droppedPath(t, state.cwd));
-      if (toks.length && paths.every(Boolean)) return insertText(paths.map((p) => `@${p}`).join(" ") + " ");
+      if (toks.length && paths.every(Boolean))
+        return insertText(paths.map((p) => `@${p}`).join(" ") + " ");
       return insertText(k.text, true);
     }
     if (k.type === "mouse") return onMouse(k.action, k.x, k.y);
@@ -2747,7 +3007,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       tui.lastMouse = { x: k.x ?? tui.lastMouse.x, y: wy };
       if (wy >= dockTopY()) {
         const dir = name === "wheelleft" ? -1 : 1;
-        const next = Math.max(0, Math.min(tui.buf.length, tui.cur + dir * SCROLL_STEP));
+        const next = Math.max(
+          0,
+          Math.min(tui.buf.length, tui.cur + dir * SCROLL_STEP),
+        );
         if (next !== tui.cur) {
           tui.cur = next;
           tui.inSelAnchor = null;
@@ -2765,7 +3028,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       if (hints.length > 1) {
         // tuiScrollStep hints per notch (SCROLL_STEP), matching the transcript
         // and picker — one config value drives every wheel scroll.
-        tui.hintSel = Math.max(0, Math.min(hints.length - 1, tui.hintSel + (up ? -SCROLL_STEP : SCROLL_STEP)));
+        tui.hintSel = Math.max(
+          0,
+          Math.min(
+            hints.length - 1,
+            tui.hintSel + (up ? -SCROLL_STEP : SCROLL_STEP),
+          ),
+        );
         bumpHintSel();
         return;
       }
@@ -2805,7 +3074,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // nowhere, and a stale highlight would lie about that.
       const ir = tui.inputMod.inSelRange(tui.inSelAnchor, tui.cur);
       if (ir) {
-        const text = tui.buf.slice(ir[0], ir[1]).map((c) => c.c).join("");
+        const text = tui.buf
+          .slice(ir[0], ir[1])
+          .map((c) => c.c)
+          .join("");
         tui.inSelAnchor = null;
         bumpBuf();
         void copyText(text);
@@ -2851,7 +3123,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // Steer: agent-bound text joins the RUNNING turn at the next step
       // boundary instead of waiting behind it. Slash and !shell keep their
       // usual meaning; with an empty box the oldest queued message goes.
-      if (tui.busy && state.sessionId && !state.readOnly) {
+      if (tui.busy && state.sessionId) {
         const raw = display();
         const lit = firstCharLit();
         const t = raw.trim();
@@ -2868,7 +3140,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           const [m] = queued.splice(0, 1);
           sendSteer(state.sessionId, m.raw);
           bumpQueue(); // one queue row out, one steering row in: same height, new text
-          return flash("steering queued message — delivered after the current tool");
+          return flash(
+            "steering queued message — delivered after the current tool",
+          );
         }
       }
       return submit();
@@ -2880,8 +3154,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     if (name === "t" && ctrl) {
       // unfold/fold everything expandable — thinking blocks, tool outputs, long tool heads
       const expandable = (it: Item) =>
-        it.kind === "think" || it.kind === "toolbody" || (it.kind === "toolhead" && (!!it.detail || it.argsRaw !== undefined));
-      const anyFolded = transcript.anyFolded() || tui.items.some((it) => expandable(it) && !isExpanded(it));
+        it.kind === "think" ||
+        it.kind === "toolbody" ||
+        (it.kind === "toolhead" && (!!it.detail || it.argsRaw !== undefined));
+      const anyFolded =
+        transcript.anyFolded() ||
+        tui.items.some((it) => expandable(it) && !isExpanded(it));
       // remember the direction: every expandable item born from now on
       // (a streaming tool body, the next think block, a replayed transcript)
       // must arrive in the mode the user chose, or the toggle keeps losing
@@ -2915,10 +3193,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       return;
     }
     if (name === "v" && ctrl) {
-      void clipRead(term).then((p) => {
-        if (!p) return;
-        insertText(p, true);
-      }).catch(() => {}); // clipboard read is best-effort — a rejection must not surface as "internal error"
+      void clipRead(term)
+        .then((p) => {
+          if (!p) return;
+          insertText(p, true);
+        })
+        .catch(() => {}); // clipboard read is best-effort — a rejection must not surface as "internal error"
       return;
     }
     if (name === "escape") {
@@ -3011,7 +3291,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // alt/ctrl+backspace deletes the previous word, as it does in every
         // shell and editor; plain backspace deletes one grapheme, which may be
         // several buffer entries (emoji, combining marks, flags).
-        const from = ctrl || k.meta ? wordBoundary(-1) : tui.cur - graphemeBack(tui.buf, tui.cur);
+        const from =
+          ctrl || k.meta
+            ? wordBoundary(-1)
+            : tui.cur - graphemeBack(tui.buf, tui.cur);
         tui.buf.splice(from, tui.cur - from);
         tui.cur = from;
         tui.inputMod.bumpRev();
@@ -3037,11 +3320,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       if (k.shift) {
         // extend the selection; the caret is the moving end
         if (tui.inSelAnchor === null) tui.inSelAnchor = tui.cur;
-        tui.cur = ctrl || k.meta ? wordBoundary(dir) : Math.max(0, Math.min(tui.buf.length, tui.cur + dir));
+        tui.cur =
+          ctrl || k.meta
+            ? wordBoundary(dir)
+            : Math.max(0, Math.min(tui.buf.length, tui.cur + dir));
       } else {
         const r = tui.inputMod.inSelRange(tui.inSelAnchor, tui.cur);
         tui.inSelAnchor = null;
-        if (r) tui.cur = dir < 0 ? r[0] : r[1]; // a plain arrow collapses to an edge
+        if (r)
+          tui.cur = dir < 0 ? r[0] : r[1]; // a plain arrow collapses to an edge
         // ctrl/alt+arrow = word-wise motion (the decoder reports CSI modifiers)
         else if (ctrl || k.meta) tui.cur = wordBoundary(dir);
         else tui.cur = Math.max(0, Math.min(tui.buf.length, tui.cur + dir));
@@ -3055,7 +3342,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // caret through the wrapped input.
       const n = hintMatches().length;
       if (n > 1) {
-        tui.hintSel = Math.max(0, Math.min(n - 1, tui.hintSel + (name === "up" ? -1 : 1)));
+        tui.hintSel = Math.max(
+          0,
+          Math.min(n - 1, tui.hintSel + (name === "up" ? -1 : 1)),
+        );
         bumpHintSel();
         return;
       }
@@ -3153,7 +3443,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     let seq: number | undefined;
     if (fr && winIdx >= 0 && winIdx < fr.owner.length) {
       const it = tui.paintedSource?.itemByKey(fr.owner[winIdx]);
-      const isFirstRow = winIdx === 0 || fr.owner[winIdx - 1] !== fr.owner[winIdx];
+      const isFirstRow =
+        winIdx === 0 || fr.owner[winIdx - 1] !== fr.owner[winIdx];
       if (it && isFirstRow) seq = rowSeq(it);
     }
     return Math.max(0, x - contentOrigin(seq));
@@ -3267,7 +3558,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const row = transcriptRow(Math.max(0, Math.min(viewportH() - 1, y)));
       if (row === null) return;
       tui.selB = { row, col: transcriptCol(x, row) };
-        syncPaint();
+      syncPaint();
       return;
     }
     const wasInput = tui.press?.input;
@@ -3278,10 +3569,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // contract as a transcript drag); a tap just moved the caret, so drop the
     // zero-width anchor.
     if (wasInput) {
-      if (tui.inSelAnchor === tui.cur) tui.inSelAnchor = null; // a tap, not a drag
+      if (tui.inSelAnchor === tui.cur)
+        tui.inSelAnchor = null; // a tap, not a drag
       else if (tui.inSelAnchor !== null) {
         const it = tui.inputMod.inputText();
-        const [a, b] = [Math.min(tui.inSelAnchor, tui.cur), Math.max(tui.inSelAnchor, tui.cur)];
+        const [a, b] = [
+          Math.min(tui.inSelAnchor, tui.cur),
+          Math.max(tui.inSelAnchor, tui.cur),
+        ];
         void copyText(it.slice(a, b));
       }
       syncPaint();
@@ -3300,8 +3595,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // then the cycle repeats. A multi-click never fires onClick — the second
     // click of a double-click must not re-toggle what the first one flipped.
     const now = Date.now();
-    const sameSpot = Math.abs(x - clickStreak.x) <= 1 && Math.abs(y - clickStreak.y) <= 1;
-    clickStreak.count = sameSpot && now - clickStreak.at < 600 ? clickStreak.count + 1 : 1;
+    const sameSpot =
+      Math.abs(x - clickStreak.x) <= 1 && Math.abs(y - clickStreak.y) <= 1;
+    clickStreak.count =
+      sameSpot && now - clickStreak.at < 600 ? clickStreak.count + 1 : 1;
     clickStreak.at = now;
     clickStreak.x = x;
     clickStreak.y = y;
@@ -3340,7 +3637,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     const winBase = fr.scrollTop - fr.winOffset;
     const selA2 = { row: tui.selA!.row - winBase, col: tui.selA!.col };
     const selB2 = { row: tui.selB!.row - winBase, col: tui.selB!.col };
-    const text = extractSelection(fr.rows.map((r) => r.segs), selA2, selB2);
+    const text = extractSelection(
+      fr.rows.map((r) => r.segs),
+      selA2,
+      selB2,
+    );
     if (!text) return;
     await copyText(text);
   }
@@ -3359,7 +3660,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     try {
       const okd = await clipWrite(text, term);
       const lines = text.split("\n").length;
-      flash(okd ? `copied ${text.length} chars${lines > 1 ? ` (${lines} lines)` : ""}` : "copy failed — no clipboard tool");
+      flash(
+        okd
+          ? `copied ${text.length} chars${lines > 1 ? ` (${lines} lines)` : ""}`
+          : "copy failed — no clipboard tool",
+      );
     } catch {
       flash("copy failed — clipboard error");
     }
@@ -3381,19 +3686,28 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         return;
       }
       const body = (msg.content ?? "").replace(/\s+/g, " ").slice(0, 60);
-      const answer = await wizard.ask(`[${seq}] ${msg.role} — ${body || "(no text)"}`, [
-        {
-          key: "op",
-          label: "operation",
-          kind: "select",
-          options: [
-            { value: "fork", label: "fork — cut the session here (new session from [N])" },
-            { value: "copy", label: "copy — message body to clipboard" },
-            { value: "delete", label: "delete — hide only [N] from context" },
-            { value: "revert", label: "revert — hide [N] and everything after from context" },
-          ],
-        },
-      ]);
+      const answer = await wizard.ask(
+        `[${seq}] ${msg.role} — ${body || "(no text)"}`,
+        [
+          {
+            key: "op",
+            label: "operation",
+            kind: "select",
+            options: [
+              {
+                value: "fork",
+                label: "fork — cut the session here (new session from [N])",
+              },
+              { value: "copy", label: "copy — message body to clipboard" },
+              { value: "delete", label: "delete — hide only [N] from context" },
+              {
+                value: "revert",
+                label: "revert — hide [N] and everything after from context",
+              },
+            ],
+          },
+        ],
+      );
       const op = answer?.op;
       if (!op) return;
       if (op === "fork") {
@@ -3406,8 +3720,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       } else if (op === "delete") {
         // hide ONLY this message — unlike revert, which hides [N] and everything
         // after it. Same view op (a delete), same /undo restore, same seq.
-        applyViewOps(state.sessionId, [{ kind: "delete", ids: [seq] }], `delete [${seq}]`);
-        void import("../context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
+        applyViewOps(
+          state.sessionId,
+          [{ kind: "delete", ids: [seq] }],
+          `delete [${seq}]`,
+        );
+        void import("../context/view.ts")
+          .then((m) => m.dropViewCache(state.sessionId!))
+          .catch(() => {});
         touchSeq(seq);
         refresh();
         flash(`deleted — hid [${seq}] from context (/undo restores)`);
@@ -3421,19 +3741,26 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           flash("nothing to revert");
           return;
         }
-        applyViewOps(state.sessionId, [{ kind: "delete", ids }], `revert [${seq}]..[${ids[ids.length - 1]}]`);
+        applyViewOps(
+          state.sessionId,
+          [{ kind: "delete", ids }],
+          `revert [${seq}]..[${ids[ids.length - 1]}]`,
+        );
         // the projection cache must not survive the surgery
-        void import("../context/view.ts").then((m) => m.dropViewCache(state.sessionId!)).catch(() => {});
+        void import("../context/view.ts")
+          .then((m) => m.dropViewCache(state.sessionId!))
+          .catch(() => {});
         // force the hidden nodes to re-render (they now show as dimmed/summarized)
         for (const id of ids) touchSeq(id);
         refresh();
-        flash(`reverted — hid [${seq}]..[${ids[ids.length - 1]}] from context (/undo restores)`);
+        flash(
+          `reverted — hid [${seq}]..[${ids[ids.length - 1]}] from context (/undo restores)`,
+        );
       }
     } catch (e) {
       flash(`marker op failed: ${(e as Error)?.message ?? String(e)}`);
     }
   }
-
 
   /** Everything waiting to send, oldest first, as dock rows.
    *
@@ -3445,9 +3772,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * hit-test can never disagree with the pixels about how many rows these are.
    */
   function pendingLines(): string[] {
-    const lines = queued.map((q, i) => `queued ${i + 1}/${queued.length}: ${oneLine(q.raw)}`);
-    const steers = state.sessionId ? (state.config?.ownerDaemon ? remoteSteers : peekSteer(state.sessionId)) : [];
-    steers.forEach((s, i) => lines.push(`steering ${i + 1}/${steers.length}: ${oneLine(s)}`));
+    const lines = queued.map(
+      (q, i) => `queued ${i + 1}/${queued.length}: ${oneLine(q.raw)}`,
+    );
+    const steers = state.sessionId ? remoteSteers : [];
+    steers.forEach((s, i) =>
+      lines.push(`steering ${i + 1}/${steers.length}: ${oneLine(s)}`),
+    );
     return lines;
   }
 
@@ -3523,7 +3854,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       if (!isCode(next[0]?.segs ?? [])) break;
       i++;
     }
-    const keys = [...picked].map((k) => k.split(":").map(Number) as [number, number]);
+    const keys = [...picked].map(
+      (k) => k.split(":").map(Number) as [number, number],
+    );
     keys.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const lines = keys.map(([ci, cr]) => {
       let t = rowsOf(ci)[cr].segs.map((sg) => sg.t).join("");
@@ -3604,7 +3937,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // streamSeq — its [N] marker is still clickable, opening the same ops wizard
     // (the wizard's ops read the settled node once the turn lands it)
     if (!it) {
-      if (fr.owner[winIdx] === -1 && tui.streamSeq > 0 && x < MARKER_W(tui.streamSeq)) {
+      if (
+        fr.owner[winIdx] === -1 &&
+        tui.streamSeq > 0 &&
+        x < MARKER_W(tui.streamSeq)
+      ) {
         void markerOps(tui.streamSeq);
       }
       return;
@@ -3614,8 +3951,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // the exact `[N]` span. A tool body (markerCont) paints no chip, so it has
     // no hit region at all — that is the 'the line after the marker is also
     // clickable' report: the body was tested against its shared seq.
-    const isFirstRowOfItem = winIdx === 0 || fr.owner[winIdx - 1] !== fr.owner[winIdx];
-    if (isFirstRowOfItem && it.seq !== undefined && !it.markerCont && x >= 0 && x < MARKER_W(it.seq)) {
+    const isFirstRowOfItem =
+      winIdx === 0 || fr.owner[winIdx - 1] !== fr.owner[winIdx];
+    if (
+      isFirstRowOfItem &&
+      it.seq !== undefined &&
+      !it.markerCont &&
+      x >= 0 &&
+      x < MARKER_W(it.seq)
+    ) {
       void markerOps(it.seq);
       return;
     }
@@ -3654,7 +3998,19 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   // (evicting W): 60ms+ of pure re-render per scroll tick on a long session.
   // Nested by width keeps both warm; the prune sweep walks the outer (item)
   // keys and stays correct, and the clear()s are whole-map as before.
-  const lineCache = new Map<number, Map<number, { rev: number; rows: Row[]; hl: number; span: [number, number]; visible: Row[] }>>();
+  const lineCache = new Map<
+    number,
+    Map<
+      number,
+      {
+        rev: number;
+        rows: Row[];
+        hl: number;
+        span: [number, number];
+        visible: Row[];
+      }
+    >
+  >();
   // A cap change re-wraps settled tool bodies: drop the memo and re-ask counts.
   onTuiCapsChange(() => {
     lineCache.clear();
@@ -3727,13 +4083,19 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * gutter it does not have and its selection landed a chip-width right of the
    * text. One predicate, so paint, wrap and hit-test agree.
    */
-  const rowSeq = (it: Item): number | undefined => (it.seq !== undefined && !it.markerCont ? it.seq : undefined);
+  const rowSeq = (it: Item): number | undefined =>
+    it.seq !== undefined && !it.markerCont ? it.seq : undefined;
   function withMarker(rows: Row[], seq: number, continuation = false): Row[] {
     // the chip label is EXACTLY `[N]` — the background spans the brackets and
     // digits, never a trailing space. The gap after it is uncolored (added by
     // the paint loop), so no stray bg cell follows the marker.
     const label = `[${seq}]`;
-    const chip = { label, bg: C.markerBg ?? C.accent, fg: C.barBg, w: label.length };
+    const chip = {
+      label,
+      bg: C.markerBg ?? C.accent,
+      fg: C.barBg,
+      w: label.length,
+    };
     // continuation rows align to the usual left margin — the marker only occupies
     // a small part of line 1, wrapped lines do NOT indent under it
     const cont = { indent: 0 };
@@ -3747,7 +4109,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * `itemRows`; counting calls this directly so a count never depends on a
    * rendering cache entry being fresh.
    */
-  function buildItemRows(it: Item, w: number): { rows: Row[]; span: [number, number]; visible: Row[] } {
+  function buildItemRows(
+    it: Item,
+    w: number,
+  ): { rows: Row[]; span: [number, number]; visible: Row[] } {
     // ONLY the item's first visual row carries the [N] chip; continuation rows
     // start at the usual left margin (see withMarker / stampTranscript). So only
     // the first wrap gives up the chip's gutter — everything after it wraps at
@@ -3774,8 +4139,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // a table is composed as one unit at the given width; when the message
       // OPENS with one, its frame is the chip row and only fits the narrow
       // budget — compose the message at that width instead of shredding it
-      if (firstLine && mlines.length && /^[┌├│└]/.test(mlines[0][0]?.t ?? "")) mlines = renderMarkdown(it.text, undefined, firstW);
-      for (const mline of mlines) rows.push(...wrapCodeAware(mline, w, firstOpts()).map((segs) => ({ segs })));
+      if (firstLine && mlines.length && /^[┌├│└]/.test(mlines[0][0]?.t ?? ""))
+        mlines = renderMarkdown(it.text, undefined, firstW);
+      for (const mline of mlines)
+        rows.push(
+          ...wrapCodeAware(mline, w, firstOpts()).map((segs) => ({ segs })),
+        );
     } else if (it.ephemeral) {
       // Ephemeral notice: a boxed, uniformly-colored block that dies on the
       // next keypress/click. The box keeps it physically separate from the
@@ -3797,17 +4166,26 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // SOLID box: every row sets row.bg so the transcript region fillRows the
       // full width BEFORE stamping (segs-level bg only covers the glyph cells;
       // the margins around the box stayed default)
-      const boxFill = (segs: Seg[]): { segs: Seg[]; bg: number } => ({ segs, bg: S.barBgRow });
-      rows = [boxFill([{ t: `╭${"─".repeat(inner)}╮`, fg: C.info, bg: C.barBg }])];
+      const boxFill = (segs: Seg[]): { segs: Seg[]; bg: number } => ({
+        segs,
+        bg: S.barBgRow,
+      });
+      rows = [
+        boxFill([{ t: `╭${"─".repeat(inner)}╮`, fg: C.info, bg: C.barBg }]),
+      ];
       for (const src of it.text.split("\n")) {
         // an empty source line still gets a row, so a multi-paragraph message
         // keeps its shape instead of collapsing into one run
         for (const part of src.trim() ? wrapText(src, textW) : [""]) {
           const pad = " ".repeat(Math.max(0, textW - Bun.stringWidth(part)));
-          rows.push(boxFill([{ t: `│ ${part}${pad} │`, fg: C.info, bg: C.barBg }]));
+          rows.push(
+            boxFill([{ t: `│ ${part}${pad} │`, fg: C.info, bg: C.barBg }]),
+          );
         }
       }
-      rows.push(boxFill([{ t: `╰${"─".repeat(inner)}╯`, fg: C.info, bg: C.barBg }]));
+      rows.push(
+        boxFill([{ t: `╰${"─".repeat(inner)}╯`, fg: C.info, bg: C.barBg }]),
+      );
     } else if (it.kind === "think") {
       if (it.expanded) {
         // the "▾ thinking" header IS the first row (and the chip row), so the
@@ -3819,10 +4197,18 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // collapsed count rides the kernel's bookkeeping when the kernel is
         // warm (mid-stream); cold, one split pays for it — same as before
         const e = thinkKernels.get(it.k);
-        const words = e && e.fed === it.text.length ? e.words : it.text.trim() ? it.text.trim().split(/\s+/).length : 0;
+        const words =
+          e && e.fed === it.text.length
+            ? e.words
+            : it.text.trim()
+              ? it.text.trim().split(/\s+/).length
+              : 0;
         rows = [{ segs: [{ t: `▸ thinking (${words} words)`, fg: C.think }] }];
       }
-    } else if (it.kind === "toolhead" && (it.detail || it.argsRaw !== undefined)) {
+    } else if (
+      it.kind === "toolhead" &&
+      (it.detail || it.argsRaw !== undefined)
+    ) {
       // a tool call whose input overflowed the head line: collapsed shows the
       // one-liner with a leading arrow (like thinking/output) plus a hint, so
       // the affordance is visible without reading to the end of the line;
@@ -3830,8 +4216,17 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // stopping at 60 chars
       if (it.expanded) {
         fillDetail(it);
-        rows = wrapSegs([{ t: `▾ ${it.text}`, fg: C.tool }], w, undefined, firstOpts()).map((segs) => ({ segs }));
-        rows.push(...wrapSegs([{ t: `  ${it.detail ?? ""}`, fg: C.chrome }], w).map((segs) => ({ segs })));
+        rows = wrapSegs(
+          [{ t: `▾ ${it.text}`, fg: C.tool }],
+          w,
+          undefined,
+          firstOpts(),
+        ).map((segs) => ({ segs }));
+        rows.push(
+          ...wrapSegs([{ t: `  ${it.detail ?? ""}`, fg: C.chrome }], w).map(
+            (segs) => ({ segs }),
+          ),
+        );
       } else {
         rows = [
           {
@@ -3848,7 +4243,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     } else if (it.kind === "toolbody") {
       if (!it.toolResult) {
         // info lines that borrow the muted style (welcome, hints) — no arrow, no ↳
-        rows = wrapSegs([{ t: it.text, ...itemStyle(it.kind) }], w).map((segs) => ({ segs }));
+        rows = wrapSegs([{ t: it.text, ...itemStyle(it.kind) }], w).map(
+          (segs) => ({ segs }),
+        );
       } else if (it.expanded) {
         // full output: real lines, no ⏎ one-lining, no ↳ prefix. Rich mode
         // paints unified-diff/git markers in their own colors.
@@ -3856,14 +4253,20 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         if (it.mdBody) {
           // markdown body (todo task lists): through the md parser so
           // task-list syntax renders as status marks, not punctuation
-          for (const mline of renderMarkdown(it.text, undefined, w)) rows.push(...wrapCodeAware(mline, w).map((segs) => ({ segs })));
+          for (const mline of renderMarkdown(it.text, undefined, w))
+            rows.push(...wrapCodeAware(mline, w).map((segs) => ({ segs })));
         } else {
           const lines = it.text.split("\n");
           // Pair each -/+ run so rich mode can word-diff INSIDE changed lines:
           // pairOf[i] is the index of the line this one is paired with.
           const pairOf = new Map<number, number>();
           for (let li = 0; li + 1 < lines.length; li++) {
-            if (/^-/.test(lines[li]) && /^\+/.test(lines[li + 1]) && !/^---/.test(lines[li]) && !/^\+\+\+/.test(lines[li + 1])) {
+            if (
+              /^-/.test(lines[li]) &&
+              /^\+/.test(lines[li + 1]) &&
+              !/^---/.test(lines[li]) &&
+              !/^\+\+\+/.test(lines[li + 1])
+            ) {
               pairOf.set(li, li + 1);
               pairOf.set(li + 1, li);
               li++;
@@ -3873,11 +4276,18 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             let colored: Seg[] | null;
             {
               const line = lines[li];
-              const paired = pairOf.has(li) ? wordDiffSegs(line, lines[pairOf.get(li)!]) : null;
+              const paired = pairOf.has(li)
+                ? wordDiffSegs(line, lines[pairOf.get(li)!])
+                : null;
               // word-diff (partial change) beats whole-line diff coloring;
               // then ANSI passthrough, then the structural tints
               colored = paired ?? ansiSegs(line);
-              const plain = colored.length === 1 && !colored[0].fg && !colored[0].bold && !colored[0].italic && !colored[0].strike;
+              const plain =
+                colored.length === 1 &&
+                !colored[0].fg &&
+                !colored[0].bold &&
+                !colored[0].italic &&
+                !colored[0].strike;
               if (plain) {
                 colored =
                   diffSegs(line) ??
@@ -3886,7 +4296,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
                   (looksLikeJson(line) ? jsonSegs(line) : null);
               }
             }
-            const segs = colored ? [{ t: "  ", fg: C.chrome }, ...colored] : [{ t: `  ${lines[li]}`, ...itemStyle(it.kind) }];
+            const segs = colored
+              ? [{ t: "  ", fg: C.chrome }, ...colored]
+              : [{ t: `  ${lines[li]}`, ...itemStyle(it.kind) }];
             rows.push(...wrapSegs(segs, w).map((segs) => ({ segs })));
           }
         }
@@ -3897,19 +4309,30 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         rows = [
           {
             segs: [
-              { t: `  ▸ output (${lines > 1 ? `${lines} lines` : `${chars} chars`})`, fg: C.chrome },
+              {
+                t: `  ▸ output (${lines > 1 ? `${lines} lines` : `${chars} chars`})`,
+                fg: C.chrome,
+              },
               // Say when the model read an EXCERPT of this row: otherwise a reply
               // that ignored the middle of a long output looks like a model
               // failure rather than the display budget it actually was.
-              ...(it.truncated ? [{ t: " · model saw an excerpt", fg: C.chrome }] : []),
+              ...(it.truncated
+                ? [{ t: " · model saw an excerpt", fg: C.chrome }]
+                : []),
             ],
           },
         ];
       }
     } else {
-      rows = wrapSegs([{ t: it.text, ...itemStyle(it.kind) }], w, undefined, firstOpts()).map((segs) => ({ segs }));
+      rows = wrapSegs(
+        [{ t: it.text, ...itemStyle(it.kind) }],
+        w,
+        undefined,
+        firstOpts(),
+      ).map((segs) => ({ segs }));
     }
-    if (rowSeq(it) !== undefined) rows = withMarker(rows, rowSeq(it)!, it.markerCont);
+    if (rowSeq(it) !== undefined)
+      rows = withMarker(rows, rowSeq(it)!, it.markerCont);
     // Bake the tool-block background into the cached rows ONCE, at build time.
     // frameInput().renderItem used to clone EVERY visible row on EVERY frame
     // just to stamp this; the rows are read-only once handed to layout, so the
@@ -3932,7 +4355,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * layout is memoized alongside the whole item, so a cache-hit frame returns
    * this array (and its Row objects) as-is.
    */
-  function itemRows(it: Item, w: number): { rows: Row[]; span: [number, number]; visible: Row[] } {
+  function itemRows(
+    it: Item,
+    w: number,
+  ): { rows: Row[]; span: [number, number]; visible: Row[] } {
     const perWidth = lineCache.get(it.k);
     const cached = perWidth?.get(w);
     const rev = revs.get(it.k) ?? 0;
@@ -4003,10 +4429,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     return b - a;
   };
 
-
-
   function clampScroll() {
-    tui.scrollTop = Math.max(0, Math.min(tui.scrollTop, Math.max(0, totalRows() - viewportH())));
+    tui.scrollTop = Math.max(
+      0,
+      Math.min(tui.scrollTop, Math.max(0, totalRows() - viewportH())),
+    );
   }
 
   /**
@@ -4042,17 +4469,33 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * shrink or width change resets it. `words` rides along so the collapsed
    * header's count is incremental too — no full-text split per frame.
    */
-  const thinkKernels = new Map<number, { w: number; fed: number; k: import("./rows.ts").PlainRows; words: number; endsSpace: boolean }>();
+  const thinkKernels = new Map<
+    number,
+    {
+      w: number;
+      fed: number;
+      k: import("./rows.ts").PlainRows;
+      words: number;
+      endsSpace: boolean;
+    }
+  >();
 
   function thinkRows(it: Item, w: number): Row[] {
     let e = thinkKernels.get(it.k);
     if (!e || e.w !== w || e.fed > it.text.length) {
-      e = { w, fed: 0, k: createPlainRows(w, { fg: C.think }), words: 0, endsSpace: true };
+      e = {
+        w,
+        fed: 0,
+        k: createPlainRows(w, { fg: C.think }),
+        words: 0,
+        endsSpace: true,
+      };
       thinkKernels.set(it.k, e);
       if (thinkKernels.size > 8) {
         // items are re-minted on refresh(); drop kernels nothing points at
         const live = new Set(tui.items.map((i) => i.k));
-        for (const key of thinkKernels.keys()) if (!live.has(key)) thinkKernels.delete(key);
+        for (const key of thinkKernels.keys())
+          if (!live.has(key)) thinkKernels.delete(key);
       }
     }
     if (it.text.length > e.fed) {
@@ -4090,7 +4533,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // calls `renderStream` once per frame while the tail is open. A 1500-row
     // streamed answer re-cloned 1500 rows per frame for a label only row 0
     // carries (measured 0.48 ms/frame and 4500 allocations -> 0.002 ms and 0).
-    if (entry.marked && entry.markedSeq === tui.streamSeq && entry.markedChars === entry.len) return entry.marked;
+    if (
+      entry.marked &&
+      entry.markedSeq === tui.streamSeq &&
+      entry.markedChars === entry.len
+    )
+      return entry.marked;
     const marked = withMarker(rows, tui.streamSeq);
     entry.marked = marked;
     entry.markedSeq = tui.streamSeq;
@@ -4116,14 +4564,21 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // that one line under the chip's gutter and wraps every continuation line
     // at the full width. Key by the chip-row width (as before), so a seq change
     // that moves the chip still forces a re-render.
-    const firstW = contentWidth(w, tui.streamSeq > 0 ? tui.streamSeq : undefined);
+    const firstW = contentWidth(
+      w,
+      tui.streamSeq > 0 ? tui.streamSeq : undefined,
+    );
     let entry = streamKernels.get(firstW);
     // A SHRINK or a divergence inside the fed prefix means a rewind — a new
     // message reusing this width's kernel after the old one settled (see
     // isStreamRewind). The kernel's accumulated state is invalid then; start
     // fresh. `entry.text` is the text AS FED, the only correct comparison.
     if (!entry || isStreamRewind(entry.text, text)) {
-      entry = { len: 0, text: "", k: createStreamRows(w, { firstReserve: w - firstW }) };
+      entry = {
+        len: 0,
+        text: "",
+        k: createStreamRows(w, { firstReserve: w - firstW }),
+      };
       streamKernels.set(firstW, entry);
       if (streamKernels.size > 4) streamKernels.clear(); // widths are W and W-2; bound anyway
     }
@@ -4163,8 +4618,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // tail. `overlaySources` drops an anchored stand-in the moment the settled
     // source knows its key.
     const chrome = chromeVisible() ? chromeItems() : [];
-    const settled = concatSources([arrayItemSource(chrome, renderItem, countItem), transcript]);
-    const source = overlaySources(settled, [arrayItemSource(tui.items, renderItem, countItem)]);
+    const settled = concatSources([
+      arrayItemSource(chrome, renderItem, countItem),
+      transcript,
+    ]);
+    const source = overlaySources(settled, [
+      arrayItemSource(tui.items, renderItem, countItem),
+    ]);
     return {
       W: tui.W,
       H: tui.H,
@@ -4213,7 +4673,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const c = matches[0];
       if (matches.length > 1 || !c.usage) return { rows: [], active: false };
       return {
-        rows: [{ text: `${c.name} ${c.usage}  —  ${c.help ?? c.desc}`, sel: false }],
+        rows: [
+          { text: `${c.name} ${c.usage}  —  ${c.help ?? c.desc}`, sel: false },
+        ],
         active: true,
         matches: [c],
         start: 0,
@@ -4241,22 +4703,35 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // endpoints report only uncached input, so the raw report alone reads
       // far below what is actually on the wire. The in-turn live figure
       // (lastPromptTokens) is replaced by that combined view.
-      const reported = state.sessionId ? sessionContextTokens(state.sessionId) : tui.lastPromptTokens;
+      const reported = state.sessionId
+        ? sessionContextTokens(state.sessionId)
+        : tui.lastPromptTokens;
       const info = lookupModel(state.provider.model);
       const k = (n: number) => `${Math.round(n / 1000)}k`;
       const ctx = reported
         ? `ctx ${Math.min(100, Math.round((reported / info.contextWindow) * 100))}% (${k(reported)}/${k(info.contextWindow)})`
         : "ctx —";
       const home = process.env.HOME ?? "";
-      const cwdShort = home && state.cwd.startsWith(home) ? "~" + state.cwd.slice(home.length) : state.cwd;
+      const cwdShort =
+        home && state.cwd.startsWith(home)
+          ? "~" + state.cwd.slice(home.length)
+          : state.cwd;
       // session-cumulative prefix-cache hit rate, not the last call's — one
       // number answering "is caching actually working on this session". Shown
       // as soon as anything has been billed, including 0%: "no hits yet" and
       // "no telemetry" must not look alike, and there is no "no telemetry"
       // case here — an un-caching provider simply reports zero.
       const hit = cacheHit();
-      const cache = hit.prompt > 0 ? ` · cache ${Math.round((hit.cached / hit.prompt) * 100)}%` : "";
-      return [cwdShort, providerDisplayName(state), state.provider.model, `${ctx}${cache}`];
+      const cache =
+        hit.prompt > 0
+          ? ` · cache ${Math.round((hit.cached / hit.prompt) * 100)}%`
+          : "";
+      return [
+        cwdShort,
+        providerDisplayName(state),
+        state.provider.model,
+        `${ctx}${cache}`,
+      ];
     } catch {
       return [state.cwd];
     }
@@ -4292,13 +4767,16 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     }
     return tui.statsCacheSegs;
   }
-  
 
   /** config `statusBar` parsed once per revision — any stats bump refreshes it */
   function statusBarSlots(): string[] {
     const rev = statsRev();
     if (tui.statusBarCacheRev !== rev) {
-      tui.statusBarCacheSlots = (state.config?.statusBar ?? "cwd provider model ctx").trim().split(/\s+/);
+      tui.statusBarCacheSlots = (
+        state.config?.statusBar ?? "cwd provider model ctx"
+      )
+        .trim()
+        .split(/\s+/);
       tui.statusBarCacheRev = rev;
     }
     return tui.statusBarCacheSlots;
@@ -4315,7 +4793,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       } catch (e) {
         if (!segWarned.has(name)) {
           segWarned.add(name);
-          push("error", `statusSegment '${name}' (${p.name}) threw: ${(e as Error)?.message ?? e}`, { ephemeral: true });
+          push(
+            "error",
+            `statusSegment '${name}' (${p.name}) threw: ${(e as Error)?.message ?? e}`,
+            { ephemeral: true },
+          );
         }
         return null;
       }
@@ -4394,12 +4876,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   /** shared dock geometry for paint + click mapping */
-  
+
   function dockGeom() {
     const layout = tui.inputMod.inputLayout();
     const caret = tui.inputMod.caretPos(layout, tui.cur);
     const totalVis = layout.rows.length;
-    const shownCount = tui.painted ? tui.painted.shownCount : dockRows(tui.H, totalVis, INPUT_MAX_ROWS);
+    const shownCount = tui.painted
+      ? tui.painted.shownCount
+      : dockRows(tui.H, totalVis, INPUT_MAX_ROWS);
     const inputTop = tui.H - 1 - shownCount;
 
     // The window (firstShown) follows the LIVE caret, not the painted frame's
@@ -4411,7 +4895,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // vertical moves. When the draft fits in the box there is no window.
     let firstShown = 0;
     if (totalVis > shownCount) {
-      firstShown = Math.max(0, Math.min(caret.visRow - (shownCount - 1), totalVis - shownCount));
+      firstShown = Math.max(
+        0,
+        Math.min(caret.visRow - (shownCount - 1), totalVis - shownCount),
+      );
       if (caret.visRow < firstShown) firstShown = caret.visRow;
     }
     return { layout, caret, shownCount, firstShown, inputTop };
@@ -4428,7 +4915,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // painted frame's stack height when one is up (hit-tests match pixels)
     const queueH = tui.painted ? tui.painted.queueH : queueStackH();
     const cAvail = tui.cmdOut?.length ? Math.max(1, inputTop - queueH - 1) : 0;
-    const cmdH = tui.cmdOut?.length ? Math.min(tui.cmdOut.length, cAvail) + (tui.cmdOut.length > cAvail ? 1 : 0) : 0;
+    const cmdH = tui.cmdOut?.length
+      ? Math.min(tui.cmdOut.length, cAvail) +
+        (tui.cmdOut.length > cAvail ? 1 : 0)
+      : 0;
     return { queueH, cmdH, top: inputTop - queueH - cmdH };
   }
 
@@ -4514,7 +5004,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    */
   setRestartHandler(restartTui);
 
-
   /**
    * The layout split, as a comparable value.
    *
@@ -4528,25 +5017,31 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * nothing above the dock produces an identical string and the computed stops.
    * Nobody has to remember to update anything when a field is added.
    */
-  const splitV = computed(() => {
-    // SUBSCRIBE, then read: `painted` is a plain variable, so without this read
-    // the computed would compute once and never recompute — every dependent
-    // region would stay stamped at the very first frame's geometry.
-    paintedV();
-    const fr = tui.painted;
-    if (!fr) return "";
-    return `${fr.inputTop}:${fr.shownCount}:${fr.firstShown}:${fr.queueH}:${fr.vh}`;
-  }, { label: "split" });
+  const splitV = computed(
+    () => {
+      // SUBSCRIBE, then read: `painted` is a plain variable, so without this read
+      // the computed would compute once and never recompute — every dependent
+      // region would stay stamped at the very first frame's geometry.
+      paintedV();
+      const fr = tui.painted;
+      if (!fr) return "";
+      return `${fr.inputTop}:${fr.shownCount}:${fr.firstShown}:${fr.queueH}:${fr.vh}`;
+    },
+    { label: "split" },
+  );
 
   // The left status line's "top"/"scrolled N%" label. Value equality matters:
   // a streamed token changes total/scrollTop constantly, but the rounded label
   // usually does not, so this computed keeps those tokens from repainting the
   // status region.
-  const scrollPosV = computed(() => {
-    paintedV();
-    const fr = tui.painted;
-    return fr ? scrollPositionLabel(fr.total, fr.scrollTop, fr.vh) : null;
-  }, { label: "scrollPos" });
+  const scrollPosV = computed(
+    () => {
+      paintedV();
+      const fr = tui.painted;
+      return fr ? scrollPositionLabel(fr.total, fr.scrollTop, fr.vh) : null;
+    },
+    { label: "scrollPos" },
+  );
 
   /**
    * Regions, as reactive effects.
@@ -4561,7 +5056,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * after an early return would subscribe nothing and the region would never
    * paint again.
    */
-  
+
   const regionDisposers: Disposable[] = [];
   const region = (label: string, deps: () => void, paint: () => void) => {
     regionDisposers.push(
@@ -4666,7 +5161,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       () => {
         const inp = frameInput();
         // FrameInput erases the item type; this app's source is always Items.
-        paintedSource = (inp.source as TranscriptSource<Item> | undefined) ?? null;
+        paintedSource =
+          (inp.source as TranscriptSource<Item> | undefined) ?? null;
         return computeFrame(inp);
       },
       (fr) => {
@@ -4678,7 +5174,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // report). Drop every count cache and re-derive once; if the frame is
         // STILL impossible after a full invalidation, stamp it anyway rather
         // than loop — a wrong frame beats an infinite derive.
-        if (fr.total > fr.vh && fr.rows.length - fr.winOffset < fr.vh && blankHeals < 2) {
+        if (
+          fr.total > fr.vh &&
+          fr.rows.length - fr.winOffset < fr.vh &&
+          blankHeals < 2
+        ) {
           blankHeals++;
           countCache.clear();
           tui.countRev++;
@@ -4691,7 +5191,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         tui.painted = fr;
         tui.paintedSource = paintedSource;
         tui.inPaint = true;
-        try { stampTranscript(fr); } finally { tui.inPaint = false; }
+        try {
+          stampTranscript(fr);
+        } finally {
+          tui.inPaint = false;
+        }
         // Tell the dependent regions the geometry of record moved. `splitV`
         // compares the layout fields by VALUE, so a frame that only grew the
         // transcript (every streamed token) produces an identical split and the
@@ -4729,7 +5233,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   /** Stamp one computed Frame into the transcript plane. Pure cell writes. */
   function stampTranscript(fr: Frame): void {
     const st = (seg: Seg, fallback: number): number => {
-      if (!seg.fg && !seg.bg && !seg.bold && !seg.italic && !seg.strike && !seg.href) return fallback;
+      if (
+        !seg.fg &&
+        !seg.bg &&
+        !seg.bold &&
+        !seg.italic &&
+        !seg.strike &&
+        !seg.href
+      )
+        return fallback;
       return screen.sgr(seg);
     };
     P.transcript.clearRows(0, tui.H);
@@ -4744,27 +5256,44 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // one-column gap on short transcripts (no scrollbar) while the row's text
       // — wrapped at the full width — reached the edge, so a tool block's
       // background stopped one column short of its own first line.
-      if (row.bg) P.transcript.fillRow(y, 0, fr.sbShowing ? tui.W - 1 : tui.W, row.bg);
+      if (row.bg)
+        P.transcript.fillRow(y, 0, fr.sbShowing ? tui.W - 1 : tui.W, row.bg);
       const mk = row.marker;
       const chipW = mk && "w" in mk ? mk.w : 0;
       if (mk && "label" in mk) {
-        P.transcript.text(0, y, mk.label, screen.sgr({ fg: mk.fg, bg: mk.bg, bold: true }));
+        P.transcript.text(
+          0,
+          y,
+          mk.label,
+          screen.sgr({ fg: mk.fg, bg: mk.bg, bold: true }),
+        );
         P.transcript.text(chipW, y, " ", S.base);
       }
       const x0 = contentOriginForChip(chipW);
       let x = x0;
-      for (const seg of row.segs) x = P.transcript.text(x, y, seg.t, st(seg, S.base));
+      for (const seg of row.segs)
+        x = P.transcript.text(x, y, seg.t, st(seg, S.base));
       if (hasSel()) {
-        const range = selRangeForRow(absolute, tui.selA!, tui.selB!, rowCells(row.segs));
-        if (range) P.transcript.restyle(y, x0 + range.from, x0 + range.to + 1, C.selBg);
+        const range = selRangeForRow(
+          absolute,
+          tui.selA!,
+          tui.selB!,
+          rowCells(row.segs),
+        );
+        if (range)
+          P.transcript.restyle(y, x0 + range.from, x0 + range.to + 1, C.selBg);
       }
     }
     if (SCROLLBAR && fr.sbShowing) {
       for (let sy = 0; sy < fr.vh; sy++)
-        P.transcript.fillRow(sy, tui.W - 1, tui.W, sy >= fr.sb.ty && sy < fr.sb.ty + fr.sb.th ? S.sbThumb : S.sbTrack);
+        P.transcript.fillRow(
+          sy,
+          tui.W - 1,
+          tui.W,
+          sy >= fr.sb.ty && sy < fr.sb.ty + fr.sb.th ? S.sbThumb : S.sbTrack,
+        );
     }
   }
-
 
   function paintDock() {
     const fr = tui.painted;
@@ -4783,7 +5312,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     P.dock.clearRows(0, tui.H);
 
     // input box background
-    for (let i = 0; i < shownCount; i++) P.dock.fillRow(inputTop + i, 0, tui.W, S.inputBgRow);
+    for (let i = 0; i < shownCount; i++)
+      P.dock.fillRow(inputTop + i, 0, tui.W, S.inputBgRow);
 
     const d = display();
     void d;
@@ -4793,7 +5323,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     const st0 = getPrompt()?.steps[getPrompt()!.idx];
     // with the custom box open the dock shows what is being typed, not the
     // filter — the two would otherwise fight over the same line
-    const gp = getPrompt(); const selectFilter = gp && st0?.kind === "select" && !gp.entering ? gp.filter : "";
+    const gp = getPrompt();
+    const selectFilter =
+      gp && st0?.kind === "select" && !gp.entering ? gp.filter : "";
     // The prefix glyph is ONE constant: the wizard owns the same input box, so
     // it wears the same ❯. It used to swap to ›, which read as a different
     // control entirely — two arrows for one dock.
@@ -4803,14 +5335,24 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     // plain. Detection mirrors dispatch(): first non-whitespace char + !lit.
     const leadCh = tui.buf.find((c) => c.c.trim().length > 0);
     const dockMode =
-      !getPrompt() && leadCh && !leadCh.lit && leadCh.c === "/" ? "cmd" : !getPrompt() && leadCh && !leadCh.lit && leadCh.c === "!" ? "shell" : "plain";
+      !getPrompt() && leadCh && !leadCh.lit && leadCh.c === "/"
+        ? "cmd"
+        : !getPrompt() && leadCh && !leadCh.lit && leadCh.c === "!"
+          ? "shell"
+          : "plain";
     // the arrow itself carries the mode color (cmd=info, shell=ok, else accent);
     // the / or ! stays plain — coloring the arrow reads cleaner than tinting a
     // bare punctuation char and matches how prompts signal "you are in X mode".
     const pfxArrow = DOCK_PROMPT;
     // The arrow carries the mode color, and a wizard is a mode of its own: the
     // color is what tells the reader "this dock wants an answer", not the glyph.
-    const pfxStyle = getPrompt() ? S.wizard : dockMode === "cmd" ? S.cmd : dockMode === "shell" ? S.shell : S.prompt;
+    const pfxStyle = getPrompt()
+      ? S.wizard
+      : dockMode === "cmd"
+        ? S.cmd
+        : dockMode === "shell"
+          ? S.shell
+          : S.prompt;
     const drawPrefix = (y: number, style = pfxStyle) => {
       P.dock.text(1, y, pfxArrow, style);
       // the gap takes the arrow's own style: it is blank, so only a style with a
@@ -4828,7 +5370,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // see what I typed'.
       drawPrefix(inputTop);
       P.dock.text(3, inputTop, selectFilter, S.inputFg);
-      pendingCaret = { x: 3 + [...selectFilter].reduce((w, ch) => w + charWidth(ch.codePointAt(0)!), 0), y: inputTop };
+      pendingCaret = {
+        x:
+          3 +
+          [...selectFilter].reduce(
+            (w, ch) => w + charWidth(ch.codePointAt(0)!),
+            0,
+          ),
+        y: inputTop,
+      };
     } else if (empty) {
       const placeholder = getPrompt()
         ? getPrompt()!.entering
@@ -4842,7 +5392,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       pendingCaret = { x: 3, y: inputTop };
     } else {
       const totalVis = layout.rows.length;
-      for (let v = firstShown; v < Math.min(totalVis, firstShown + shownCount); v++) {
+      for (
+        let v = firstShown;
+        v < Math.min(totalVis, firstShown + shownCount);
+        v++
+      ) {
         const vr = layout.rows[v];
         const yy = inputTop + (v - firstShown);
         const isFirstVisual = vr.index === 0 && vr.startCol === 0;
@@ -4856,7 +5410,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const ir = tui.inputMod.inSelRange(tui.inSelAnchor, tui.cur);
       if (ir) {
         const it = tui.inputMod.inputText();
-        for (let v = firstShown; v < Math.min(totalVis, firstShown + shownCount); v++) {
+        for (
+          let v = firstShown;
+          v < Math.min(totalVis, firstShown + shownCount);
+          v++
+        ) {
           const [rs, re] = tui.inputMod.rowBufRange(layout, v);
           const a = Math.max(rs, ir[0]);
           const b = Math.min(re, ir[1]);
@@ -4872,7 +5430,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           P.dock.restyle(inputTop + (v - firstShown), 3 + wa, 3 + wb, C.selBg);
         }
       }
-      const cy = inputTop + Math.max(0, Math.min(shownCount - 1, caret.visRow - firstShown));
+      const cy =
+        inputTop +
+        Math.max(0, Math.min(shownCount - 1, caret.visRow - firstShown));
       pendingCaret = { x: 3 + caret.colW, y: cy };
     }
     tui.nextCaret = pendingCaret;
@@ -4899,7 +5459,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const hTop = menuTop - rows.length;
       for (let i = 0; i < rows.length; i++) {
         P.floats.fillRow(hTop + i, 0, tui.W, S.barBgRow);
-        P.floats.text(1, hTop + i, clipW(rows[i].text, tui.W - 2), rows[i].sel ? S.hintSel : S.hintDim);
+        P.floats.text(
+          1,
+          hTop + i,
+          clipW(rows[i].text, tui.W - 2),
+          rows[i].sel ? S.hintSel : S.hintDim,
+        );
       }
     }
 
@@ -4915,7 +5480,15 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         P.floats.text(1, qTop + i, clipW(shown[i], tui.W - 2), S.hintOnBase);
       }
       if (extra) {
-        P.floats.text(1, qTop + shown.length, clipW(`… ${pend.length - shown.length} more — ctrl+up withdraws last`, tui.W - 2), S.hintOnBase);
+        P.floats.text(
+          1,
+          qTop + shown.length,
+          clipW(
+            `… ${pend.length - shown.length} more — ctrl+up withdraws last`,
+            tui.W - 2,
+          ),
+          S.hintOnBase,
+        );
       }
     }
 
@@ -4930,7 +5503,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // NOT made global — a plain notice (/usage, /reload) has no markdown syntax,
       // so it round-trips to the same single plain segment as before.
       const panelBg = C.panelBg ?? C.toolBg;
-      const mdRows = renderMarkdown(tui.cmdOut.join("\n")).flatMap((r) => wrapCodeAware(r, tui.W - 2));
+      const mdRows = renderMarkdown(tui.cmdOut.join("\n")).flatMap((r) =>
+        wrapCodeAware(r, tui.W - 2),
+      );
       const shown = mdRows.slice(0, avail);
       cmdRowsH = shown.length + (mdRows.length > avail ? 1 : 0);
       const cTop = inputTop - queueRowsH - cmdRowsH;
@@ -4954,19 +5529,30 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       }
       if (mdRows.length > avail) {
         P.floats.fillRow(cTop + shown.length, 0, tui.W, S.panelBgRow);
-        P.floats.text(1, cTop + shown.length, clipW(`… ${mdRows.length - avail} more lines`, tui.W - 2), S.panelBgRow);
+        P.floats.text(
+          1,
+          cTop + shown.length,
+          clipW(`… ${mdRows.length - avail} more lines`, tui.W - 2),
+          S.panelBgRow,
+        );
       }
     }
 
-    const hints = hintText(Math.min(5, Math.max(1, inputTop - queueRowsH - cmdRowsH - 1)));
+    const hints = hintText(
+      Math.min(5, Math.max(1, inputTop - queueRowsH - cmdRowsH - 1)),
+    );
     if (hints.active && hints.rows.length) {
       const hTop = inputTop - queueRowsH - cmdRowsH - hints.rows.length;
       for (let i = 0; i < hints.rows.length; i++) {
         P.floats.fillRow(hTop + i, 0, tui.W, S.barBgRow);
-        P.floats.text(1, hTop + i, hints.rows[i].text, hints.rows[i].sel ? S.hintSel : S.hintDim);
+        P.floats.text(
+          1,
+          hTop + i,
+          hints.rows[i].text,
+          hints.rows[i].sel ? S.hintSel : S.hintDim,
+        );
       }
     }
-
   }
 
   function paintStatus() {
@@ -4975,10 +5561,23 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     P.status.fillRow(barY, 0, tui.W, S.barBgRow);
     let lx = 1;
     if (Date.now() < tui.flashUntil && tui.flashMsg) {
-      lx = P.status.text(lx, barY, `${tui.flashMsg}`, displayBusy() ? S.accent : S.ok);
+      lx = P.status.text(
+        lx,
+        barY,
+        `${tui.flashMsg}`,
+        displayBusy() ? S.accent : S.ok,
+      );
     } else if (displayBusy()) {
       const frames = spinFrames();
-      lx = P.status.text(lx, barY, clipW(`${frames[tui.frameIdx % frames.length]} ${tui.streamText !== null ? "responding" : "thinking"}${tui.busyMsg ? ` — ${tui.busyMsg}` : ""} ${elapsed()}`, tui.W - 2), S.spin);
+      lx = P.status.text(
+        lx,
+        barY,
+        clipW(
+          `${frames[tui.frameIdx % frames.length]} ${tui.streamText !== null ? "responding" : "thinking"}${tui.busyMsg ? ` — ${tui.busyMsg}` : ""} ${elapsed()}`,
+          tui.W - 2,
+        ),
+        S.spin,
+      );
     } else {
       const pos = scrollPosV();
       const suffix = pos ? ` · ${pos}` : "";
@@ -4986,13 +5585,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       lx = P.status.text(lx, barY, `${clipW("ready", budget)}${suffix}`, S.ok);
     }
     // right side: config `statusBar` names segments left-to-right (built-ins
-    // cwd provider model ctx readOnly, plus plugin `statusSegments`); a null
+    // cwd provider model ctx, plus plugin `statusSegments`); a null
     // or throwing plugin slot drops out of this repaint. A narrow window then
     // DROPS whole segments from the LEFT (cwd first) only as many as needed —
     // dropping everything because one segment overflows, or clipping
     // mid-text ("ctx 9…"), both read as corruption.
     const avail = tui.W - lx - 2;
-    const ro = state.readOnly ? "read-only" : null;
     const stats = cachedStats(); // [cwd, provider, model, ctx+cache] least-first
     const segs: string[] = [];
     for (const name of statusBarSlots()) {
@@ -5003,12 +5601,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       else if (name === "cost") {
         // bundled:cost's tally — hidden when the plugin is disabled or there
         // is nothing to show yet (no model, no rate, or zero spend)
-        if (!bundledDisabled("bundled:cost", state.config?.disabledPlugins ?? [])) {
+        if (
+          !bundledDisabled("bundled:cost", state.config?.disabledPlugins ?? [])
+        ) {
           const c = costSegment(state.sessionId);
           if (c) segs.push(c);
         }
-      } else if (name === "readOnly") {
-        if (ro) segs.push(ro);
       } else {
         const seg = pluginSegment(name);
         if (seg !== null && seg !== undefined) segs.push(seg);
@@ -5021,7 +5619,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       if (Bun.stringWidth(right) <= avail || from >= segs.length) break;
       from++;
     }
-    if (right && from < segs.length) P.status.text(tui.W - 1 - Bun.stringWidth(right), barY, right, S.chromeOnBar);
+    if (right && from < segs.length)
+      P.status.text(
+        tui.W - 1 - Bun.stringWidth(right),
+        barY,
+        right,
+        S.chromeOnBar,
+      );
   }
 
   /**
@@ -5056,22 +5660,43 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     const q = p.filter();
     P.overlay.clearRows(0, tui.H);
     P.overlay.fillRow(top, 0, tui.W, S.barBgRow);
-    P.overlay.text(1, top, clipW(`sessions ${q ? `· filter: ${q}` : "· type to filter"}`, tui.W - 2), S.accent);
+    P.overlay.text(
+      1,
+      top,
+      clipW(`sessions ${q ? `· filter: ${q}` : "· type to filter"}`, tui.W - 2),
+      S.accent,
+    );
     for (let i = 0; i < bodyH; i++) {
       const y = top + 1 + i;
       const r = win.rows[i];
       const on = i === win.selRow;
       P.overlay.fillRow(y, 0, tui.W, on ? S.overlaySel : S.overlayRow);
       if (!r) {
-        if (i === 0 && !win.rows.length) P.overlay.text(1, y, q ? `no match for "${q}"` : "(no sessions)", S.dim);
+        if (i === 0 && !win.rows.length)
+          P.overlay.text(
+            1,
+            y,
+            q ? `no match for "${q}"` : "(no sessions)",
+            S.dim,
+          );
         continue;
       }
       const mark = r.current ? "*" : on ? "›" : " ";
-      P.overlay.text(1, y, clipW(`${mark} ${r.cells.join("  ")}`, tui.W - 2), on ? S.overlaySel : S.overlayRow);
+      P.overlay.text(
+        1,
+        y,
+        clipW(`${mark} ${r.cells.join("  ")}`, tui.W - 2),
+        on ? S.overlaySel : S.overlayRow,
+      );
     }
     const y = top + 1 + bodyH;
     P.overlay.fillRow(y, 0, tui.W, S.barBgRow);
-    P.overlay.text(1, y, clipW(p.footer(), tui.W - 2), p.pendingConfirm() ? S.err : S.hintDim);
+    P.overlay.text(
+      1,
+      y,
+      clipW(p.footer(), tui.W - 2),
+      p.pendingConfirm() ? S.err : S.hintDim,
+    );
   }
 
   function clipW(s: string, cols: number): string {
@@ -5100,7 +5725,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   // ---- loop ----
-  
+
   function doResize(w: number, h: number) {
     if (w < 5 || h < 3) return;
     if (w === tui.W && h === tui.H) return;
@@ -5136,7 +5761,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     bumpAll();
   }
 
-  
   function tickSpinner() {
     rethemeIfNeeded();
     if (!displayBusy()) return; // a viewer's spinner mirrors the owner's turn
@@ -5183,8 +5807,14 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       let strayDropped = 0;
       const origOut = process.stdout.write.bind(process.stdout);
       const origErr = process.stderr.write.bind(process.stderr);
-      const origConsole = { log: console.log, info: console.info, warn: console.warn, error: console.error };
-      const asText = (c: unknown): string => (c instanceof Uint8Array ? new TextDecoder().decode(c) : String(c));
+      const origConsole = {
+        log: console.log,
+        info: console.info,
+        warn: console.warn,
+        error: console.error,
+      };
+      const asText = (c: unknown): string =>
+        c instanceof Uint8Array ? new TextDecoder().decode(c) : String(c);
       const capStray = (chunk: unknown) => {
         const s = asText(chunk);
         stray += s;
@@ -5217,7 +5847,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         // frame loop from within itself and spin forever.
         screen.forceRepaintAll();
         if (!tui.inPaint) bumpAll();
-        (rest.find((x) => typeof x === "function") as (() => void) | undefined)?.();
+        (
+          rest.find((x) => typeof x === "function") as (() => void) | undefined
+        )?.();
         return true;
       };
       (process.stdout as { write: unknown }).write = swallow;
@@ -5234,8 +5866,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       const origBunErr = Bun.stderr.write.bind(Bun.stderr);
       (Bun.stdout as unknown as { write: unknown }).write = swallow;
       (Bun.stderr as unknown as { write: unknown }).write = swallow;
-      console.log = console.info = (...a: unknown[]) => capStray(a.map(String).join(" "));
-      console.warn = console.error = (...a: unknown[]) => capStray(a.map(String).join(" "));
+      console.log = console.info = (...a: unknown[]) =>
+        capStray(a.map(String).join(" "));
+      console.warn = console.error = (...a: unknown[]) =>
+        capStray(a.map(String).join(" "));
 
       /**
        * The layer under the JS patches: the descriptors themselves.
@@ -5332,8 +5966,12 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           const shown = lines.slice(-40);
           const rule = "─".repeat(Math.min(78, term.size?.().width ?? 78));
           const more = [
-            lines.length > shown.length ? `… ${lines.length - shown.length} more line(s)` : "",
-            strayDropped ? `… ${strayDropped} char(s) dropped past the ${STRAY_CAP}-char panel cap` : "",
+            lines.length > shown.length
+              ? `… ${lines.length - shown.length} more line(s)`
+              : "",
+            strayDropped
+              ? `… ${strayDropped} char(s) dropped past the ${STRAY_CAP}-char panel cap`
+              : "",
           ].filter(Boolean);
           origErr(
             `\n${rule}\n` +
@@ -5358,7 +5996,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         const msg = (reason as Error)?.message ?? String(reason);
         const stack = (reason as Error)?.stack ?? "";
         const where = stack.split("\n")[1]?.trim() ?? "";
-        reportError(`internal error: ${msg}${where ? ` — ${where}` : ""}`, reason);
+        reportError(
+          `internal error: ${msg}${where ? ` — ${where}` : ""}`,
+          reason,
+        );
         // only stand the spinner down when no turn is actually running — the
         // rejection may have come from an unrelated floating promise, and
         // resetting a live turn's busy flag here would let a queued message
@@ -5416,119 +6057,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       // rendered whenever pendingSession/sessionId says so — no explicit
       // welcomeBlock() push needed. Bare `fox -c`: pickSessionOnBoot hides the
       // banner via chromeVisible() (the picker is the whole screen).
-      // Second opener of the same session becomes the read-only viewer.
-      if (state.sessionId && !state.pendingSession) refreshLock(state.sessionId);
+      // Second opener of the same session is just another window: the owner
+      // daemon broadcasts to every subscriber, so both render the same turn.
       // Bare `fox -c`: the session choice is an in-TUI overlay, not a pre-TUI
       // chooser — boot unbound and offer the picker immediately.
       if (state.pickSessionOnBoot) openPicker({ kind: "sessions" });
-
-      // ---- live status mirror + turn-lock poll ----
-      /**
-       * Two jobs on one 500ms timer, because the lock is TURN-scoped and so
-       * read-only-ness now comes and goes while the TUI stays open.
-       *
-       * 1. `refreshLock` re-reads the marker, so the moment another process's
-       *    turn ends this TUI becomes a writer again (and vice versa).
-       * 2. While it IS read-only, mirror what the owning process publishes —
-       *    its spinner, busy label and streaming text go into the same local
-       *    variables paint() already renders, and new transcript rows trigger
-       *    the same refresh() an owning TUI runs. Without this a viewer would
-       *    read "ready" while the owner was mid-turn.
-       *
-       * Ordered mirror-then-flip on purpose: the tick that sees the owner's
-       * turn end still refreshes, so the row it wrote last is not stranded.
-       */
-      /** the display projection's watermark at the last mirrored refresh */
-      let lastStamp: string | null = null;
-      let lastLiveAt = 0;
-      const pinnedMirrorId = state.sessionId;
-      if (state.sessionId) {
-        const mirror = () => {
-          try {
-            if (state.sessionId !== pinnedMirrorId) {
-              // switched (or left) sessions: this poll is about the one it
-              // was seeded from — switchSession re-runs refreshLock for the new
-              // one, and a stale id would mirror the wrong transcript
-              if (tui.mirrorTimer) clearInterval(tui.mirrorTimer);
-              tui.mirrorTimer = null;
-              if (tui.mirrorDebounce) clearTimeout(tui.mirrorDebounce);
-              tui.mirrorDebounce = null;
-              tui.mirrorWatcher?.close();
-              tui.mirrorWatcher = null;
-              return;
-            }
-            // never mirror over a turn this process is running itself
-            if (state.readOnly && !tui.busy) {
-              const live = kvGet<LiveStatus>(state.sessionId!, "live");
-              if (live && live.at !== lastLiveAt) {
-                lastLiveAt = live.at;
-                tui.remoteBusy = live.busy;
-                tui.busyMsg = live.busyMsg;
-                const st = live.streaming;
-                if (st !== tui.streamText) {
-                  tui.streamText = st;
-                  streamKernels.clear(); // a new stream: all width kernels rebuild
-                }
-                tui.startedAt = live.startedAt;
-                // a mirrored owner turn changes exactly what the status bar and
-                // the streaming tail show — not the item list, which refresh()
-                // below owns when new rows actually land
-                bumpBusy();
-                bumpStream();
-                bumpStats();
-              }
-              // new transcript rows (tool results, settled messages) — refresh()
-              // rebuilds the virtual transcript from the display projection's
-              // metadata and re-seals nothing (a viewer never owns liveThink).
-              // The watermark is `<last msg seq>:<last op seq>`, so a ctx op that
-              // hides a row also refreshes a viewer.
-              //
-              // Project FIRST, every tick. A resident projection's cached stamp
-              // does not move when rows land, so reading displayStamp() before
-              // projectDisplay() left the viewer frozen on the history it opened
-              // with. projectDisplay() is incremental and metadata-only: the
-              // intended cheap poll.
-              const stamp = pollDisplayStamp(state.sessionId!);
-              if (lastStamp !== null && stamp !== lastStamp) refresh();
-              lastStamp = stamp;
-            }
-            // last: the flag may flip to false because the owner's turn ended
-            refreshLock(state.sessionId!, false);
-            if (state.config?.ownerDaemon) void peekRefresh(state.sessionId!).catch(() => {});
-          } catch {}
-        };
-        mirror(); // seed lastStamp before the first frame, so history is not "new"
-        // Event-driven, not polled: the owning process writes this session's
-        // SQLite (WAL) on every appended row / published live status, so a
-        // filesystem watch on the sessions dir fires exactly when there is
-        // something to mirror. Debounced (a turn writes in bursts) and gated by
-        // the same watermark check inside mirror(), so a spurious event costs
-        // one cheap incremental projection, not a repaint. A slow fallback poll
-        // covers the platforms/cases where fs.watch misses (WAL checkpoint
-        // renames, network filesystems) — responsiveness comes from the watch,
-        // correctness from the fallback.
-        const dbBase = `${pinnedMirrorId}.db`;
-        const onChange = (filename: string | null) => {
-          if (state.sessionId !== pinnedMirrorId) return;
-          if (filename && !filename.startsWith(dbBase)) return;
-          if (tui.mirrorDebounce) return; // a mirror is already pending this burst
-          tui.mirrorDebounce = setTimeout(() => {
-            tui.mirrorDebounce = null;
-            mirror();
-          }, 80);
-          tui.mirrorDebounce.unref?.();
-        };
-        try {
-          tui.mirrorWatcher = watch(sessionsDir(), { persistent: false }, (_e, filename) =>
-            onChange(typeof filename === "string" ? filename : null),
-          );
-        } catch {
-          tui.mirrorWatcher = null; // watch unavailable: the fallback poll carries it
-        }
-        // Fallback poll only: 2.5s (was 500ms). The watch drives the live case.
-        tui.mirrorTimer = setInterval(mirror, 2500);
-        tui.mirrorTimer.unref?.();
-      }
 
       let lastCaretKey: string | null = null;
       // Frame interval honors tuiFrameMs (config, default 16). FULLY PUSH-based:
@@ -5571,17 +6104,26 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
           screen.composite(); // the ONE composite per frame — see the note above
           const q2 = PROF ? performance.now() : 0;
           screen.flush();
-          if (PROF) profLine(`full paint=${(q2 - q0).toFixed(1)} flush=${(performance.now() - q2).toFixed(1)} items=${tui.items.length} ${tui.W}x${tui.H}`);
+          if (PROF)
+            profLine(
+              `full paint=${(q2 - q0).toFixed(1)} flush=${(performance.now() - q2).toFixed(1)} items=${tui.items.length} ${tui.W}x${tui.H}`,
+            );
           if (process.env.FOX_AGENT_TRACE && screen.lastDirty()) {
             try {
-              appendFileSync(process.env.FOX_AGENT_TRACE + ".grid", `⟦frame⟧\n${screen.dumpGrid()}\n`);
+              appendFileSync(
+                process.env.FOX_AGENT_TRACE + ".grid",
+                `⟦frame⟧\n${screen.dumpGrid()}\n`,
+              );
             } catch {}
           }
           term.flush();
           term.setCursor(caret.x, caret.y);
           term.flush();
           if (moved) lastCaretKey = caretKey;
-          if (PROF && performance.now() - profMark > 20) profLine(`SLOWFRAME total=${(performance.now() - profMark).toFixed(1)}ms`);
+          if (PROF && performance.now() - profMark > 20)
+            profLine(
+              `SLOWFRAME total=${(performance.now() - profMark).toFixed(1)}ms`,
+            );
         } catch (e) {
           // painting over the grid with a stack trace is how raw errors leak.
           // This used to gracefulExit(1): one bad row (a resume replaying an
@@ -5596,7 +6138,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
             // also append to the debug log so a dev run (bun src/cli.ts) shows
             // the FULL unminified stack — the transcript shows one frame only,
             // and the compiled bundle's stack is minified to single letters
-            appendFileSync(join(process.env.FOX_AGENT_HOME ?? tmpdir(), "debug.log"), `[render error] ${errStack}\n`);
+            appendFileSync(
+              join(process.env.FOX_AGENT_HOME ?? tmpdir(), "debug.log"),
+              `[render error] ${errStack}\n`,
+            );
           } catch {}
           lineCache.clear();
           streamKernels.clear();
@@ -5609,7 +6154,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
               // stack is unactionable
               const where = errStack.split("\n")[1]?.trim() ?? "";
               const what = (e as Error)?.message ?? String(e);
-              push("error", `render error: ${what}${where ? ` — ${where}` : ""}`);
+              push(
+                "error",
+                `render error: ${what}${where ? ` — ${where}` : ""}`,
+              );
             } catch {}
           }
           tui.dirty = true; // next tick repaints everything from clean caches
@@ -5619,7 +6167,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       let frameTimer: ReturnType<typeof setInterval> | null = null;
       const armFrameTimer = (ms: number) => {
         if (frameTimer) clearInterval(frameTimer);
-        frameTimer = setInterval(frameTick, Math.max(8, Math.min(250, Math.floor(ms))));
+        frameTimer = setInterval(
+          frameTick,
+          Math.max(8, Math.min(250, Math.floor(ms))),
+        );
       };
       tui.tickRef = frameTick;
       frameArmRef = armFrameTimer;

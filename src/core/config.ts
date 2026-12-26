@@ -1,6 +1,12 @@
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { ConfigError } from "./errors.ts";
 import { setConfiguredModels } from "../providers/models.ts";
 import { presetById } from "../providers/modelsdev.ts";
@@ -151,12 +157,11 @@ export interface Config {
    */
   mcpSharedPool?: boolean;
   /**
-   * Run turns on the shared session owner daemon (`src/owner/daemon.ts`) rather
-   * than in-process. Phase 2 of PLAN-single-owner: one process owns every turn,
-   * so two windows on one session cannot interleave writes. On by default; an
-   * explicit `false` (or `FOX_AGENT_OWNER_DAEMON=0`) keeps turns in-process.
-   * A turn that needs something the daemon cannot provide (a mock chat, an
-   * injected registry, a UI question bridge) still runs in-process.
+   * Retired: there is no non-daemon mode. Turns always run on the shared owner
+   * daemon (`src/owner/daemon.ts`) — one owner per FOX_AGENT_HOME owns every
+   * turn, which is what keeps two windows from interleaving one transcript.
+   * Kept in the known-key list so an old config file does not warn; a value of
+   * `false` is ignored.
    */
   ownerDaemon?: boolean;
   /** external agents (ACP `command`) available to the `task` tool, by name */
@@ -316,7 +321,6 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   requestTimeoutMs: 120_000,
   mcpServers: {},
   mcpSharedPool: true,
-  ownerDaemon: true,
   agents: {},
   lsp: {},
   diagnostics: true,
@@ -384,49 +388,69 @@ function readToml(path: string | null): Record<string, unknown> | null {
   return parseTomlDocument(text, path);
 }
 
-
 function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
   cfg.model = env.FOX_AGENT_MODEL ?? cfg.model;
   const envBase = env.FOX_AGENT_BASE_URL ?? env.OPENAI_BASE_URL;
   if (envBase) {
     const u = envBase.replace(/\/$/, "");
     if (/^https?:\/\//.test(u)) cfg.baseUrl = u;
-    else cfg.warnings.push(`env baseUrl '${envBase}' is not an http(s) URL — ignored`);
+    else
+      cfg.warnings.push(
+        `env baseUrl '${envBase}' is not an http(s) URL — ignored`,
+      );
   }
-  cfg.apiKey = env.FOX_AGENT_API_KEY ?? env.OPENAI_API_KEY ?? env.ANTHROPIC_API_KEY ?? env.GEMINI_API_KEY ?? env.GOOGLE_API_KEY ?? cfg.apiKey;
+  cfg.apiKey =
+    env.FOX_AGENT_API_KEY ??
+    env.OPENAI_API_KEY ??
+    env.ANTHROPIC_API_KEY ??
+    env.GEMINI_API_KEY ??
+    env.GOOGLE_API_KEY ??
+    cfg.apiKey;
   // any string is accepted now that a plugin may register a provider name;
   // `resolveChat` is what reports an unresolvable one, with the list of what is
   // available, rather than this silently falling through to openai-compatible
   if (env.FOX_AGENT_PROVIDER) cfg.provider = env.FOX_AGENT_PROVIDER;
-  else if (/^claude/i.test(env.FOX_AGENT_MODEL ?? "")) cfg.provider = "anthropic";
+  else if (/^claude/i.test(env.FOX_AGENT_MODEL ?? ""))
+    cfg.provider = "anthropic";
   else if (/^gemini/i.test(env.FOX_AGENT_MODEL ?? "")) cfg.provider = "google";
   const steps = Number(env.FOX_AGENT_MAX_STEPS);
   if (Number.isFinite(steps) && steps >= 0) cfg.maxSteps = Math.floor(steps);
   const warnAt = Number(env.FOX_AGENT_COMPACT_WARN_AT);
-  if (Number.isFinite(warnAt) && warnAt > 0 && warnAt <= 1) cfg.compactWarnAt = warnAt;
+  if (Number.isFinite(warnAt) && warnAt > 0 && warnAt <= 1)
+    cfg.compactWarnAt = warnAt;
   const ctxOnlyAt = Number(env.FOX_AGENT_COMPACT_CTX_ONLY_AT);
-  if (Number.isFinite(ctxOnlyAt) && ctxOnlyAt > 0 && ctxOnlyAt <= 1) cfg.compactCtxOnlyAt = ctxOnlyAt;
+  if (Number.isFinite(ctxOnlyAt) && ctxOnlyAt > 0 && ctxOnlyAt <= 1)
+    cfg.compactCtxOnlyAt = ctxOnlyAt;
   const retries = Number(env.FOX_AGENT_RETRY_LIMIT);
-  if (Number.isFinite(retries) && retries >= 0) cfg.retryLimit = Math.floor(retries);
+  if (Number.isFinite(retries) && retries >= 0)
+    cfg.retryLimit = Math.floor(retries);
   // 0 is meaningful here (disable the timeout), so the guard is >= 0
   const reqTimeout = Number(env.FOX_AGENT_REQUEST_TIMEOUT_MS);
-  if (Number.isFinite(reqTimeout) && reqTimeout >= 0) cfg.requestTimeoutMs = Math.floor(reqTimeout);
+  if (Number.isFinite(reqTimeout) && reqTimeout >= 0)
+    cfg.requestTimeoutMs = Math.floor(reqTimeout);
   // an escape hatch for a machine with a pathological language server: any of
   // 0/false/no turns post-edit diagnostics off without touching a config file
-  if (env.FOX_AGENT_DIAGNOSTICS !== undefined) cfg.diagnostics = !/^(0|false|no)$/i.test(env.FOX_AGENT_DIAGNOSTICS.trim());
-  if (env.FOX_AGENT_OWNER_DAEMON !== undefined) cfg.ownerDaemon = /^(1|true|yes)$/i.test(env.FOX_AGENT_OWNER_DAEMON.trim());
+  if (env.FOX_AGENT_DIAGNOSTICS !== undefined)
+    cfg.diagnostics = !/^(0|false|no)$/i.test(env.FOX_AGENT_DIAGNOSTICS.trim());
   if (env.FOX_AGENT_THEME?.trim()) cfg.theme = env.FOX_AGENT_THEME.trim();
   const effort = env.FOX_AGENT_REASONING_EFFORT?.trim();
   if (isReasoningEffort(effort)) cfg.reasoningEffort = effort;
   const outCap = Number(env.FOX_AGENT_TOOL_OUTPUT_CAP);
-  if (Number.isFinite(outCap) && outCap >= 1000) cfg.toolOutputCap = Math.floor(outCap);
+  if (Number.isFinite(outCap) && outCap >= 1000)
+    cfg.toolOutputCap = Math.floor(outCap);
   const readCap = Number(env.FOX_AGENT_READ_CAP);
-  if (Number.isFinite(readCap) && readCap >= 1000) cfg.readCap = Math.floor(readCap);
+  if (Number.isFinite(readCap) && readCap >= 1000)
+    cfg.readCap = Math.floor(readCap);
   const searchLimit = Number(env.FOX_AGENT_SEARCH_LIMIT);
-  if (Number.isFinite(searchLimit) && searchLimit >= 1) cfg.searchLimit = Math.floor(searchLimit);
+  if (Number.isFinite(searchLimit) && searchLimit >= 1)
+    cfg.searchLimit = Math.floor(searchLimit);
   const searchHidden = env.FOX_AGENT_SEARCH_HIDDEN;
-  if (searchHidden !== undefined) cfg.searchHidden = /^(1|true|yes|on)$/i.test(searchHidden);
-  if (env.FOX_AGENT_MEDIA_WEBP !== undefined) cfg.mediaWebp = !/^(0|false|no|off)$/i.test(env.FOX_AGENT_MEDIA_WEBP.trim());
+  if (searchHidden !== undefined)
+    cfg.searchHidden = /^(1|true|yes|on)$/i.test(searchHidden);
+  if (env.FOX_AGENT_MEDIA_WEBP !== undefined)
+    cfg.mediaWebp = !/^(0|false|no|off)$/i.test(
+      env.FOX_AGENT_MEDIA_WEBP.trim(),
+    );
 }
 
 /**
@@ -444,12 +468,44 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
  * no explanation.
  */
 const KNOWN_KEYS = new Set([
-  "model", "baseUrl", "apiKey", "provider", "maxSteps", "retryLimit", "compactWarnAt", "compactCtxOnlyAt",
-  "compaction", "compactKeepTurns", "compactModel",
-  "requestTimeoutMs", "diagnostics", "mcpServers", "mcpSharedPool", "ownerDaemon", "agents", "lsp", "plugins", "skills",
-  "providers", "disabledPlugins", "toolOutputCap", "readCap", "toolPresentationCap", "sessionListLimit",
-  "searchLimit", "searchHidden", "mediaWebp",
-  "tuiCollapsedChars", "tuiKeptChars", "tuiScrollbar", "tuiScrollStep", "statusBar", "tuiFrameMs", "theme", "contextMarkers", "acpHistory",
+  "model",
+  "baseUrl",
+  "apiKey",
+  "provider",
+  "maxSteps",
+  "retryLimit",
+  "compactWarnAt",
+  "compactCtxOnlyAt",
+  "compaction",
+  "compactKeepTurns",
+  "compactModel",
+  "requestTimeoutMs",
+  "diagnostics",
+  "mcpServers",
+  "mcpSharedPool",
+  "ownerDaemon",
+  "agents",
+  "lsp",
+  "plugins",
+  "skills",
+  "providers",
+  "disabledPlugins",
+  "toolOutputCap",
+  "readCap",
+  "toolPresentationCap",
+  "sessionListLimit",
+  "searchLimit",
+  "searchHidden",
+  "mediaWebp",
+  "tuiCollapsedChars",
+  "tuiKeptChars",
+  "tuiScrollbar",
+  "tuiScrollStep",
+  "statusBar",
+  "tuiFrameMs",
+  "theme",
+  "contextMarkers",
+  "acpHistory",
   "reasoningEffort",
 ]);
 
@@ -459,13 +515,21 @@ function parseModelConfig(v: unknown): ModelConfig | null {
   if (typeof m?.id !== "string" || !m.id.trim()) return null;
   const out: ModelConfig = { id: m.id.trim() };
   if (typeof m.name === "string") out.name = m.name;
-  if (typeof m.contextWindow === "number" && m.contextWindow > 0) out.contextWindow = Math.floor(m.contextWindow);
-  if (typeof m.maxOutput === "number" && m.maxOutput > 0) out.maxOutput = Math.floor(m.maxOutput);
+  if (typeof m.contextWindow === "number" && m.contextWindow > 0)
+    out.contextWindow = Math.floor(m.contextWindow);
+  if (typeof m.maxOutput === "number" && m.maxOutput > 0)
+    out.maxOutput = Math.floor(m.maxOutput);
   if (typeof m.reasoning === "boolean") out.reasoning = m.reasoning;
-  if (Array.isArray(m.input)) out.input = m.input.filter((x): x is string => typeof x === "string");
-  if (m.sampling && typeof m.sampling === "object") out.sampling = m.sampling as Record<string, unknown>;
+  if (Array.isArray(m.input))
+    out.input = m.input.filter((x): x is string => typeof x === "string");
+  if (m.sampling && typeof m.sampling === "object")
+    out.sampling = m.sampling as Record<string, unknown>;
   if (m.headers && typeof m.headers === "object") {
-    out.headers = Object.fromEntries(Object.entries(m.headers as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+    out.headers = Object.fromEntries(
+      Object.entries(m.headers as Record<string, unknown>).filter(
+        (e): e is [string, string] => typeof e[1] === "string",
+      ),
+    );
   }
   if (m.disabled === true) out.disabled = true;
   return out;
@@ -476,11 +540,17 @@ function parseProfile(v: unknown): ProviderProfile | null {
   const p = v as Record<string, unknown>;
   if (!p || typeof p !== "object") return null;
   const out: ProviderProfile = { models: [] };
-  if (typeof p.format === "string" && p.format.trim()) out.format = p.format.trim();
-  if (typeof p.baseUrl === "string" && /^https?:\/\//.test(p.baseUrl)) out.baseUrl = p.baseUrl.replace(/\/$/, "");
+  if (typeof p.format === "string" && p.format.trim())
+    out.format = p.format.trim();
+  if (typeof p.baseUrl === "string" && /^https?:\/\//.test(p.baseUrl))
+    out.baseUrl = p.baseUrl.replace(/\/$/, "");
   if (typeof p.apiKey === "string") out.apiKey = p.apiKey;
   if (p.headers && typeof p.headers === "object") {
-    out.headers = Object.fromEntries(Object.entries(p.headers as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+    out.headers = Object.fromEntries(
+      Object.entries(p.headers as Record<string, unknown>).filter(
+        (e): e is [string, string] => typeof e[1] === "string",
+      ),
+    );
   }
   if (typeof p.defaultModel === "string") out.defaultModel = p.defaultModel;
   if (Array.isArray(p.models)) {
@@ -492,136 +562,248 @@ function parseProfile(v: unknown): ProviderProfile | null {
   return out;
 }
 
-function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "global" | "project", opts: { trusted?: boolean; configPath?: string } = {}) {
+function applyTable(
+  cfg: Config,
+  t: Record<string, unknown> | null,
+  scope: "global" | "project",
+  opts: { trusted?: boolean; configPath?: string } = {},
+) {
   if (!t) return;
   const untrustedProject = scope === "project" && opts.trusted === false;
   // a typo'd key used to vanish silently, leaving the user on defaults with no
   // idea why — name it the way a project-file plugin entry already is
   for (const k of Object.keys(t)) {
-    if (!KNOWN_KEYS.has(k)) cfg.warnings.push(`${scope} config: unknown key '${k}' — ignored (typo?)`);
+    if (!KNOWN_KEYS.has(k))
+      cfg.warnings.push(
+        `${scope} config: unknown key '${k}' — ignored (typo?)`,
+      );
   }
   if (typeof t.model === "string") cfg.model = t.model;
   if (typeof t.baseUrl === "string") {
     // An untrusted baseUrl would redirect prompts + tool output to an
     // attacker's endpoint — same exfil class as a malicious MCP server.
-    if (untrustedProject) cfg.warnings.push(`project config: baseUrl ignored in untrusted directory — trust this folder to enable`);
+    if (untrustedProject)
+      cfg.warnings.push(
+        `project config: baseUrl ignored in untrusted directory — trust this folder to enable`,
+      );
     else {
       const u = t.baseUrl.replace(/\/$/, "");
       if (/^https?:\/\//.test(u)) cfg.baseUrl = u;
-      else cfg.warnings.push(`${scope} config: baseUrl '${t.baseUrl}' is not an http(s) URL — ignored`);
+      else
+        cfg.warnings.push(
+          `${scope} config: baseUrl '${t.baseUrl}' is not an http(s) URL — ignored`,
+        );
     }
   }
   if (typeof t.apiKey === "string") {
-    if (untrustedProject) cfg.warnings.push(`project config: apiKey ignored in untrusted directory — trust this folder to enable`);
+    if (untrustedProject)
+      cfg.warnings.push(
+        `project config: apiKey ignored in untrusted directory — trust this folder to enable`,
+      );
     else cfg.apiKey = t.apiKey;
   }
   // any non-empty string: a plugin may register its own provider name, and
   // `resolveChat` reports one it cannot resolve
-  if (typeof t.provider === "string" && t.provider.trim()) cfg.provider = t.provider.trim();
-  if (typeof t.maxSteps === "number" && t.maxSteps >= 0) cfg.maxSteps = Math.floor(t.maxSteps);
-  if (typeof t.retryLimit === "number" && t.retryLimit >= 0) cfg.retryLimit = Math.floor(t.retryLimit);
-  if (typeof t.compactWarnAt === "number" && t.compactWarnAt > 0 && t.compactWarnAt <= 1) cfg.compactWarnAt = t.compactWarnAt;
-  if (typeof t.compactCtxOnlyAt === "number" && t.compactCtxOnlyAt > 0 && t.compactCtxOnlyAt <= 1) cfg.compactCtxOnlyAt = t.compactCtxOnlyAt;
+  if (typeof t.provider === "string" && t.provider.trim())
+    cfg.provider = t.provider.trim();
+  if (typeof t.maxSteps === "number" && t.maxSteps >= 0)
+    cfg.maxSteps = Math.floor(t.maxSteps);
+  if (typeof t.retryLimit === "number" && t.retryLimit >= 0)
+    cfg.retryLimit = Math.floor(t.retryLimit);
+  if (
+    typeof t.compactWarnAt === "number" &&
+    t.compactWarnAt > 0 &&
+    t.compactWarnAt <= 1
+  )
+    cfg.compactWarnAt = t.compactWarnAt;
+  if (
+    typeof t.compactCtxOnlyAt === "number" &&
+    t.compactCtxOnlyAt > 0 &&
+    t.compactCtxOnlyAt <= 1
+  )
+    cfg.compactCtxOnlyAt = t.compactCtxOnlyAt;
   if (typeof t.compaction === "boolean") cfg.compaction = t.compaction;
-  if (typeof t.compactKeepTurns === "number" && t.compactKeepTurns >= 1) cfg.compactKeepTurns = Math.floor(t.compactKeepTurns);
-  if (typeof t.compactModel === "string" && t.compactModel.trim()) cfg.compactModel = t.compactModel.trim();
-  if (typeof t.requestTimeoutMs === "number" && t.requestTimeoutMs >= 0) cfg.requestTimeoutMs = Math.floor(t.requestTimeoutMs);
+  if (typeof t.compactKeepTurns === "number" && t.compactKeepTurns >= 1)
+    cfg.compactKeepTurns = Math.floor(t.compactKeepTurns);
+  if (typeof t.compactModel === "string" && t.compactModel.trim())
+    cfg.compactModel = t.compactModel.trim();
+  if (typeof t.requestTimeoutMs === "number" && t.requestTimeoutMs >= 0)
+    cfg.requestTimeoutMs = Math.floor(t.requestTimeoutMs);
   if (typeof t.diagnostics === "boolean") cfg.diagnostics = t.diagnostics;
   if (typeof t.mcpSharedPool === "boolean") cfg.mcpSharedPool = t.mcpSharedPool;
-  if (typeof t.ownerDaemon === "boolean") cfg.ownerDaemon = t.ownerDaemon;
-  if (typeof t.toolOutputCap === "number" && t.toolOutputCap >= 1000) cfg.toolOutputCap = Math.floor(t.toolOutputCap);
-  if (typeof t.readCap === "number" && t.readCap >= 1000) cfg.readCap = Math.floor(t.readCap);
-  if (typeof t.searchLimit === "number" && t.searchLimit >= 1) cfg.searchLimit = Math.floor(t.searchLimit);
+  if (typeof t.toolOutputCap === "number" && t.toolOutputCap >= 1000)
+    cfg.toolOutputCap = Math.floor(t.toolOutputCap);
+  if (typeof t.readCap === "number" && t.readCap >= 1000)
+    cfg.readCap = Math.floor(t.readCap);
+  if (typeof t.searchLimit === "number" && t.searchLimit >= 1)
+    cfg.searchLimit = Math.floor(t.searchLimit);
   if (typeof t.searchHidden === "boolean") cfg.searchHidden = t.searchHidden;
   if (typeof t.mediaWebp === "boolean") cfg.mediaWebp = t.mediaWebp;
   // 0 is meaningful here (no presentation truncation), so it must pass
   if (typeof t.toolPresentationCap === "number" && t.toolPresentationCap >= 0)
     cfg.toolPresentationCap = Math.floor(t.toolPresentationCap);
   // 0 = unlimited (every session on disk); a positive value caps the page
-  if (typeof t.sessionListLimit === "number" && t.sessionListLimit >= 0) cfg.sessionListLimit = Math.floor(t.sessionListLimit);
-  if (typeof t.tuiCollapsedChars === "number" && t.tuiCollapsedChars >= 40) cfg.tuiCollapsedChars = Math.floor(t.tuiCollapsedChars);
-  if (typeof t.tuiKeptChars === "number" && t.tuiKeptChars >= 200) cfg.tuiKeptChars = Math.floor(t.tuiKeptChars);
+  if (typeof t.sessionListLimit === "number" && t.sessionListLimit >= 0)
+    cfg.sessionListLimit = Math.floor(t.sessionListLimit);
+  if (typeof t.tuiCollapsedChars === "number" && t.tuiCollapsedChars >= 40)
+    cfg.tuiCollapsedChars = Math.floor(t.tuiCollapsedChars);
+  if (typeof t.tuiKeptChars === "number" && t.tuiKeptChars >= 200)
+    cfg.tuiKeptChars = Math.floor(t.tuiKeptChars);
 
   if (typeof t.tuiScrollbar === "boolean") cfg.tuiScrollbar = t.tuiScrollbar;
-  if (typeof t.tuiScrollStep === "number" && t.tuiScrollStep >= 1 && t.tuiScrollStep <= 40) cfg.tuiScrollStep = Math.floor(t.tuiScrollStep);
-  if (typeof t.statusBar === "string" && t.statusBar.trim()) cfg.statusBar = t.statusBar.trim().split(/\s+/).join(" ");
-  if (typeof t.tuiFrameMs === "number" && t.tuiFrameMs >= 8 && t.tuiFrameMs <= 250) cfg.tuiFrameMs = Math.floor(t.tuiFrameMs);
-  if (isReasoningEffort(t.reasoningEffort)) cfg.reasoningEffort = t.reasoningEffort;
+  if (
+    typeof t.tuiScrollStep === "number" &&
+    t.tuiScrollStep >= 1 &&
+    t.tuiScrollStep <= 40
+  )
+    cfg.tuiScrollStep = Math.floor(t.tuiScrollStep);
+  if (typeof t.statusBar === "string" && t.statusBar.trim())
+    cfg.statusBar = t.statusBar.trim().split(/\s+/).join(" ");
+  if (
+    typeof t.tuiFrameMs === "number" &&
+    t.tuiFrameMs >= 8 &&
+    t.tuiFrameMs <= 250
+  )
+    cfg.tuiFrameMs = Math.floor(t.tuiFrameMs);
+  if (isReasoningEffort(t.reasoningEffort))
+    cfg.reasoningEffort = t.reasoningEffort;
   if (typeof t.theme === "string" && t.theme.trim()) cfg.theme = t.theme.trim();
-  if (typeof t.contextMarkers === "boolean") cfg.contextMarkers = t.contextMarkers;
-  if (t.acpHistory === "full" || t.acpHistory === "last") cfg.acpHistory = t.acpHistory;
-  else if (typeof t.acpHistory === "number" && t.acpHistory >= 1) cfg.acpHistory = Math.floor(t.acpHistory);
+  if (typeof t.contextMarkers === "boolean")
+    cfg.contextMarkers = t.contextMarkers;
+  if (t.acpHistory === "full" || t.acpHistory === "last")
+    cfg.acpHistory = t.acpHistory;
+  else if (typeof t.acpHistory === "number" && t.acpHistory >= 1)
+    cfg.acpHistory = Math.floor(t.acpHistory);
   if (t.mcpServers && typeof t.mcpServers === "object") {
     if (untrustedProject) {
       const n = Object.keys(t.mcpServers as Record<string, unknown>).length;
-      if (n) cfg.warnings.push(`project config: ${n} [mcpServers.*] entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`);
-    } else for (const [name, v] of Object.entries(t.mcpServers as Record<string, unknown>)) {
-      const s = v as { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> };
-      // one entry is one transport: a remote `url`, or a local `command` to
-      // spawn. Neither means a typo'd table — say so instead of silently
-      // dropping it (the old `continue` made `[mcpServers.x] args=[...]` look
-      // configured while never dialing)
-      if (typeof s?.url === "string" && s.url.trim()) {
-        cfg.mcpServers[name] = { url: s.url.trim(), headers: s.headers };
-      } else if (typeof s?.command === "string" && s.command.trim()) {
-        cfg.mcpServers[name] = { command: s.command, args: s.args, env: s.env };
-      } else {
-        cfg.warnings.push(`[mcpServers.${name}] ignored — needs a 'command' (stdio) or 'url' (remote)`);
+      if (n)
+        cfg.warnings.push(
+          `project config: ${n} [mcpServers.*] entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`,
+        );
+    } else
+      for (const [name, v] of Object.entries(
+        t.mcpServers as Record<string, unknown>,
+      )) {
+        const s = v as {
+          command?: string;
+          args?: string[];
+          env?: Record<string, string>;
+          url?: string;
+          headers?: Record<string, string>;
+        };
+        // one entry is one transport: a remote `url`, or a local `command` to
+        // spawn. Neither means a typo'd table — say so instead of silently
+        // dropping it (the old `continue` made `[mcpServers.x] args=[...]` look
+        // configured while never dialing)
+        if (typeof s?.url === "string" && s.url.trim()) {
+          cfg.mcpServers[name] = { url: s.url.trim(), headers: s.headers };
+        } else if (typeof s?.command === "string" && s.command.trim()) {
+          cfg.mcpServers[name] = {
+            command: s.command,
+            args: s.args,
+            env: s.env,
+          };
+        } else {
+          cfg.warnings.push(
+            `[mcpServers.${name}] ignored — needs a 'command' (stdio) or 'url' (remote)`,
+          );
+        }
       }
-    }
   }
   if (t.agents && typeof t.agents === "object") {
     if (untrustedProject) {
       const n = Object.keys(t.agents as Record<string, unknown>).length;
-      if (n) cfg.warnings.push(`project config: ${n} [agents.*] entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`);
-    } else for (const [name, v] of Object.entries(t.agents as Record<string, unknown>)) {
-      const s = v as { command?: string; args?: string[]; env?: Record<string, string> };
-      // an entry is an ACP spawn (command); anything else is junk
-      if (typeof s?.command !== "string") continue;
-      // "default" is fox-agent delegating to itself and is synthesized at call time, so
-      // it is not a name a config file may rebind — silently accepting a rebind
-      // would make `task` route somewhere the model has no way to know about.
-      if (name === "default") continue;
-      cfg.agents[name] = { command: s.command, args: s.args, env: s.env };
-    }
+      if (n)
+        cfg.warnings.push(
+          `project config: ${n} [agents.*] entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`,
+        );
+    } else
+      for (const [name, v] of Object.entries(
+        t.agents as Record<string, unknown>,
+      )) {
+        const s = v as {
+          command?: string;
+          args?: string[];
+          env?: Record<string, string>;
+        };
+        // an entry is an ACP spawn (command); anything else is junk
+        if (typeof s?.command !== "string") continue;
+        // "default" is fox-agent delegating to itself and is synthesized at call time, so
+        // it is not a name a config file may rebind — silently accepting a rebind
+        // would make `task` route somewhere the model has no way to know about.
+        if (name === "default") continue;
+        cfg.agents[name] = { command: s.command, args: s.args, env: s.env };
+      }
   }
   if (t.lsp && typeof t.lsp === "object") {
     if (untrustedProject) {
       const n = Object.keys(t.lsp as Record<string, unknown>).length;
-      if (n) cfg.warnings.push(`project config: ${n} [lsp.*] entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`);
-    } else for (const [name, v] of Object.entries(t.lsp as Record<string, unknown>)) {
-      const s = v as { command?: string; args?: string[]; env?: Record<string, string>; extensions?: unknown; rootMarkers?: string[] };
-      if (typeof s?.command !== "string") continue;
-      // An entry with no extensions could never be selected for any file, so it
-      // is skipped rather than stored — silently keeping it would make a typo'd
-      // `extension = ".rs"` look configured while never firing.
-      const exts = Array.isArray(s.extensions) ? s.extensions.filter((e): e is string => typeof e === "string") : [];
-      if (!exts.length) continue;
-      // normalized so both ".rs" and "rs" work; the matcher compares against extname()
-      cfg.lsp[name] = {
-        command: s.command,
-        args: s.args,
-        env: s.env,
-        extensions: exts.map((e) => (e.startsWith(".") ? e : `.${e}`)),
-        rootMarkers: s.rootMarkers,
-      };
-    }
+      if (n)
+        cfg.warnings.push(
+          `project config: ${n} [lsp.*] entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`,
+        );
+    } else
+      for (const [name, v] of Object.entries(
+        t.lsp as Record<string, unknown>,
+      )) {
+        const s = v as {
+          command?: string;
+          args?: string[];
+          env?: Record<string, string>;
+          extensions?: unknown;
+          rootMarkers?: string[];
+        };
+        if (typeof s?.command !== "string") continue;
+        // An entry with no extensions could never be selected for any file, so it
+        // is skipped rather than stored — silently keeping it would make a typo'd
+        // `extension = ".rs"` look configured while never firing.
+        const exts = Array.isArray(s.extensions)
+          ? s.extensions.filter((e): e is string => typeof e === "string")
+          : [];
+        if (!exts.length) continue;
+        // normalized so both ".rs" and "rs" work; the matcher compares against extname()
+        cfg.lsp[name] = {
+          command: s.command,
+          args: s.args,
+          env: s.env,
+          extensions: exts.map((e) => (e.startsWith(".") ? e : `.${e}`)),
+          rootMarkers: s.rootMarkers,
+        };
+      }
   }
   if (t.providers && typeof t.providers === "object") {
     if (untrustedProject) {
       const n = Object.keys(t.providers as Record<string, unknown>).length;
-      if (n) cfg.warnings.push(`project config: ${n} [providers.*] profile${n === 1 ? "" : "s"} ignored in untrusted directory — trust this folder to enable (!cmd would run as you)`);
-    } else for (const [name, v] of Object.entries(t.providers as Record<string, unknown>)) {
-      const p = parseProfile(v);
-      // a profile that says nothing at all is a typo, not a configuration
-      if (p && (p.format || p.baseUrl || p.apiKey || p.models.length || p.defaultModel)) cfg.providers[name] = p;
-    }
+      if (n)
+        cfg.warnings.push(
+          `project config: ${n} [providers.*] profile${n === 1 ? "" : "s"} ignored in untrusted directory — trust this folder to enable (!cmd would run as you)`,
+        );
+    } else
+      for (const [name, v] of Object.entries(
+        t.providers as Record<string, unknown>,
+      )) {
+        const p = parseProfile(v);
+        // a profile that says nothing at all is a typo, not a configuration
+        if (
+          p &&
+          (p.format ||
+            p.baseUrl ||
+            p.apiKey ||
+            p.models.length ||
+            p.defaultModel)
+        )
+          cfg.providers[name] = p;
+      }
   }
   if (Array.isArray(t.disabledPlugins)) {
-    for (const p of t.disabledPlugins) if (typeof p === "string" && p.trim()) cfg.disabledPlugins.push(p.trim());
+    for (const p of t.disabledPlugins)
+      if (typeof p === "string" && p.trim()) cfg.disabledPlugins.push(p.trim());
   }
   if (Array.isArray(t.plugins)) {
-    const entries = t.plugins.filter((p): p is string => typeof p === "string" && p.trim().length > 0);
+    const entries = t.plugins.filter(
+      (p): p is string => typeof p === "string" && p.trim().length > 0,
+    );
     if (scope === "project") {
       // Reported, not ignored. A plugin runs in fox-agent's own process with the API
       // key in its environment, so a repo cannot be allowed to name one — but a
@@ -636,7 +818,9 @@ function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "glob
     }
   }
   if (Array.isArray(t.skills)) {
-    const entries = t.skills.filter((p): p is string => typeof p === "string" && p.trim().length > 0);
+    const entries = t.skills.filter(
+      (p): p is string => typeof p === "string" && p.trim().length > 0,
+    );
     if (scope === "project" && untrustedProject) {
       // A SKILL.md is a document the prompt tells the model to follow — the same
       // class of instruction a trusted directory exists to gate. Not because
@@ -651,7 +835,8 @@ function applyTable(cfg: Config, t: Record<string, unknown> | null, scope: "glob
       // Resolved against the file that named them, the rule this project already
       // documents for every relative path inside a config file. Tilde expansion
       // first, so `~/x` means $HOME rather than a directory literally named `~`.
-      for (const entry of entries) cfg.skills.push(expandConfigPath(entry.trim(), opts.configPath));
+      for (const entry of entries)
+        cfg.skills.push(expandConfigPath(entry.trim(), opts.configPath));
     }
   }
 }
@@ -684,7 +869,9 @@ export function setPluginDisabled(
   path = effectiveConfigPath(),
 ): { path: string; disabled: string[] } {
   const values = editStringArray(path, "disabledPlugins", (cur) =>
-    disable ? [...cur.filter((d) => d !== entry), entry] : cur.filter((d) => d !== entry),
+    disable
+      ? [...cur.filter((d) => d !== entry), entry]
+      : cur.filter((d) => d !== entry),
   );
   return { path, disabled: values };
 }
@@ -697,14 +884,21 @@ export function setPluginDisabled(
  * empty. A wrong write loses keys with no undo, so the previous content is
  * kept beside it as `.bak`.
  */
-function editConfigFile(path: string, edit: (doc: Record<string, unknown>) => void): void {
+function editConfigFile(
+  path: string,
+  edit: (doc: Record<string, unknown>) => void,
+): void {
   let text: string | null = null;
   try {
     text = readFileSync(path, "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") throw new ConfigError(`cannot read ${path}: ${(e as Error).message}`);
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT")
+      throw new ConfigError(`cannot read ${path}: ${(e as Error).message}`);
   }
-  const doc = (text === null ? {} : parseTomlDocument(text, path)) as Record<string, unknown>;
+  const doc = (text === null ? {} : parseTomlDocument(text, path)) as Record<
+    string,
+    unknown
+  >;
   edit(doc);
   mkdirSync(dirname(path), { recursive: true });
   // 0600: this file holds provider apiKeys and headers, and the `.bak` keeps the
@@ -728,7 +922,10 @@ function editConfigFile(path: string, edit: (doc: Record<string, unknown>) => vo
 }
 
 /** Parse TOML text, throwing ConfigError naming the file. */
-function parseTomlDocument(text: string, path: string): Record<string, unknown> {
+function parseTomlDocument(
+  text: string,
+  path: string,
+): Record<string, unknown> {
   try {
     return Bun.TOML.parse(text) as unknown as Record<string, unknown>;
   } catch (e) {
@@ -740,10 +937,18 @@ function parseTomlDocument(text: string, path: string): Record<string, unknown> 
 }
 
 /** Rewrite one top-level string-array key through `update`. */
-function editStringArray(path: string, key: string, update: (cur: string[]) => string[]): string[] {
+function editStringArray(
+  path: string,
+  key: string,
+  update: (cur: string[]) => string[],
+): string[] {
   let values: string[] = [];
   editConfigFile(path, (doc) => {
-    const cur = Array.isArray(doc[key]) ? (doc[key] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    const cur = Array.isArray(doc[key])
+      ? (doc[key] as unknown[]).filter(
+          (x): x is string => typeof x === "string",
+        )
+      : [];
     values = update(cur);
     doc[key] = values;
   });
@@ -771,7 +976,8 @@ function expandConfigPath(raw: string, configPath: string | undefined): string {
   let out = raw;
   if (out === "~") out = homedir();
   else if (out.startsWith("~/")) out = `${homedir()}/${out.slice(2)}`;
-  if (!isAbsolute(out)) out = join(dirname(configPath ?? globalConfigPath()), out);
+  if (!isAbsolute(out))
+    out = join(dirname(configPath ?? globalConfigPath()), out);
   return out;
 }
 
@@ -780,16 +986,34 @@ function expandConfigPath(raw: string, configPath: string | undefined): string {
  * The file must exist — a typo'd path would otherwise surface three turns
  * later as a load warning nobody connects to the install.
  */
-export function addPluginPath(entry: string, path = effectiveConfigPath()): { path: string; plugins: string[] } {
+export function addPluginPath(
+  entry: string,
+  path = effectiveConfigPath(),
+): { path: string; plugins: string[] } {
   if (!existsSync(expandPluginEntry(entry, path))) {
-    throw new ConfigError(`no plugin file '${entry}' (resolved against ${dirname(path)}) — nothing installed`);
+    throw new ConfigError(
+      `no plugin file '${entry}' (resolved against ${dirname(path)}) — nothing installed`,
+    );
   }
-  return { path, plugins: editStringArray(path, "plugins", (cur) => (cur.includes(entry) ? cur : [...cur, entry])) };
+  return {
+    path,
+    plugins: editStringArray(path, "plugins", (cur) =>
+      cur.includes(entry) ? cur : [...cur, entry],
+    ),
+  };
 }
 
 /** Uninstall a plugin file: drop its path from the global `plugins` array. */
-export function removePluginPath(entry: string, path = effectiveConfigPath()): { path: string; plugins: string[] } {
-  return { path, plugins: editStringArray(path, "plugins", (cur) => cur.filter((p) => p !== entry)) };
+export function removePluginPath(
+  entry: string,
+  path = effectiveConfigPath(),
+): { path: string; plugins: string[] } {
+  return {
+    path,
+    plugins: editStringArray(path, "plugins", (cur) =>
+      cur.filter((p) => p !== entry),
+    ),
+  };
 }
 
 export interface ProviderProfileFields {
@@ -806,16 +1030,29 @@ export interface ProviderProfileFields {
  * and falls back to the environment). Refuses junk names and non-table
  * occupants rather than guessing.
  */
-export function saveProviderProfile(name: string, fields: ProviderProfileFields, path = effectiveConfigPath()): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new ConfigError(`bad profile name '${name}' — letters, numbers, dash, underscore`);
+export function saveProviderProfile(
+  name: string,
+  fields: ProviderProfileFields,
+  path = effectiveConfigPath(),
+): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(name))
+    throw new ConfigError(
+      `bad profile name '${name}' — letters, numbers, dash, underscore`,
+    );
   editConfigFile(path, (doc) => {
     let providers = doc.providers;
     if (providers === undefined) {
       providers = {};
       doc.providers = providers;
     }
-    if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
-      throw new ConfigError(`'providers' in ${path} is not a table — fix it by hand, fox-agent will not guess`);
+    if (
+      typeof providers !== "object" ||
+      providers === null ||
+      Array.isArray(providers)
+    ) {
+      throw new ConfigError(
+        `'providers' in ${path} is not a table — fix it by hand, fox-agent will not guess`,
+      );
     }
     const tables = providers as Record<string, unknown>;
     let table = tables[name];
@@ -824,7 +1061,9 @@ export function saveProviderProfile(name: string, fields: ProviderProfileFields,
       tables[name] = table;
     }
     if (typeof table !== "object" || table === null || Array.isArray(table)) {
-      throw new ConfigError(`'[providers.${name}]' in ${path} is not a table — fix it by hand, fox-agent will not guess`);
+      throw new ConfigError(
+        `'[providers.${name}]' in ${path} is not a table — fix it by hand, fox-agent will not guess`,
+      );
     }
     const t = table as Record<string, unknown>;
     for (const [k, v] of Object.entries(fields)) {
@@ -846,7 +1085,14 @@ export function saveProviderProfile(name: string, fields: ProviderProfileFields,
  * carries the /settings keys — same line-level rules, validated by the caller.
  */
 export function saveGlobalConfig(
-  fields: { provider?: string; apiKey?: string; baseUrl?: string; model?: string; theme?: string; reasoningEffort?: string } & {
+  fields: {
+    provider?: string;
+    apiKey?: string;
+    baseUrl?: string;
+    model?: string;
+    theme?: string;
+    reasoningEffort?: string;
+  } & {
     extraSettings?: Record<string, string | number | boolean>;
   },
   path = effectiveConfigPath(),
@@ -888,7 +1134,10 @@ const num = (lo: number, hi?: number) => (raw: string) => {
   const n = Number(raw);
   if (!Number.isFinite(n)) throw new Error(`not a number: ${raw}`);
   const i = Math.floor(n);
-  if (i < lo || (hi !== undefined && i > hi)) throw new Error(`out of range (${lo}${hi !== undefined ? `..${hi}` : "+"})`);
+  if (i < lo || (hi !== undefined && i > hi))
+    throw new Error(
+      `out of range (${lo}${hi !== undefined ? `..${hi}` : "+"})`,
+    );
   return i;
 };
 const bool = (raw: string) => {
@@ -897,7 +1146,8 @@ const bool = (raw: string) => {
   if (["false", "0", "no", "off"].includes(t)) return false;
   throw new Error(`not a boolean: ${raw} (true/false)`);
 };
-const showBool = (v: unknown) => (v === undefined ? "unset (default)" : v ? "true" : "false");
+const showBool = (v: unknown) =>
+  v === undefined ? "unset (default)" : v ? "true" : "false";
 
 export const SETTINGS: SettingSpec[] = [
   {
@@ -920,7 +1170,8 @@ export const SETTINGS: SettingSpec[] = [
     def: "0.8",
     validate: (raw) => {
       const n = Number(raw);
-      if (!Number.isFinite(n) || n <= 0 || n > 1) throw new Error("must be a fraction in (0, 1], e.g. 0.8");
+      if (!Number.isFinite(n) || n <= 0 || n > 1)
+        throw new Error("must be a fraction in (0, 1], e.g. 0.8");
       return n;
     },
     fmt: (v) => (v === undefined ? "0.8" : String(v)),
@@ -931,7 +1182,8 @@ export const SETTINGS: SettingSpec[] = [
     def: "0.9",
     validate: (raw) => {
       const n = Number(raw);
-      if (!Number.isFinite(n) || n <= 0 || n > 1) throw new Error("must be a fraction in (0, 1], e.g. 0.9");
+      if (!Number.isFinite(n) || n <= 0 || n > 1)
+        throw new Error("must be a fraction in (0, 1], e.g. 0.9");
       return n;
     },
     fmt: (v) => (v === undefined ? "0.9" : String(v)),
@@ -1019,12 +1271,21 @@ export const SETTINGS: SettingSpec[] = [
     def: "cwd provider model ctx",
     validate: (raw) => {
       const v = raw.trim().split(/\s+/).join(" ");
-      if (!v) throw new Error("must be a space-separated list of segment names (cwd provider model ctx readOnly)");
+      if (!v)
+        throw new Error(
+          "must be a space-separated list of segment names (cwd provider model ctx readOnly)",
+        );
       return v;
     },
     fmt: (v) => (v === undefined ? "cwd provider model ctx" : String(v)),
   },
-  { key: "tuiScrollbar", desc: "dedicated scrollbar column at the right edge", def: "true", validate: bool, fmt: showBool },
+  {
+    key: "tuiScrollbar",
+    desc: "dedicated scrollbar column at the right edge",
+    def: "true",
+    validate: bool,
+    fmt: showBool,
+  },
   {
     key: "tuiFrameMs",
     desc: "TUI frame interval in ms (8..250 — lower = snappier, more wakeups)",
@@ -1032,7 +1293,13 @@ export const SETTINGS: SettingSpec[] = [
     validate: num(8, 250),
     fmt: (v) => (v === undefined ? "16" : String(v)),
   },
-  { key: "diagnostics", desc: "post-edit language-server diagnostics", def: "true", validate: bool, fmt: showBool },
+  {
+    key: "diagnostics",
+    desc: "post-edit language-server diagnostics",
+    def: "true",
+    validate: bool,
+    fmt: showBool,
+  },
   {
     key: "contextMarkers",
     desc: "[N] markers + ctx tool (weak models: set false)",
@@ -1042,7 +1309,7 @@ export const SETTINGS: SettingSpec[] = [
   },
   {
     key: "acpHistory",
-    desc: 'session/load replay scope: full | last | N nodes',
+    desc: "session/load replay scope: full | last | N nodes",
     def: "full",
     validate: (raw) => {
       const t = raw.trim().toLowerCase();
@@ -1063,14 +1330,21 @@ export function settingValue(spec: SettingSpec, cfg?: Config): string {
 }
 
 export function loadConfig(
-  overrides: Partial<Config> & { configPath?: string; cwd?: string; trusted?: boolean } = {},
+  overrides: Partial<Config> & {
+    configPath?: string;
+    cwd?: string;
+    trusted?: boolean;
+  } = {},
   env: Record<string, string | undefined> = process.env,
 ): Config {
   const cwd = overrides.cwd ?? process.cwd();
   const trusted = overrides.trusted ?? true;
   // FOX_AGENT_CONFIG overrides the global path — tests and sandboxed runs must
   // never read the real ~/.config/fox-agent/config.toml.
-  const globalPath = overrides.configPath ?? process.env.FOX_AGENT_CONFIG ?? join(homedir(), ".config", GLOBAL_CONFIG_NAME);
+  const globalPath =
+    overrides.configPath ??
+    process.env.FOX_AGENT_CONFIG ??
+    join(homedir(), ".config", GLOBAL_CONFIG_NAME);
   const projectPath = findUp(cwd, [PROJECT_CONFIG_NAME]);
 
   // A leftover .fox.json is refused rather than ignored: fox-agent used to read it, so
@@ -1090,14 +1364,33 @@ export function loadConfig(
   // into them, so reusing the reference would leak one config's entries into
   // every later load in the same process (the ACP server loads config per run,
   // so this is reachable).
-  const merged: Config = { ...DEFAULTS, mcpServers: {}, agents: {}, lsp: {}, plugins: [], disabledPlugins: [], providers: {}, warnings: [], skills: [], skillList: [], projectInstructions: "", trusted };
+  const merged: Config = {
+    ...DEFAULTS,
+    mcpServers: {},
+    agents: {},
+    lsp: {},
+    plugins: [],
+    disabledPlugins: [],
+    providers: {},
+    warnings: [],
+    skills: [],
+    skillList: [],
+    projectInstructions: "",
+    trusted,
+  };
   // An explicit --config that does not exist is a mistake worth surfacing; the
   // default global path being absent is normal and stays silent.
   if (overrides.configPath && !existsSync(overrides.configPath)) {
     throw new ConfigError(`config file not found: ${overrides.configPath}`);
   }
-  applyTable(merged, readToml(globalPath), "global", { trusted, configPath: globalPath });
-  applyTable(merged, readToml(projectPath), "project", { trusted, configPath: projectPath ?? undefined });
+  applyTable(merged, readToml(globalPath), "global", {
+    trusted,
+    configPath: globalPath,
+  });
+  applyTable(merged, readToml(projectPath), "project", {
+    trusted,
+    configPath: projectPath ?? undefined,
+  });
   applyEnv(merged, env);
 
   if (overrides.model) merged.model = overrides.model;
@@ -1105,10 +1398,14 @@ export function loadConfig(
   if (overrides.apiKey) merged.apiKey = overrides.apiKey;
   if (overrides.provider) merged.provider = overrides.provider;
   if (overrides.maxSteps !== undefined) merged.maxSteps = overrides.maxSteps;
-  if (overrides.retryLimit !== undefined) merged.retryLimit = overrides.retryLimit;
-  if (overrides.compactWarnAt !== undefined) merged.compactWarnAt = overrides.compactWarnAt;
-  if (overrides.compactCtxOnlyAt !== undefined) merged.compactCtxOnlyAt = overrides.compactCtxOnlyAt;
-  if (overrides.requestTimeoutMs !== undefined) merged.requestTimeoutMs = overrides.requestTimeoutMs;
+  if (overrides.retryLimit !== undefined)
+    merged.retryLimit = overrides.retryLimit;
+  if (overrides.compactWarnAt !== undefined)
+    merged.compactWarnAt = overrides.compactWarnAt;
+  if (overrides.compactCtxOnlyAt !== undefined)
+    merged.compactCtxOnlyAt = overrides.compactCtxOnlyAt;
+  if (overrides.requestTimeoutMs !== undefined)
+    merged.requestTimeoutMs = overrides.requestTimeoutMs;
 
   merged.maxSteps = Math.max(0, Math.floor(merged.maxSteps));
   merged.projectInstructions = loadProjectInstructions(cwd);
@@ -1119,7 +1416,6 @@ export function loadConfig(
   const discovered = loadSkills(merged.skills);
   merged.skillList = discovered.skills;
   merged.warnings.push(...discovered.warnings);
-
 
   // config model entries feed the context-window/modality lookup — registered
   // here so every later lookupModel call sees them without threading cfg around
@@ -1136,25 +1432,35 @@ export function loadConfig(
  * Returns undefined when a reference cannot be resolved.
  */
 const cmdCache = new Map<string, string>();
-export function resolveValue(v: string | undefined, env: Record<string, string | undefined> = process.env): string | undefined {
+export function resolveValue(
+  v: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
   if (v === undefined) return undefined;
   if (v.startsWith("!")) {
     const cmd = v.slice(1);
     const hit = cmdCache.get(cmd);
     if (hit !== undefined) return hit;
     try {
-      const p = Bun.spawnSync(["/bin/sh", "-c", cmd], { stdout: "pipe", stderr: "ignore", timeout: 10_000 });
-    const out = p.stdout.toString().trim();
+      const p = Bun.spawnSync(["/bin/sh", "-c", cmd], {
+        stdout: "pipe",
+        stderr: "ignore",
+        timeout: 10_000,
+      });
+      const out = p.stdout.toString().trim();
       cmdCache.set(cmd, out);
       return out;
     } catch {
       return undefined;
     }
   }
-  const out = v.replace(/\$\$|\$!|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, braced, bare) => {
-    if (m === "$$" || m === "$!") return m[1];
-    return env[braced ?? bare] ?? "";
-  });
+  const out = v.replace(
+    /\$\$|\$!|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
+    (m, braced, bare) => {
+      if (m === "$$" || m === "$!") return m[1];
+      return env[braced ?? bare] ?? "";
+    },
+  );
   return out;
 }
 
@@ -1180,7 +1486,10 @@ export interface ResolvedProfile {
  * back to the flat keys, so `[providers.x]` with only a baseUrl still uses
  * the top-level apiKey.
  */
-export function resolveProfile(cfg: Config, env: Record<string, string | undefined> = process.env): ResolvedProfile {
+export function resolveProfile(
+  cfg: Config,
+  env: Record<string, string | undefined> = process.env,
+): ResolvedProfile {
   const p = cfg.providers[cfg.provider];
   if (!p) {
     // /model saves a catalog preset id (opencode, deepseek, …) as `provider` —
@@ -1200,7 +1509,13 @@ export function resolveProfile(cfg: Config, env: Record<string, string | undefin
     // a provider name that is neither a profile nor a preset is a plugin's
     // registered format — it IS the identity, so label it as itself
     const bare = cfg.provider !== DEFAULTS.provider ? cfg.provider : undefined;
-    return { format: cfg.provider, label: bare, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, headers: {} };
+    return {
+      format: cfg.provider,
+      label: bare,
+      baseUrl: cfg.baseUrl,
+      apiKey: cfg.apiKey,
+      headers: {},
+    };
   }
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(p.headers ?? {})) {

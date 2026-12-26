@@ -34,14 +34,32 @@ import type { Config, McpServerConfig } from "../core/config.ts";
 import type { ProviderConfig, ChatFn } from "../providers/types.ts";
 import { availableProviders, resolveChat } from "../providers/index.ts";
 import { runTurnRouted } from "../owner/route.ts";
-import { runningRemote } from "../owner/client.ts";
-import { attachHost, detachHost, abortTurn, turnRunning, releaseSteer, waitQuiescent, adoptTurnController } from "../loop/steer.ts";
+import {
+  attachRemote,
+  detachRemote,
+  subscribeSession,
+} from "../owner/client.ts";
+import {
+  attachHost,
+  detachHost,
+  abortTurn,
+  turnRunning,
+  releaseSteer,
+  waitQuiescent,
+  adoptTurnController,
+} from "../loop/steer.ts";
 import { shutdownTools } from "../tools/index.ts";
 import { lookupModel } from "../providers/models.ts";
 import { VERSION } from "../core/version.ts";
 import { REASONING_EFFORTS, type ReasoningEffort } from "../core/reasoning.ts";
 import { getTodos } from "../plugins/bundled/todo.ts";
-import { stopReasonFor, toolKind, toSessionUpdate, planForToolEnd, modeUpdate } from "./updates.ts";
+import {
+  stopReasonFor,
+  toolKind,
+  toSessionUpdate,
+  planForToolEnd,
+  modeUpdate,
+} from "./updates.ts";
 
 export interface AcpServerOptions {
   config: Config;
@@ -53,7 +71,8 @@ export interface AcpServerOptions {
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 /** Client-controlled ids must never become paths (sessions/../../x). */
 function checkId(id: string): void {
-  if (!SAFE_ID.test(id)) throw RequestError.invalidParams(undefined, `invalid session id`);
+  if (!SAFE_ID.test(id))
+    throw RequestError.invalidParams(undefined, `invalid session id`);
 }
 
 /**
@@ -65,8 +84,17 @@ function checkId(id: string): void {
  * per call, which this harness never does.
  */
 const MODES = [
-  { id: "agent", name: "Agent", description: "Full tool access — read, write, edit, exec." },
-  { id: "read-only", name: "Read-only", description: "Inspect only: the mutating tools and the two that could run them anyway are withheld." },
+  {
+    id: "agent",
+    name: "Agent",
+    description: "Full tool access — read, write, edit, exec.",
+  },
+  {
+    id: "read-only",
+    name: "Read-only",
+    description:
+      "Inspect only: the mutating tools and the two that could run them anyway are withheld.",
+  },
 ] as const;
 /**
  * Tools a `read-only` session may not call.
@@ -90,7 +118,8 @@ function promptText(blocks: acp.ContentBlock[]): string {
   for (const b of blocks) {
     if (b.type === "text") parts.push(b.text);
     else if (b.type === "resource_link") parts.push(`@${b.uri}`);
-    else if (b.type === "resource" && "text" in b.resource) parts.push(`${b.resource.uri}:\n${b.resource.text}`);
+    else if (b.type === "resource" && "text" in b.resource)
+      parts.push(`${b.resource.uri}:\n${b.resource.text}`);
     // image/audio blocks are not advertised in promptCapabilities, so a
     // conforming client will not send them; silently dropping beats crashing.
   }
@@ -109,7 +138,10 @@ export function selectHistory<T extends { msg: MessageRow; deleted?: boolean }>(
   const visible = nodes.filter((n) => !n.deleted);
   if (scope === "full") return visible;
   if (typeof scope === "number") return visible.slice(-scope);
-  const lastUser = visible.map((n, i) => (n.msg.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
+  const lastUser = visible
+    .map((n, i) => (n.msg.role === "user" ? i : -1))
+    .filter((i) => i >= 0)
+    .pop();
   return lastUser === undefined ? visible : visible.slice(lastUser);
 }
 
@@ -121,9 +153,17 @@ async function replay(
   for (const node of selectHistory(projectView(sessionId), scope)) {
     const msg: MessageRow = node.msg;
     const text = node.content;
-    if (msg.role === "user") await notify({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+    if (msg.role === "user")
+      await notify({
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text },
+      });
     else if (msg.role === "assistant") {
-      if (text) await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+      if (text)
+        await notify({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text },
+        });
       for (const call of parseCalls(msg.tool_calls)) {
         await notify({
           sessionUpdate: "tool_call",
@@ -135,7 +175,11 @@ async function replay(
           rawInput: call.arguments,
         });
       }
-    } else if (msg.role === "think") await notify({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+    } else if (msg.role === "think")
+      await notify({
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text },
+      });
     else if (msg.role === "tool" && msg.tool_call_id) {
       await notify({
         sessionUpdate: "tool_call_update",
@@ -149,7 +193,9 @@ async function replay(
   }
 }
 
-function parseCalls(raw: string | null): Array<{ id: string; name: string; arguments: string }> {
+function parseCalls(
+  raw: string | null,
+): Array<{ id: string; name: string; arguments: string }> {
   if (!raw) return [];
   try {
     return JSON.parse(raw);
@@ -167,13 +213,18 @@ function parseCalls(raw: string | null): Array<{ id: string; name: string; argum
  * sends one; one that does gets a refusal naming the server rather than a
  * session missing the tools it asked for.
  */
-function mcpServersFrom(list: acp.McpServer[] | undefined): Record<string, McpServerConfig> {
+function mcpServersFrom(
+  list: acp.McpServer[] | undefined,
+): Record<string, McpServerConfig> {
   const servers: Record<string, McpServerConfig> = {};
   for (const s of list ?? []) {
     // `McpServerStdio` carries no `type` discriminant, so presence of `command`
     // is what distinguishes it from the http/sse/acp variants.
     if (!("command" in s)) {
-      throw RequestError.invalidParams(undefined, `mcp server '${s.name}': fox-agent supports stdio MCP servers only, not '${s.type}'`);
+      throw RequestError.invalidParams(
+        undefined,
+        `mcp server '${s.name}': fox-agent supports stdio MCP servers only, not '${s.type}'`,
+      );
     }
     const env: Record<string, string> = {};
     for (const e of s.env ?? []) env[e.name] = e.value;
@@ -193,11 +244,18 @@ function mcpServersFrom(list: acp.McpServer[] | undefined): Record<string, McpSe
 function systemPromptText(p: acp.SystemPrompt | null | undefined): string {
   if (!p) return "";
   if (p.mode !== "append") {
-    throw RequestError.invalidParams(undefined, `unsupported systemPrompt mode ${JSON.stringify(p.mode)}: this agent appends only`);
+    throw RequestError.invalidParams(
+      undefined,
+      `unsupported systemPrompt mode ${JSON.stringify(p.mode)}: this agent appends only`,
+    );
   }
   const parts: string[] = [];
   for (const b of p.content ?? []) {
-    if (b.type !== "text") throw RequestError.invalidParams(undefined, `unsupported systemPrompt content '${b.type}'`);
+    if (b.type !== "text")
+      throw RequestError.invalidParams(
+        undefined,
+        `unsupported systemPrompt content '${b.type}'`,
+      );
     parts.push(b.text);
   }
   return parts.join("\n");
@@ -224,7 +282,10 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
   /** per-session MCP servers the client passed, merged over the config's. */
   const sessionMcp = new Map<string, Record<string, McpServerConfig>>();
   /** `providers/set` overrides, keyed by provider id. */
-  const providerOverrides = new Map<string, { apiType: string; baseUrl: string; headers?: Record<string, string> }>();
+  const providerOverrides = new Map<
+    string,
+    { apiType: string; baseUrl: string; headers?: Record<string, string> }
+  >();
   /** `providers/disable` ids: reported as `current: null`, so a client sees it worked. */
   const disabledProviders = new Set<string>();
   /** `logout` clears the in-memory key; a restart re-reads it from the config. */
@@ -244,7 +305,14 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
   const providerId = provider.label ?? config.provider;
 
   const modeOf = (sessionId: string) => sessionModes.get(sessionId) ?? "agent";
-  const modesFor = (sessionId: string) => ({ currentModeId: modeOf(sessionId), availableModes: MODES.map((m) => ({ id: m.id, name: m.name, description: m.description })) });
+  const modesFor = (sessionId: string) => ({
+    currentModeId: modeOf(sessionId),
+    availableModes: MODES.map((m) => ({
+      id: m.id,
+      name: m.name,
+      description: m.description,
+    })),
+  });
 
   /** The option set a client renders for one session. */
   function configOptionsFor(sessionId: string) {
@@ -270,7 +338,10 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
         category: "thought_level",
         type: "select" as const,
         currentValue: effort ?? "default",
-        options: [{ value: "default", name: "Provider default" }, ...REASONING_EFFORTS.map((e) => ({ value: e, name: e }))],
+        options: [
+          { value: "default", name: "Provider default" },
+          ...REASONING_EFFORTS.map((e) => ({ value: e, name: e })),
+        ],
       },
     ];
   }
@@ -302,14 +373,21 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     if (!extra && !instructions) return config;
     return {
       ...config,
-      mcpServers: extra ? { ...config.mcpServers, ...extra } : config.mcpServers,
-      projectInstructions: instructions ? `${config.projectInstructions}\n\n${instructions}`.trim() : config.projectInstructions,
+      mcpServers: extra
+        ? { ...config.mcpServers, ...extra }
+        : config.mcpServers,
+      projectInstructions: instructions
+        ? `${config.projectInstructions}\n\n${instructions}`.trim()
+        : config.projectInstructions,
     };
   }
 
   /** Drop the per-session state. `session/delete` and `session/close` both end a
    *  session's life for this process, so both must leave nothing behind. */
   function forget(sessionId: string): void {
+    // Drop this editor's daemon follow too: a leaked subscription would keep
+    // notifying a session this process no longer knows about.
+    detachSteer(sessionId);
     sessionModels.delete(sessionId);
     sessionEffort.delete(sessionId);
     sessionModes.delete(sessionId);
@@ -318,23 +396,33 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     sessionClients.delete(sessionId);
   }
 
-
-
-
   /** One turn event -> the client's `session/update` notifications. */
   async function notifyEvent(
     sessionId: string,
     ev: import("../core/events.ts").AgentEvent,
     client: { notify: (method: string, params: unknown) => Promise<unknown> },
   ): Promise<void> {
-    const contextWindow = lookupModel(providerFor(sessionId).model).contextWindow;
-    const update = ev.type === "done" ? null : toSessionUpdate(ev, { contextWindow, notices: clientNotices });
-    if (update) await client.notify(acp.methods.client.session.update, { sessionId, update });
+    const contextWindow = lookupModel(
+      providerFor(sessionId).model,
+    ).contextWindow;
+    const update =
+      ev.type === "done"
+        ? null
+        : toSessionUpdate(ev, { contextWindow, notices: clientNotices });
+    if (update)
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update,
+      });
     // the checklist is a SECOND update for one event, and only a successful
     // `todo` produces it — read the list here rather than on every token
     if (ev.type === "tool_end" && ev.name === "todo" && ev.ok) {
       const plan = planForToolEnd(ev, getTodos(sessionId));
-      if (plan) await client.notify(acp.methods.client.session.update, { sessionId, update: plan });
+      if (plan)
+        await client.notify(acp.methods.client.session.update, {
+          sessionId,
+          update: plan,
+        });
     }
   }
 
@@ -361,28 +449,41 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     // the picker eviction that closes it mid-append is the RangeError the
     // pin exists to prevent.
     pinSession(sessionId);
+    // This prompt renders from its own reply stream, so the daemon's broadcast
+    // of the SAME turn is skipped (see `acpOwnTurns`).
+    const turnId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    acpOwnTurns.add(turnId);
     try {
-      for await (const ev of runTurnRouted(sessionId, turnProvider, text, signal, {
-        maxSteps: config.maxSteps,
-        lockKind: "acp",
-        source: "acp",
-        retryLimit: config.retryLimit,
-        compactWarnAt: config.compactWarnAt,
-        compactCtxOnlyAt: config.compactCtxOnlyAt,
-        projectInstructions: configFor(sessionId).projectInstructions,
-        config: configFor(sessionId),
-        chat,
-        // a read-only session withholds the mutating tools instead of asking
-        // about each call — see MODES
-        excludeTools: modeOf(sessionId) === "read-only" ? READ_ONLY_EXCLUDED : undefined,
-        // set when core's steering layer starts this turn to answer a
-        // backgrounded tool result that already landed (loop/steer.ts)
-        ...(continuationParentId ? { continuationParentId } : {}),
-      })) {
+      for await (const ev of runTurnRouted(
+        sessionId,
+        turnProvider,
+        text,
+        signal,
+        {
+          maxSteps: config.maxSteps,
+          lockKind: "acp",
+          source: "acp",
+          retryLimit: config.retryLimit,
+          compactWarnAt: config.compactWarnAt,
+          compactCtxOnlyAt: config.compactCtxOnlyAt,
+          projectInstructions: configFor(sessionId).projectInstructions,
+          config: configFor(sessionId),
+          chat,
+          turnId,
+          // a read-only session withholds the mutating tools instead of asking
+          // about each call — see MODES
+          excludeTools:
+            modeOf(sessionId) === "read-only" ? READ_ONLY_EXCLUDED : undefined,
+          // set when core's steering layer starts this turn to answer a
+          // backgrounded tool result that already landed (loop/steer.ts)
+          ...(continuationParentId ? { continuationParentId } : {}),
+        },
+      )) {
         await notifyEvent(sessionId, ev, client);
         yield ev;
       }
     } finally {
+      acpOwnTurns.delete(turnId);
       // release the pin the turn held; the next prompt re-pins
       unpinSession(sessionId);
     }
@@ -390,33 +491,111 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
 
   /** The client attached to a session — kept from the last prompt, because a
    *  steered turn may start with no request in flight to carry a client. */
-  const sessionClients = new Map<string, { notify: (method: string, params: unknown) => Promise<unknown> }>();
+  const sessionClients = new Map<
+    string,
+    { notify: (method: string, params: unknown) => Promise<unknown> }
+  >();
 
   /**
-   * Attach this ACP client as the session's host: core starts turns for steered
-   * text (a background job finishing, typically) and this is how their events
-   * reach the editor. Without it, a steer could only be answered by whatever
-   * the user typed next — the original bug.
+   * Follow this session on the owner daemon: core starts turns for steered text
+   * (a background job finishing, typically) and this is how their events reach
+   * the editor. Without it, a steer could only be answered by whatever the user
+   * typed next — the original bug.
+   *
+   * The turn itself runs on the daemon (there is no in-process mode), so the
+   * daemon owns the session host; this subscribes to the broadcast it pumps
+   * from there. An injected `chat` (tests, an embedder) cannot cross a socket —
+   * that turn runs in this process and attaches a local host instead.
    */
-  function attachSteer(sessionId: string, client: { notify: (method: string, params: unknown) => Promise<unknown> }): void {
+  function attachSteer(
+    sessionId: string,
+    client: { notify: (method: string, params: unknown) => Promise<unknown> },
+  ): void {
     sessionClients.set(sessionId, client);
-    attachHost(sessionId, {
-      provider: () => providerFor(sessionId),
-      config: () => configFor(sessionId),
-      chat,
-      // The turn is driven by core now: events arrive through the sink. It is
-      // async (a notify is a socket write) and startTurn awaits it, so updates
-      // stay in order.
-      sink: (ev) => notifyEvent(sessionId, ev, sessionClients.get(sessionId) ?? client),
-    });
+    const local = opts.chat !== undefined && opts.chat !== resolveChat;
+    if (local) {
+      attachHost(sessionId, {
+        provider: () => providerFor(sessionId),
+        config: () => configFor(sessionId),
+        chat,
+        // The turn is driven by core: events arrive through the sink. It is
+        // async (a notify is a socket write) and startTurn awaits it, so
+        // updates stay in order.
+        sink: (ev) =>
+          notifyEvent(sessionId, ev, sessionClients.get(sessionId) ?? client),
+      });
+      return;
+    }
+    // Drop a previous subscription for this session (a re-prompt from the same
+    // editor would otherwise chain a second one on the same link).
+    const prev = acpOffs.get(sessionId);
+    if (prev) {
+      prev();
+      acpOffs.delete(sessionId);
+    }
+    void subscribeSession(sessionId, (msg) => {
+      if (msg.sessionId !== sessionId) return;
+      if (msg.type !== "event") return;
+      const ev = msg.event as import("../core/events.ts").AgentEvent;
+      // our own prompt already streams from its reply stream
+      if (typeof msg.turnId === "string" && acpOwnTurns.has(msg.turnId)) return;
+      void notifyEvent(sessionId, ev, sessionClients.get(sessionId) ?? client);
+    })
+      .then(async (off) => {
+        acpOffs.set(sessionId, off);
+        await attachRemote(
+          sessionId,
+          providerFor(sessionId),
+          configFor(sessionId),
+          undefined,
+          {
+            excludeTools:
+              modeOf(sessionId) === "read-only"
+                ? READ_ONLY_EXCLUDED
+                : undefined,
+          },
+        );
+      })
+      .catch((e) => {
+        // A missing daemon must not lose the prompt — the turn request itself
+        // will fail with its own, clearer error.
+        void e;
+      });
+  }
+
+  /** Broadcast subscriptions installed by `attachSteer`, by session. */
+  const acpOffs = new Map<string, () => void>();
+  /**
+   * Turn ids THIS process asked the owner for. The prompt path already
+   * notifies the editor from the reply stream, so the daemon's broadcast of the
+   * same turn must be skipped — otherwise every chunk is delivered twice.
+   */
+  const acpOwnTurns = new Set<string>();
+
+  /** Drop this editor's daemon follow for a session (close / delete / forget). */
+  function detachSteer(sessionId: string): void {
+    const off = acpOffs.get(sessionId);
+    if (off) {
+      off();
+      acpOffs.delete(sessionId);
+    }
+    const local = opts.chat !== undefined && opts.chat !== resolveChat;
+    if (local) detachHost(sessionId);
+    else void detachRemote(sessionId).catch(() => {});
   }
 
   /** Announce the per-session state a client renders as chrome, not as messages. */
-  async function announce(sessionId: string, client: { notify: (method: string, params: unknown) => Promise<unknown> }) {
+  async function announce(
+    sessionId: string,
+    client: { notify: (method: string, params: unknown) => Promise<unknown> },
+  ) {
     // No `available_commands_update`: the ACP prompt path feeds the text straight
     // to the turn loop, and slash commands are parsed by the TUI only, so a menu
     // here would send "/new" to the model as prose.
-    await client.notify(acp.methods.client.session.update, { sessionId, update: modeUpdate(modeOf(sessionId)) });
+    await client.notify(acp.methods.client.session.update, {
+      sessionId,
+      update: modeUpdate(modeOf(sessionId)),
+    });
   }
 
   return acp
@@ -430,12 +609,23 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
           loadSession: true,
           // text and embedded resources only: fox-agent's turn API takes one
           // string, so an image block would have nowhere to go
-          promptCapabilities: { embeddedContext: true, image: false, audio: false },
+          promptCapabilities: {
+            embeddedContext: true,
+            image: false,
+            audio: false,
+          },
           mcpCapabilities: { http: false, sse: false },
           // each `{}` advertises support; omitted means unsupported. No
           // `additionalDirectories`: no handler reads the field, and advertising
           // it would tell a client its extra roots were accepted.
-          sessionCapabilities: { list: {}, delete: {}, fork: {}, resume: {}, close: {}, systemPrompt: {} },
+          sessionCapabilities: {
+            list: {},
+            delete: {},
+            fork: {},
+            resume: {},
+            close: {},
+            systemPrompt: {},
+          },
           // `logout` is the only auth op with a meaning here: it drops the API
           // key for this process. There is no login flow — the key comes from the
           // config or the environment.
@@ -452,7 +642,8 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       // method it could advertise would change that. Accepted rather than
       // refused so a client that calls it anyway is not left with an error it
       // cannot act on.
-      if (!params.methodId) throw RequestError.invalidParams(undefined, "methodId is required");
+      if (!params.methodId)
+        throw RequestError.invalidParams(undefined, "methodId is required");
       return {};
     })
     .onRequest(acp.methods.agent.logout, async () => {
@@ -471,7 +662,10 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
             required: config.provider === id,
             current: disabledProviders.has(id)
               ? null
-              : { apiType: ov?.apiType ?? p.format ?? "openai-compatible", baseUrl: ov?.baseUrl ?? p.baseUrl ?? config.baseUrl },
+              : {
+                  apiType: ov?.apiType ?? p.format ?? "openai-compatible",
+                  baseUrl: ov?.baseUrl ?? p.baseUrl ?? config.baseUrl,
+                },
           };
         }),
         // wire formats with no profile behind them, so a client can still show
@@ -485,81 +679,142 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
             current: disabledProviders.has(f)
               ? null
               : config.provider === f || providerOverrides.has(f)
-                ? { apiType: providerOverrides.get(f)?.apiType ?? f, baseUrl: providerOverrides.get(f)?.baseUrl ?? config.baseUrl }
+                ? {
+                    apiType: providerOverrides.get(f)?.apiType ?? f,
+                    baseUrl:
+                      providerOverrides.get(f)?.baseUrl ?? config.baseUrl,
+                  }
                 : null,
           })),
       ],
     }))
     .onRequest(acp.methods.agent.providers.set, async ({ params }) => {
-      if (!params.providerId) throw RequestError.invalidParams(undefined, "providerId is required");
+      if (!params.providerId)
+        throw RequestError.invalidParams(undefined, "providerId is required");
       if (!/^https?:\/\//.test(params.baseUrl ?? "")) {
-        throw RequestError.invalidParams(undefined, `baseUrl must be an http(s) URL`);
+        throw RequestError.invalidParams(
+          undefined,
+          `baseUrl must be an http(s) URL`,
+        );
       }
       // An id this process cannot route to would be an override nothing reads.
-      if (params.providerId !== providerId && !config.providers[params.providerId] && !availableProviders().includes(params.providerId)) {
-        throw RequestError.invalidParams(undefined, `unknown provider ${JSON.stringify(params.providerId)} — see providers/list`);
+      if (
+        params.providerId !== providerId &&
+        !config.providers[params.providerId] &&
+        !availableProviders().includes(params.providerId)
+      ) {
+        throw RequestError.invalidParams(
+          undefined,
+          `unknown provider ${JSON.stringify(params.providerId)} — see providers/list`,
+        );
       }
-      providerOverrides.set(params.providerId, { apiType: params.apiType, baseUrl: params.baseUrl.replace(/\/$/, ""), headers: params.headers });
+      providerOverrides.set(params.providerId, {
+        apiType: params.apiType,
+        baseUrl: params.baseUrl.replace(/\/$/, ""),
+        headers: params.headers,
+      });
       disabledProviders.delete(params.providerId);
       return {};
     })
     .onRequest(acp.methods.agent.providers.disable, async ({ params }) => {
-      if (!params.providerId) throw RequestError.invalidParams(undefined, "providerId is required");
+      if (!params.providerId)
+        throw RequestError.invalidParams(undefined, "providerId is required");
       if (params.providerId === providerId) {
-        throw RequestError.invalidParams(undefined, `provider ${JSON.stringify(params.providerId)} is required and cannot be disabled`);
+        throw RequestError.invalidParams(
+          undefined,
+          `provider ${JSON.stringify(params.providerId)} is required and cannot be disabled`,
+        );
       }
       providerOverrides.delete(params.providerId);
       disabledProviders.add(params.providerId);
       return {};
     })
-    .onRequest(acp.methods.agent.session.setConfigOption, async ({ params }) => {
-      checkId(params.sessionId);
-      if (!getSession(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId);
-      if (params.configId === "model") {
-        // A select option sends the value id; boolean options send a boolean.
-        if (typeof params.value === "boolean") {
-          throw RequestError.invalidParams(undefined, "model config expects a value id, not a boolean");
+    .onRequest(
+      acp.methods.agent.session.setConfigOption,
+      async ({ params }) => {
+        checkId(params.sessionId);
+        if (!getSession(params.sessionId))
+          throw RequestError.resourceNotFound(params.sessionId);
+        if (params.configId === "model") {
+          // A select option sends the value id; boolean options send a boolean.
+          if (typeof params.value === "boolean") {
+            throw RequestError.invalidParams(
+              undefined,
+              "model config expects a value id, not a boolean",
+            );
+          }
+          const model = String(params.value);
+          if (!lookupModel(model))
+            throw RequestError.invalidParams(
+              undefined,
+              `unknown model ${JSON.stringify(model)}`,
+            );
+          sessionModels.set(params.sessionId, model);
+        } else if (params.configId === "thought_level") {
+          if (typeof params.value === "boolean") {
+            throw RequestError.invalidParams(
+              undefined,
+              "thought_level config expects a value id, not a boolean",
+            );
+          }
+          const v = String(params.value);
+          if (v === "default") sessionEffort.delete(params.sessionId);
+          else if ((REASONING_EFFORTS as readonly string[]).includes(v))
+            sessionEffort.set(params.sessionId, v as ReasoningEffort);
+          else
+            throw RequestError.invalidParams(
+              undefined,
+              `unknown reasoning effort ${JSON.stringify(v)}`,
+            );
+        } else {
+          throw RequestError.invalidParams(
+            undefined,
+            `unknown config option ${JSON.stringify(params.configId)}`,
+          );
         }
-        const model = String(params.value);
-        if (!lookupModel(model)) throw RequestError.invalidParams(undefined, `unknown model ${JSON.stringify(model)}`);
-        sessionModels.set(params.sessionId, model);
-      } else if (params.configId === "thought_level") {
-        if (typeof params.value === "boolean") {
-          throw RequestError.invalidParams(undefined, "thought_level config expects a value id, not a boolean");
+        return { configOptions: configOptionsFor(params.sessionId) };
+      },
+    )
+    .onRequest(
+      acp.methods.agent.session.setMode,
+      async ({ params, client }) => {
+        checkId(params.sessionId);
+        if (!getSession(params.sessionId))
+          throw RequestError.resourceNotFound(params.sessionId);
+        if (!MODES.some((m) => m.id === params.modeId)) {
+          throw RequestError.invalidParams(
+            undefined,
+            `unknown mode ${JSON.stringify(params.modeId)}`,
+          );
         }
-        const v = String(params.value);
-        if (v === "default") sessionEffort.delete(params.sessionId);
-        else if ((REASONING_EFFORTS as readonly string[]).includes(v)) sessionEffort.set(params.sessionId, v as ReasoningEffort);
-        else throw RequestError.invalidParams(undefined, `unknown reasoning effort ${JSON.stringify(v)}`);
-      } else {
-        throw RequestError.invalidParams(undefined, `unknown config option ${JSON.stringify(params.configId)}`);
-      }
-      return { configOptions: configOptionsFor(params.sessionId) };
-    })
-    .onRequest(acp.methods.agent.session.setMode, async ({ params, client }) => {
-      checkId(params.sessionId);
-      if (!getSession(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId);
-      if (!MODES.some((m) => m.id === params.modeId)) {
-        throw RequestError.invalidParams(undefined, `unknown mode ${JSON.stringify(params.modeId)}`);
-      }
-      sessionModes.set(params.sessionId, params.modeId);
-      await client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: modeUpdate(params.modeId) });
-      return {};
-    })
+        sessionModes.set(params.sessionId, params.modeId);
+        await client.notify(acp.methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: modeUpdate(params.modeId),
+        });
+        return {};
+      },
+    )
     .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
       const s = createSession(params.cwd, provider.model);
       const mcp = mcpServersFrom(params.mcpServers);
       if (Object.keys(mcp).length) sessionMcp.set(s.id, mcp);
-      if (params.systemPrompt) sessionInstructions.set(s.id, systemPromptText(params.systemPrompt));
+      if (params.systemPrompt)
+        sessionInstructions.set(s.id, systemPromptText(params.systemPrompt));
       await announce(s.id, client);
-      return { sessionId: s.id, modes: modesFor(s.id), configOptions: configOptionsFor(s.id) };
+      return {
+        sessionId: s.id,
+        modes: modesFor(s.id),
+        configOptions: configOptionsFor(s.id),
+      };
     })
     .onRequest(acp.methods.agent.session.list, async ({ params }) => {
       // `cursor` is an opaque offset into the same ordered list; a client pages
       // by echoing nextCursor back. Absent cursor = first page.
       const limit = 50;
       const offset = params.cursor ? Number(params.cursor) : 0;
-      if (!Number.isInteger(offset) || offset < 0) throw RequestError.invalidParams(undefined, "invalid cursor");
+      if (!Number.isInteger(offset) || offset < 0)
+        throw RequestError.invalidParams(undefined, "invalid cursor");
       const all = listSessions(0, params.cwd ?? undefined);
       const page = all.slice(offset, offset + limit);
       return {
@@ -569,26 +824,42 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
           title: s.title ?? undefined,
           updatedAt: new Date(s.updated_at).toISOString(),
         })),
-        nextCursor: offset + limit < all.length ? String(offset + limit) : undefined,
+        nextCursor:
+          offset + limit < all.length ? String(offset + limit) : undefined,
       };
     })
     .onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
       checkId(params.sessionId);
-      if (!getSession(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId);
+      if (!getSession(params.sessionId))
+        throw RequestError.resourceNotFound(params.sessionId);
       const mcp = mcpServersFrom(params.mcpServers);
       if (Object.keys(mcp).length) sessionMcp.set(params.sessionId, mcp);
-      if (params.systemPrompt) sessionInstructions.set(params.sessionId, systemPromptText(params.systemPrompt));
+      if (params.systemPrompt)
+        sessionInstructions.set(
+          params.sessionId,
+          systemPromptText(params.systemPrompt),
+        );
       await replay(params.sessionId, config.acpHistory, (update) =>
-        client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update }),
+        client.notify(acp.methods.client.session.update, {
+          sessionId: params.sessionId,
+          update,
+        }),
       );
       await announce(params.sessionId, client);
-      return { modes: modesFor(params.sessionId), configOptions: configOptionsFor(params.sessionId) };
+      return {
+        modes: modesFor(params.sessionId),
+        configOptions: configOptionsFor(params.sessionId),
+      };
     })
     .onRequest(acp.methods.agent.session.resume, async ({ params, client }) => {
       checkId(params.sessionId);
-      if (!getSession(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId);
+      if (!getSession(params.sessionId))
+        throw RequestError.resourceNotFound(params.sessionId);
       await announce(params.sessionId, client);
-      return { modes: modesFor(params.sessionId), configOptions: configOptionsFor(params.sessionId) };
+      return {
+        modes: modesFor(params.sessionId),
+        configOptions: configOptionsFor(params.sessionId),
+      };
     })
     .onRequest(acp.methods.agent.session.fork, async ({ params, client }) => {
       checkId(params.sessionId);
@@ -596,9 +867,17 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       if (!forked) throw RequestError.resourceNotFound(params.sessionId);
       const mcp = mcpServersFrom(params.mcpServers);
       if (Object.keys(mcp).length) sessionMcp.set(forked.id, mcp);
-      if (params.systemPrompt) sessionInstructions.set(forked.id, systemPromptText(params.systemPrompt));
+      if (params.systemPrompt)
+        sessionInstructions.set(
+          forked.id,
+          systemPromptText(params.systemPrompt),
+        );
       await announce(forked.id, client);
-      return { sessionId: forked.id, modes: modesFor(forked.id), configOptions: configOptionsFor(forked.id) };
+      return {
+        sessionId: forked.id,
+        modes: modesFor(forked.id),
+        configOptions: configOptionsFor(forked.id),
+      };
     })
     .onRequest(acp.methods.agent.session.delete, async ({ params }) => {
       checkId(params.sessionId);
@@ -607,7 +886,8 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       abortTurn(params.sessionId, "session deleted");
       releaseSteer(params.sessionId);
       await shutdownTools(params.sessionId);
-      if (!deleteSession(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId);
+      if (!deleteSession(params.sessionId))
+        throw RequestError.resourceNotFound(params.sessionId);
       forget(params.sessionId);
       return {};
     })
@@ -631,71 +911,83 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       // one abort path for every client: the controller lives in the loop layer
       abortTurn(params.sessionId, "client cancel");
     })
-    .onRequest(acp.methods.agent.session.prompt, async ({ params, client, signal }) => {
-      checkId(params.sessionId);
-      const session = getSession(params.sessionId);
-      if (!session) throw RequestError.resourceNotFound(params.sessionId);
-      if (turnRunning(params.sessionId)) throw RequestError.invalidParams(undefined, "a prompt is already running for this session");
-      // #11: a TURN another live process is running is theirs to finish — a
-      // second writer appending mid-turn would interleave one transcript. With
-      // the owner daemon on, ONE process owns every turn, so there is no
-      // second writer to referee; the daemon's own refusal is the answer.
-      if (config.ownerDaemon && (await runningRemote(params.sessionId))) {
-        throw RequestError.invalidParams(
-          undefined,
-          `a turn is already running in another fox-agent window for this session — wait for it to finish, or fork this session`,
-        );
-      }
-      // `fox --acp` is launched before the missing-key check (see src/cli.ts), so
-      // a keyless install reaches here. Say so in the protocol's own terms — an
-      // editor renders `auth_required` as an actionable message, whereas the
-      // provider's 401 arrives as unexplained turn failure.
-      if (!providerFor(params.sessionId).apiKey) {
-        throw RequestError.authRequired(undefined, "no API key: set FOX_AGENT_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY");
-      }
-      const text = promptText(params.prompt);
-      // the message is the *second* argument; the first is JSON-RPC `data`, which
-      // does not reach a client's error string
-      if (!text) throw RequestError.invalidParams(undefined, "prompt has no text content");
-      // Attach the client first, so a steer that arrives once this turn is over
-      // can start the next one and still reach the editor's stream.
-      attachSteer(params.sessionId, client);
-
-      // The prompt's own message is NOT queued: it is what the client asked for,
-      // and it must be answered even if a steer is also pending (that one gets
-      // its own turn after).
-      // One controller for both cancellation sources (the protocol's
-      // `session/cancel` and this request's own signal), registered so the
-      // shared `abortTurn` reaches it — ACP must not keep a second map of
-      // in-flight turns.
-      const ctl = new AbortController();
-      const onAbort = () => ctl.abort();
-      signal.addEventListener("abort", onAbort, { once: true });
-      adoptTurnController(params.sessionId, ctl);
-
-      let stop: acp.StopReason = "end_turn";
-      let failed: unknown = null;
-      try {
-        for await (const ev of turnEvents(params.sessionId, text, ctl.signal, client)) {
-          if (ev.type === "done") {
-            stop = stopReasonFor(ev.reason);
-            break;
-          }
+    .onRequest(
+      acp.methods.agent.session.prompt,
+      async ({ params, client, signal }) => {
+        checkId(params.sessionId);
+        const session = getSession(params.sessionId);
+        if (!session) throw RequestError.resourceNotFound(params.sessionId);
+        if (turnRunning(params.sessionId))
+          throw RequestError.invalidParams(
+            undefined,
+            "a prompt is already running for this session",
+          );
+        // No read-only window and no "another process is using this" refusal: the
+        // owner daemon serialises turns, so a prompt that arrives while another
+        // window's turn is live simply waits its turn there.
+        // `fox --acp` is launched before the missing-key check (see src/cli.ts), so
+        // a keyless install reaches here. Say so in the protocol's own terms — an
+        // editor renders `auth_required` as an actionable message, whereas the
+        // provider's 401 arrives as unexplained turn failure.
+        if (!providerFor(params.sessionId).apiKey) {
+          throw RequestError.authRequired(
+            undefined,
+            "no API key: set FOX_AGENT_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY",
+          );
         }
-      } catch (e) {
-        failed = e;
-      } finally {
-        signal.removeEventListener("abort", onAbort);
-      }
-      // A one-shot surface is not finished while work is still outstanding: a
-      // steered message or a live background job will produce more of the
-      // answer. Wait for quiescence before replying, so the editor sees one
-      // prompt resolve once the session is actually done — the same rule `fox
-      // -p` follows.
-      await waitQuiescent(params.sessionId);
-      if (failed) throw failed;
-      return { stopReason: stop };
-    });
+        const text = promptText(params.prompt);
+        // the message is the *second* argument; the first is JSON-RPC `data`, which
+        // does not reach a client's error string
+        if (!text)
+          throw RequestError.invalidParams(
+            undefined,
+            "prompt has no text content",
+          );
+        // Attach the client first, so a steer that arrives once this turn is over
+        // can start the next one and still reach the editor's stream.
+        attachSteer(params.sessionId, client);
+
+        // The prompt's own message is NOT queued: it is what the client asked for,
+        // and it must be answered even if a steer is also pending (that one gets
+        // its own turn after).
+        // One controller for both cancellation sources (the protocol's
+        // `session/cancel` and this request's own signal), registered so the
+        // shared `abortTurn` reaches it — ACP must not keep a second map of
+        // in-flight turns.
+        const ctl = new AbortController();
+        const onAbort = () => ctl.abort();
+        signal.addEventListener("abort", onAbort, { once: true });
+        adoptTurnController(params.sessionId, ctl);
+
+        let stop: acp.StopReason = "end_turn";
+        let failed: unknown = null;
+        try {
+          for await (const ev of turnEvents(
+            params.sessionId,
+            text,
+            ctl.signal,
+            client,
+          )) {
+            if (ev.type === "done") {
+              stop = stopReasonFor(ev.reason);
+              break;
+            }
+          }
+        } catch (e) {
+          failed = e;
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
+        // A one-shot surface is not finished while work is still outstanding: a
+        // steered message or a live background job will produce more of the
+        // answer. Wait for quiescence before replying, so the editor sees one
+        // prompt resolve once the session is actually done — the same rule `fox
+        // -p` follows.
+        await waitQuiescent(params.sessionId);
+        if (failed) throw failed;
+        return { stopReason: stop };
+      },
+    );
 }
 
 /**
@@ -705,7 +997,10 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
  * stderr or it corrupts the stream.
  */
 export async function runAcpServer(opts: AcpServerOptions): Promise<void> {
-  const stream = acp.ndJsonStream(bunStdout(), Bun.stdin.stream() as ReadableStream<Uint8Array>);
+  const stream = acp.ndJsonStream(
+    bunStdout(),
+    Bun.stdin.stream() as ReadableStream<Uint8Array>,
+  );
   const conn = buildAgent(opts).connect(stream);
   await conn.closed;
 }

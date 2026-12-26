@@ -1,5 +1,9 @@
 import type { ToolDef } from "../providers/types.ts";
-import type { Config, ExternalAgentConfig, McpServerConfig } from "../core/config.ts";
+import type {
+  Config,
+  ExternalAgentConfig,
+  McpServerConfig,
+} from "../core/config.ts";
 import type { ToolContext, ToolResult } from "../core/tool.ts";
 import type { Tool } from "../core/tool.ts";
 import { COMMANDS } from "../commands.ts";
@@ -12,9 +16,15 @@ import { mcpTools, closeMcp } from "../mcp/client.ts";
 import { poolTools, closePool } from "../mcp/pool.ts";
 import { loadPlugins, setActivePlugins } from "../plugins/load.ts";
 import { bundledPlugins, bundledDisabled } from "../plugins/bundled.ts";
-import { BUNDLED_PROVIDER_PLUGIN_NAMES, bundledProviderPlugins } from "../providers/bundled.ts";
+import {
+  BUNDLED_PROVIDER_PLUGIN_NAMES,
+  bundledProviderPlugins,
+} from "../providers/bundled.ts";
 import type { FoxPlugin } from "../plugins/types.ts";
-import { setCustomProviders, setDisabledBundledProviders } from "../providers/index.ts";
+import {
+  setCustomProviders,
+  setDisabledBundledProviders,
+} from "../providers/index.ts";
 import type { ChatFn } from "../providers/types.ts";
 import { shutdownLsp } from "../lsp/client.ts";
 
@@ -30,7 +40,10 @@ export type { Tool, ToolContext, ToolResult } from "../core/tool.ts";
  */
 export function baseRegistry(): Map<string, Tool> {
   const map = new Map<string, Tool>();
-  const add = (def: ToolDef, run: (args: any, ctx: ToolContext) => Promise<ToolResult | string>) => map.set(def.name, { def, run });
+  const add = (
+    def: ToolDef,
+    run: (args: any, ctx: ToolContext) => Promise<ToolResult | string>,
+  ) => map.set(def.name, { def, run });
   add(F.readDef, F.readRun);
   add(F.writeDef, F.writeRun);
   add(F.editDef, F.editRun);
@@ -49,7 +62,10 @@ export function baseRegistry(): Map<string, Tool> {
  * only moment the tool it is about to shadow is still reachable — and returns
  * the tools to merge. A list is returned as-is.
  */
-export function pluginTools(p: FoxPlugin, current: ReadonlyMap<string, Tool>): Tool[] {
+export function pluginTools(
+  p: FoxPlugin,
+  current: ReadonlyMap<string, Tool>,
+): Tool[] {
   if (typeof p.tools === "function") return p.tools(new Map(current));
   return p.tools ?? [];
 }
@@ -61,7 +77,8 @@ export function pluginTools(p: FoxPlugin, current: ReadonlyMap<string, Tool>): T
  */
 export function defaultRegistry(): Map<string, Tool> {
   const map = baseRegistry();
-  for (const p of bundledPlugins()) for (const t of pluginTools(p, map)) map.set(t.def.name, t);
+  for (const p of bundledPlugins())
+    for (const t of pluginTools(p, map)) map.set(t.def.name, t);
   return map;
 }
 
@@ -97,7 +114,12 @@ export function registerPluginProviders(plugins: FoxPlugin[]): void {
 export async function buildRegistry(
   cfg: Config,
   exclude?: Set<string>,
-): Promise<{ tools: Map<string, Tool>; warnings: string[]; plugins: FoxPlugin[]; agents: Record<string, ExternalAgentConfig> }> {
+): Promise<{
+  tools: Map<string, Tool>;
+  warnings: string[];
+  plugins: FoxPlugin[];
+  agents: Record<string, ExternalAgentConfig>;
+}> {
   const map = baseRegistry();
 
   // `?? []` on both: `Config` is public surface an embedder (or a test) may build
@@ -112,7 +134,11 @@ export async function buildRegistry(
   // user plugins take.
   const { effectiveConfigPath } = await import("../core/config.ts");
   const { dirname } = await import("node:path");
-  const res = await loadPlugins(cfg.plugins ?? [], dirname(effectiveConfigPath()), disabled);
+  const res = await loadPlugins(
+    cfg.plugins ?? [],
+    dirname(effectiveConfigPath()),
+    disabled,
+  );
   warnings.push(...res.warnings);
   const plugins: FoxPlugin[] = [
     ...bundledPlugins().filter((p) => !bundledDisabled(p.name, disabled)),
@@ -126,7 +152,12 @@ export async function buildRegistry(
   const packedServers = new Map<string, string>(); // server name -> plugin name
   for (const p of res.plugins) {
     for (const [name, s] of Object.entries(p.mcpServers ?? {})) {
-      if (!s || typeof s !== "object" || typeof (s as { command?: unknown }).command !== "string") continue;
+      if (
+        !s ||
+        typeof s !== "object" ||
+        typeof (s as { command?: unknown }).command !== "string"
+      )
+        continue;
       if (!packedServers.has(name)) packedServers.set(name, p.name);
     }
   }
@@ -136,7 +167,10 @@ export async function buildRegistry(
     servers[name] = (pack.mcpServers as Record<string, McpServerConfig>)[name];
   }
   for (const [name, s] of Object.entries(cfg.mcpServers ?? {})) {
-    if (packedServers.has(name)) warnings.push(`mcp server '${name}' is configured explicitly — plugin-packed server ignored`);
+    if (packedServers.has(name))
+      warnings.push(
+        `mcp server '${name}' is configured explicitly — plugin-packed server ignored`,
+      );
     servers[name] = s;
   }
 
@@ -150,7 +184,9 @@ export async function buildRegistry(
       // "default" is fox-agent delegating to itself and is synthesized at call
       // time, so it is not a name a plugin may rebind either
       if (name === "default") {
-        warnings.push(`plugin '${p.name}' agent 'default' ignored — that name is fox-agent itself`);
+        warnings.push(
+          `plugin '${p.name}' agent 'default' ignored — that name is fox-agent itself`,
+        );
         continue;
       }
       if (agents[name]) continue; // first pack wins; reported below at the collision site
@@ -158,7 +194,10 @@ export async function buildRegistry(
     }
   }
   for (const [name, a] of Object.entries(cfg.agents ?? {})) {
-    if (agents[name]) warnings.push(`agent '${name}' is configured explicitly — plugin-packed agent ignored`);
+    if (agents[name])
+      warnings.push(
+        `agent '${name}' is configured explicitly — plugin-packed agent ignored`,
+      );
     agents[name] = a;
   }
 
@@ -173,7 +212,8 @@ export async function buildRegistry(
     // TURN, so without it each window/subagent dials its own children (~58 MiB
     // and a 30-45s handshake each). A null answer means the daemon could not be
     // reached, and we dial locally exactly as before.
-    const pooled = cfg.mcpSharedPool === false ? null : await poolTools(servers);
+    const pooled =
+      cfg.mcpSharedPool === false ? null : await poolTools(servers);
     const mc = pooled ?? (await mcpTools(servers));
     warnings.push(...mc.warnings);
     mcpPlugin.tools = [...mc.tools.values()];
@@ -185,7 +225,10 @@ export async function buildRegistry(
       // Later registration wins, so a plugin can deliberately shadow a built-in
       // or an MCP tool. Reported either way: overriding `write` is a legitimate
       // thing to want and an accident that would otherwise be invisible.
-      if (map.has(t.def.name)) warnings.push(`plugin '${owner}' overrides existing tool '${t.def.name}'`);
+      if (map.has(t.def.name))
+        warnings.push(
+          `plugin '${owner}' overrides existing tool '${t.def.name}'`,
+        );
       map.set(t.def.name, t);
     }
   };
@@ -200,10 +243,18 @@ export async function buildRegistry(
   // A plugin command colliding with a built-in never fires (the built-in wins
   // in runSlashCommand), so the collision is reported here rather than failing
   // silently the first time it is typed.
-  const builtinWords = new Set(COMMANDS.flatMap((c) => [c.name.toLowerCase(), ...(c.aliases ?? []).map((a) => a.toLowerCase())]));
+  const builtinWords = new Set(
+    COMMANDS.flatMap((c) => [
+      c.name.toLowerCase(),
+      ...(c.aliases ?? []).map((a) => a.toLowerCase()),
+    ]),
+  );
   for (const p of plugins) {
     for (const c of p.commands ?? []) {
-      if (builtinWords.has(c.name.toLowerCase())) warnings.push(`plugin '${p.name}' command '${c.name}' collides with a built-in and never fires`);
+      if (builtinWords.has(c.name.toLowerCase()))
+        warnings.push(
+          `plugin '${p.name}' command '${c.name}' collides with a built-in and never fires`,
+        );
     }
   }
 
@@ -212,7 +263,9 @@ export async function buildRegistry(
   // a switched-off bundled format stops resolving — /plugins off anthropic
   // means provider=anthropic no longer exists, honestly listed as missing
   setDisabledBundledProviders(
-    BUNDLED_PROVIDER_PLUGIN_NAMES.filter((n) => bundledDisabled(n, disabled)).map((n) => n.replace(/^bundled:/, "")),
+    BUNDLED_PROVIDER_PLUGIN_NAMES.filter((n) =>
+      bundledDisabled(n, disabled),
+    ).map((n) => n.replace(/^bundled:/, "")),
   );
   // plugin themes become selectable via `/theme` / the `theme` config key
   const { registerThemes } = await import("../tui/themes.ts");
@@ -236,8 +289,35 @@ export async function buildRegistry(
  */
 let shutdownInFlight: Promise<void> | null = null;
 export function beginShutdown(sessionId: string): Promise<void> {
-  if (!shutdownInFlight) shutdownInFlight = shutdownTools(sessionId).catch(() => {});
+  if (!shutdownInFlight)
+    shutdownInFlight = shutdownTools(sessionId).catch(() => {});
   return shutdownInFlight;
+}
+
+/**
+ * Process-wide cleanup for a front end that does NOT own the session's turns.
+ *
+ * Turns run on the owner daemon, so the daemon creates the session's resources
+ * (its pty/tmux, its repl scratchpad) and the daemon is the one that tears them
+ * down — on a session switch, a delete, or its own exit. A window that is just
+ * a client closing must NOT run the session teardown: that would kill a tmux a
+ * live turn is still using, which is exactly what exiting mid-turn used to do.
+ *
+ * What is left here is what this PROCESS holds: the shared MCP pool sockets and
+ * the language servers, which no other process owns on our behalf.
+ */
+export async function shutdownClient(): Promise<void> {
+  closePool();
+  closeMcp();
+  await shutdownLsp();
+}
+
+/** Same work as {@link shutdownClient}, started early to overlap a teardown. */
+let clientShutdownInFlight: Promise<void> | null = null;
+export function beginClientShutdown(): Promise<void> {
+  if (!clientShutdownInFlight)
+    clientShutdownInFlight = shutdownClient().catch(() => {});
+  return clientShutdownInFlight;
 }
 
 /** Test seam: drop the in-flight handle so suites start from a clean slate. */

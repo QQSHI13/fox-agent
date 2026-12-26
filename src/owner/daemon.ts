@@ -18,12 +18,16 @@
  * left by a SIGKILL is replaced. No idle exit: the owner is meant to be always on.
  */
 import { createServer, type Socket } from "node:net";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { agentHome } from "../core/paths.ts";
-import { Link, socketAnswers } from "../core/ipc.ts";
+import { connectIpc, Link, socketAnswers } from "../core/ipc.ts";
 import { OWNER_FLAG, ownerDaemonArgv } from "../core/restart.ts";
-import { daemonBuildId, readReloadMarker, writeReloadMarker } from "../core/daemonbuild.ts";
+import {
+  daemonBuildId,
+  readReloadMarker,
+  writeReloadMarker,
+} from "../core/daemonbuild.ts";
 import { TurnOwner, type SessionHost } from "../loop/steer.ts";
 import type { UiBridge, UiStep } from "../core/ui.ts";
 import { runTurnCore } from "../loop/turn.ts";
@@ -48,8 +52,8 @@ export function ownerSocketPath(): string {
  */
 const OWNER_RELOAD_MARKER = "owner";
 
-/** How long a reload lets in-flight turns finish before it execs anyway. */
-const RELOAD_DRAIN_MS = 30_000;
+/** How often the owner re-checks that IT is still the one at the public socket path. */
+const OWNER_CHECK_MS = 3_000;
 
 /**
  * Wire protocol version: a client/binary mismatch must be told, not misread.
@@ -74,9 +78,6 @@ interface Conn {
 export async function runOwnerDaemon(sockPath: string): Promise<void> {
   // Never displace a live owner: probe for an answer, don't just trust the file.
   if (await socketAnswers(sockPath)) process.exit(0);
-  try {
-    if (existsSync(sockPath)) rmSync(sockPath, { force: true });
-  } catch {}
 
   const owner = new TurnOwner();
   const conns = new Set<Conn>();
@@ -95,14 +96,18 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
    * bridge is undefined and the tool takes its headless path, exactly as before.
    */
   const remoteUi = (conn: Conn, sessionId: string): UiBridge | undefined => {
-    const ask = async (op: string, title: string, extra: Record<string, unknown>): Promise<unknown> => {
+    const ask = async (
+      op: string,
+      title: string,
+      extra: Record<string, unknown>,
+    ): Promise<unknown> => {
       // Bounded: a client that never answers (a wedged window, a front end
       // that forgot its bridge) must not pin the turn forever. A timeout is a
       // cancel, the same answer as a dismissed wizard.
-      const res = (await conn.link.request({ method: "ui", sessionId, op, title, ...extra }, 600_000)) as
-        | { ok?: boolean; value?: unknown }
-        | { error?: string }
-        | undefined;
+      const res = (await conn.link.request(
+        { method: "ui", sessionId, op, title, ...extra },
+        600_000,
+      )) as { ok?: boolean; value?: unknown } | { error?: string } | undefined;
       if (!res) return undefined;
       // A refusal (the client's bridge was detached, or it has no bridge for
       // this session) comes back as `{ error }`; treat it like a cancel.
@@ -112,11 +117,13 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
     };
     return {
       select: async (title, options, opts) =>
-        (await ask("select", title, { options, ...(opts ? { opts } : {}) })) as string | undefined,
+        (await ask("select", title, { options, ...(opts ? { opts } : {}) })) as
+          string | undefined,
       input: async (title, opts) =>
         (await ask("input", title, opts ? { opts } : {})) as string | undefined,
       wizard: async (title, steps) =>
-        (await ask("wizard", title, { steps: steps as UiStep[] })) as Record<string, string> | undefined,
+        (await ask("wizard", title, { steps: steps as UiStep[] })) as
+          Record<string, string> | undefined,
     };
   };
 
@@ -128,11 +135,17 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   };
 
   /** Broadcast one turn event to every subscriber of the session (and the asker). */
-  const publish = (sessionId: string, payload: Record<string, unknown>, asker?: Conn) => {
-    for (const c of subs.get(sessionId) ?? []) c.link.notify({ sessionId, ...payload });
+  const publish = (
+    sessionId: string,
+    payload: Record<string, unknown>,
+    asker?: Conn,
+  ) => {
+    for (const c of subs.get(sessionId) ?? [])
+      c.link.notify({ sessionId, ...payload });
     // the client that asked for the turn sees its own events even if it never
     // subscribed (a one-shot `-p` run has no reason to subscribe first)
-    if (asker && !subs.get(sessionId)?.has(asker)) asker.link.notify({ sessionId, ...payload });
+    if (asker && !subs.get(sessionId)?.has(asker))
+      asker.link.notify({ sessionId, ...payload });
   };
 
   // The steer queue is process memory, so a window cannot read it from SQLite;
@@ -141,31 +154,140 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   // "steering 1/1" kept the row after the text had already been delivered —
   // it only cleared on a poll the TUI does not run for a session it created or
   // switched to (peekRefresh lives in the boot-time mirror timer).
-  owner.onSteerChange = (sessionId, steers) => publish(sessionId, { type: "steers", steers });
+  owner.onSteerChange = (sessionId, steers) =>
+    publish(sessionId, { type: "steers", steers });
 
+  /** Push "a turn started/ended on this session" to every subscribed window. */
+  const pushRunning = (sessionId: string, running: boolean) =>
+    publish(sessionId, { type: "running", running });
 
-  // A reload drains both: requests being handled right now (`inflight`) and
-  // turns running on the owner (`activeTurns`, whether a client asked for them
-  // or core dispatched a steered one). The execve waits for both to reach 0 or
-  // for RELOAD_DRAIN_MS, whichever comes first.
+  /**
+   * One queued turn request. A second request for a busy session is NOT
+   * refused — every window has the same rights — it waits here and runs the
+   * moment the session is free, so two turns never interleave one transcript.
+   */
+  const turnQueue = new Map<
+    string,
+    Array<{ turnId: string; conn: Conn; msg: Record<string, unknown> }>
+  >();
+
+  /** Drive one turn a client asked for and broadcast its events. */
+  async function startRemoteTurn(pending: {
+    turnId: string;
+    conn: Conn;
+    msg: Record<string, unknown>;
+  }): Promise<void> {
+    const { turnId, conn, msg } = pending;
+    const sessionId = String(msg.sessionId ?? "");
+    const text = String(msg.text ?? "");
+    const provider = msg.provider as ProviderConfig | undefined;
+    const config = msg.config as Config | undefined;
+    if (!turnId || !sessionId || !provider) return;
+    // A steered turn core started in the gap may hold the session now: put the
+    // request back at the FRONT so clients keep the order they asked in.
+    if (owner.turnRunning(sessionId)) {
+      const q = turnQueue.get(sessionId) ?? [];
+      q.unshift(pending);
+      turnQueue.set(sessionId, q);
+      return;
+    }
+    const ctl = new AbortController();
+    // The owner's abortTurn() reads this map; runTurnCore itself never
+    // registers a controller — whoever starts a turn must.
+    owner.adoptTurnController(sessionId, ctl);
+    subscribe(conn, sessionId);
+    let reason = "error";
+    activeTurns++;
+    pushRunning(sessionId, true);
+    try {
+      for await (const ev of runTurnCore(
+        sessionId,
+        provider,
+        text,
+        ctl.signal,
+        {
+          owner,
+          config,
+          // a client ships only its config; the per-turn knobs the facade
+          // normally copies out of it are derived here so a routed turn
+          // behaves exactly like the in-process one it replaced
+          maxSteps: config?.maxSteps,
+          retryLimit: config?.retryLimit,
+          compactWarnAt: config?.compactWarnAt,
+          compactCtxOnlyAt: config?.compactCtxOnlyAt,
+          projectInstructions: config?.projectInstructions,
+          excludeTools: Array.isArray(msg.excludeTools)
+            ? (msg.excludeTools as string[])
+            : undefined,
+          ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
+          source:
+            typeof msg.source === "string" ? (msg.source as string) : "owner",
+          lockKind:
+            typeof msg.lockKind === "string"
+              ? (msg.lockKind as string)
+              : undefined,
+          ...(typeof msg.continuationParentId === "string"
+            ? { continuationParentId: msg.continuationParentId }
+            : {}),
+        },
+      )) {
+        if (ev.type === "done") reason = ev.reason;
+        publish(sessionId, { type: "event", turnId, event: ev }, conn);
+      }
+    } catch (e) {
+      reason = `error ${(e as Error).message ?? e}`;
+      publish(sessionId, { type: "error", turnId, message: reason }, conn);
+    } finally {
+      activeTurns--;
+      publish(sessionId, { type: "turn_end", turnId, reason }, conn);
+      pushRunning(sessionId, false);
+      pumpQueue(sessionId);
+      if (steppingDown && activeTurns === 0)
+        setTimeout(() => process.exit(0), 10);
+      maybeSwap();
+    }
+  }
+
+  /**
+   * Start the next queued turn for a session, on a macrotask so it lands after
+   * whatever ended the previous one (a steered turn core just dispatched, the
+   * `turn_end` publish) has settled.
+   */
+  const pumpQueue = (sessionId: string) => {
+    setTimeout(() => {
+      if (steppingDown) return;
+      if (owner.turnRunning(sessionId)) return; // a steered turn holds the session; its end pumps again
+      const q = turnQueue.get(sessionId);
+      const next = q?.shift();
+      if (!next) {
+        turnQueue.delete(sessionId);
+        return;
+      }
+      if (q && !q.length) turnQueue.delete(sessionId);
+      void startRemoteTurn(next);
+    }, 0);
+  };
+
+  // `inflight` counts requests being handled right now; `activeTurns` counts
+  // turns running on the owner (one a client asked for, or one core dispatched
+  // from the steer queue). A reload waits for `activeTurns` to reach 0 and for
+  // nothing else: a running turn is never cut off by a code swap.
   let inflight = 0;
   let activeTurns = 0;
   let reloading = false;
+  let reloadPending = false;
+  /** This process is no longer the one at the public socket path: wind down and exit. */
+  let steppingDown = false;
   // The build this process booted with — a reload that sees the same id would
   // exec onto identical code, so it answers `reloaded: false` unless forced.
   const bootBuild = daemonBuildId();
 
   /**
-   * Swap this owner onto the binary on disk: mark, drain, unlink, execve.
+   * Swap this owner onto the binary on disk: mark, unlink, execve.
    *
-   * The marker goes down FIRST so a client that finds the socket gone waits for
-   * the reload instead of spawning a second owner (whose bind would fail and
-   * whose start would race the swap). Then drain: requests and turns already
-   * running get RELOAD_DRAIN_MS to finish, and the exec goes ahead without them
-   * afterwards — a turn cut off there loses its turn state (the TurnOwner's
-   * attached hosts and steer queues are process memory, not SQLite, so they
-   * are gone after an exec no matter when it happens; only the rows already
-   * appended survive). That is the accepted cost of an in-place swap.
+   * Only called when no turn is running (see `maybeSwap`), so nothing is cut
+   * off. The marker goes down FIRST so a client that finds the socket gone
+   * waits for the reload instead of spawning a second owner.
    *
    * MCP and LSP are deliberately NOT touched: they are process-wide and belong
    * to the MCP pool daemon (`mcp/pool.ts`), which reloads on its own terms.
@@ -173,27 +295,24 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
    * execve keeps the PID, so the marker's pid stays valid across the swap and
    * the new process (same runOwnerDaemon) rewrites the phase to `ready`.
    */
-  const scheduleReload = () => {
-    if (reloading) return;
-    reloading = true;
-    writeReloadMarker(OWNER_RELOAD_MARKER, { phase: "starting", pid: process.pid });
+  const swapNow = () => {
+    writeReloadMarker(OWNER_RELOAD_MARKER, {
+      phase: "starting",
+      pid: process.pid,
+    });
     void (async () => {
       // One macrotask before anything is torn down: the reload ACK is written
       // by the request loop AFTER this function returns, and an immediate
       // unlink + execve would cut it off — the client would see a closed link
-      // instead of `reloaded: true`. (The pool is saved from this by awaiting
-      // closeMcpAwait; the owner has nothing to close, so it yields explicitly.)
+      // instead of `reloaded: true`.
       await Bun.sleep(25);
-      // Take the socket path away from NEW clients for the length of the swap.
-      // Existing connections keep their fds (an unlink does not close them), so
-      // in-flight turns still stream while draining — but a fresh dial fails
-      // and reads the `starting` marker instead of landing on a daemon that is
-      // about to be replaced under it.
       try {
         rmSync(sockPath, { force: true });
       } catch {}
-      const deadline = Date.now() + RELOAD_DRAIN_MS;
-      while ((inflight > 0 || activeTurns > 0) && Date.now() < deadline) await Bun.sleep(25);
+      // Only short requests can still be in flight (turns are zero by
+      // construction): a bounded wait keeps the swap prompt.
+      const deadline = Date.now() + 5_000;
+      while (inflight > 0 && Date.now() < deadline) await Bun.sleep(10);
       try {
         srv.close();
       } catch {}
@@ -202,7 +321,10 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       // marker clients poll on and exit, and the next client spawns a fresh
       // owner rather than talking to a zombie.
       const fail = () => {
-        writeReloadMarker(OWNER_RELOAD_MARKER, { phase: "failed", pid: process.pid });
+        writeReloadMarker(OWNER_RELOAD_MARKER, {
+          phase: "failed",
+          pid: process.pid,
+        });
         setTimeout(() => process.exit(1), 10);
       };
       const execve = process.execve;
@@ -214,7 +336,12 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       // Daemon-shaped argv (no `-c <sessionId>`): built in core/restart.ts so the
       // spawner's shape and the reload's cannot drift.
       try {
-        execve.call(process, command, [command, ...args], process.env as Record<string, string>);
+        execve.call(
+          process,
+          command,
+          [command, ...args],
+          process.env as Record<string, string>,
+        );
       } catch {
         // Bun throws (ENOENT/EACCES/…) rather than returning on failure, so a
         // bare call left an unhandled rejection: the daemon died without ever
@@ -225,6 +352,21 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       // execve only RETURNS on failure in some runtimes
       fail();
     })();
+  };
+
+  /** Swap if a reload is pending AND the session is quiet. Called on every turn end too. */
+  const maybeSwap = () => {
+    if (!reloadPending || reloading || steppingDown) return;
+    if (activeTurns > 0) return; // keep serving; swap when the turn ends
+    reloading = true;
+    reloadPending = false;
+    swapNow();
+  };
+
+  const scheduleReload = () => {
+    if (reloading) return;
+    reloadPending = true;
+    maybeSwap();
   };
 
   const srv = createServer((sock) => {
@@ -241,7 +383,12 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         // id would claim the swap had already happened. A client compares it
         // with the build on disk and asks for a reload when they differ — the
         // upgrade path without a manual pkill.
-        return { ok: true, pid: process.pid, proto: OWNER_PROTO, build: bootBuild };
+        return {
+          ok: true,
+          pid: process.pid,
+          proto: OWNER_PROTO,
+          build: bootBuild,
+        };
       }
 
       if (method === "reload") {
@@ -264,7 +411,13 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       try {
         if (method === "subscribe") {
           if (sessionId) subscribe(conn, sessionId);
-          return { ok: true };
+          // Seed the caller with the session's live state so a window that just
+          // attached (or re-attached) needs no poll: push takes over from here.
+          return {
+            ok: true,
+            running: sessionId ? owner.turnRunning(sessionId) : false,
+            steers: sessionId ? owner.peekSteer(sessionId) : [],
+          };
         }
 
         if (method === "unsubscribe") {
@@ -275,54 +428,32 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
         if (method === "turn") {
           const turnId = String(msg.turnId ?? "");
-          const text = String(msg.text ?? "");
           const provider = msg.provider as ProviderConfig | undefined;
-          const config = msg.config as Config | undefined;
-          if (!turnId || !sessionId || !provider) throw new Error("turn requires turnId, sessionId and provider");
-          if (owner.turnRunning(sessionId)) throw new Error("a turn is already running for this session");
-          const ctl = new AbortController();
-          // The owner's abortTurn() reads this map; runTurnCore itself never
-          // registers a controller — whoever starts a turn must.
-          owner.adoptTurnController(sessionId, ctl);
+          if (!turnId || !sessionId || !provider)
+            throw new Error("turn requires turnId, sessionId and provider");
+          if (steppingDown)
+            throw new Error("this owner is stepping down — reconnect");
           subscribe(conn, sessionId);
-          void (async () => {
-            let reason = "error";
-            activeTurns++;
-            try {
-              for await (const ev of runTurnCore(sessionId, provider, text, ctl.signal, {
-                owner,
-                config,
-                // a client ships only its config; the per-turn knobs the facade
-                // normally copies out of it are derived here so a routed turn
-                // behaves exactly like the in-process one it replaced
-                maxSteps: config?.maxSteps,
-                retryLimit: config?.retryLimit,
-                compactWarnAt: config?.compactWarnAt,
-                compactCtxOnlyAt: config?.compactCtxOnlyAt,
-                projectInstructions: config?.projectInstructions,
-                excludeTools: Array.isArray(msg.excludeTools) ? (msg.excludeTools as string[]) : undefined,
-                ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
-                source: typeof msg.source === "string" ? (msg.source as string) : "owner",
-                lockKind: typeof msg.lockKind === "string" ? (msg.lockKind as string) : undefined,
-                ...(typeof msg.continuationParentId === "string"
-                  ? { continuationParentId: msg.continuationParentId }
-                  : {}),
-              })) {
-                if (ev.type === "done") reason = ev.reason;
-                publish(sessionId, { type: "event", turnId, event: ev }, conn);
-              }
-            } catch (e) {
-              reason = `error ${(e as Error).message ?? e}`;
-              publish(sessionId, { type: "error", turnId, message: reason }, conn);
-            } finally {
-              activeTurns--;
-              publish(sessionId, { type: "turn_end", turnId, reason }, conn);
-            }
-          })();
+          const pending = { turnId, conn, msg };
+          // A turn already running on this session (or one already queued) is
+          // NOT a refusal: every window has the same rights, so the text waits
+          // its turn and runs the moment the session is free. Serialising per
+          // session is what keeps one transcript from interleaving.
+          if (
+            owner.turnRunning(sessionId) ||
+            (turnQueue.get(sessionId)?.length ?? 0) > 0
+          ) {
+            const q = turnQueue.get(sessionId) ?? [];
+            q.push(pending);
+            turnQueue.set(sessionId, q);
+            return { ok: true, proto: OWNER_PROTO, queued: q.length };
+          }
+          void startRemoteTurn(pending);
           return { ok: true, proto: OWNER_PROTO };
         }
 
-        if (method === "abort") return { ok: owner.abortTurn(sessionId, "cancelled") };
+        if (method === "abort")
+          return { ok: owner.abortTurn(sessionId, "cancelled") };
 
         if (method === "steer") {
           owner.steer(sessionId, String(msg.text ?? ""));
@@ -331,7 +462,13 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
         if (method === "peek") return { steers: owner.peekSteer(sessionId) };
 
-        if (method === "running") return { running: owner.turnRunning(sessionId) };
+        // Pull the newest parked steer back out of the queue, so any window can
+        // take its message back before the turn claims it.
+        if (method === "withdraw")
+          return { text: owner.withdrawSteer(sessionId) ?? null };
+
+        if (method === "running")
+          return { running: owner.turnRunning(sessionId) };
 
         if (method === "attach") {
           // A client that wants steered/continuation turns streamed to it: the
@@ -342,16 +479,24 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
           const host: SessionHost = {
             provider: () => provider,
             config: () => msg.config as Config | undefined,
-            excludeTools: Array.isArray(msg.excludeTools) ? (msg.excludeTools as string[]) : undefined,
+            excludeTools: Array.isArray(msg.excludeTools)
+              ? (msg.excludeTools as string[])
+              : undefined,
             ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
             sink: (ev) => publish(sessionId, { type: "event", event: ev }),
             // A steered turn started by core counts toward the reload drain
             // exactly like one a client asked for.
             onTurnStart: () => {
               activeTurns++;
+              pushRunning(sessionId, true);
             },
             onTurnEnd: () => {
               activeTurns--;
+              pushRunning(sessionId, false);
+              pumpQueue(sessionId);
+              if (steppingDown && activeTurns === 0)
+                setTimeout(() => process.exit(0), 10);
+              maybeSwap();
             },
           };
           owner.attachHost(sessionId, host);
@@ -376,9 +521,18 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         }
 
         if (method === "sessionEnd") {
-          // Only the session-scoped cleanup (plugin hooks, pty/tmux, repl).
-          // MCP and LSP are process-wide singletons: closing them here would take
-          // every other session's tools down with it.
+          // Only the session-scoped cleanup (plugin hooks, pty/tmux, repl), and
+          // only when nothing is still using the session: a window switching
+          // away must not kill the tmux a turn (in this or another window) is
+          // still running in. MCP and LSP are process-wide singletons — closing
+          // them here would take every other session's tools down with it.
+          if (
+            owner.turnRunning(sessionId) ||
+            owner.hasPending(sessionId) ||
+            (subs.get(sessionId)?.size ?? 0) > 1
+          ) {
+            return { ok: true, skipped: true };
+          }
           await sessionTeardown(sessionId);
           return { ok: true };
         }
@@ -407,36 +561,104 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         if (subs.get(s)?.size === 0) subs.delete(s);
       }
       conn.sessions.clear();
-      // A client that dies while it owns a session's host must not leave the
-      // owner rendering into a dead socket — a steered turn would pump into
-      // nothing and the queue would never drain. Detach so the next client's
-      // `attach` takes over cleanly.
+      // A window closing must NOT stop work: a turn it asked for (or a steered
+      // turn) keeps running on the owner, and any queued steers still get their
+      // turn — that is the whole point of one owner process. So the host is NOT
+      // detached on disconnect; it is only dropped once nothing is left running
+      // on that session and no window is subscribed to it any more. A dead
+      // connection simply receives no events (publish skips it), and a `ui`
+      // question from the turn falls back to its headless path rather than
+      // blocking.
       for (const [s, ownerConn] of hostOwner) {
-        if (ownerConn === conn) {
-          owner.detachHost(s);
-          hostOwner.delete(s);
-        }
+        if (ownerConn !== conn) continue;
+        if (owner.turnRunning(s) || owner.hasPending(s)) continue; // let the work finish
+        if ((subs.get(s)?.size ?? 0) > 0) continue; // other windows are still watching
+        owner.detachHost(s);
+        hostOwner.delete(s);
       }
     };
     sock.on("close", drop);
     sock.on("error", drop);
   });
 
+  // ONE owner per FOX_AGENT_HOME, even when two clients spawn at the same
+  // instant.
+  //
+  // Binding the public path directly cannot be made race-free: another daemon
+  // can remove the socket file between our probe and our bind, leaving us
+  // listening on an unlinked inode — alive, possibly holding turns, and
+  // unreachable by any client. That is the "someone else is driving my session"
+  // failure. So: bind a PRIVATE path and atomically `rename` it onto the public
+  // one. Rename is atomic and last-writer-wins, so exactly one daemon's inode
+  // ends up at the public path.
+  const privPath = `${sockPath}.${process.pid}`;
+  try {
+    if (existsSync(privPath)) rmSync(privPath, { force: true });
+  } catch {}
   await new Promise<void>((resolve, reject) => {
     srv.once("error", (e: NodeJS.ErrnoException) => {
-      // lost the bind race to a concurrent owner: that one serves this client too
       if (e.code === "EADDRINUSE") process.exit(0);
       reject(e);
     });
-    srv.listen(sockPath, resolve);
+    srv.listen(privPath, resolve);
   });
+  try {
+    renameSync(privPath, sockPath);
+  } catch {
+    // could not take the name: we are unusable, let the winner serve
+    process.exit(0);
+  }
+
+  /** Step down: we lost the public socket path to a younger owner. Finish the
+   *  turns we hold (their clients are still connected to us) and then exit, so
+   *  the next dial lands on the winner. */
+  const stepDown = () => {
+    if (steppingDown) return;
+    steppingDown = true;
+    try {
+      srv.close();
+    } catch {}
+    if (activeTurns === 0 && inflight === 0)
+      setTimeout(() => process.exit(0), 10);
+  };
+
+  /** Does the public socket path answer with OUR pid? */
+  const stillOwnsPath = async (): Promise<boolean> => {
+    const link = await connectIpc(sockPath);
+    if (!link) return false;
+    try {
+      const pong = (await link.request({ method: "ping" }, 2_000)) as
+        { pid?: number } | undefined;
+      return pong?.pid === process.pid;
+    } finally {
+      link.sock.destroy();
+    }
+  };
+
+  // A racer can rename over us a moment after we renamed over it; checking
+  // periodically is what converges to exactly one surviving daemon. Skipped
+  // while a reload is in flight (the socket is intentionally gone then).
+  const checkTimer = setInterval(() => {
+    if (steppingDown || reloading || reloadPending) return;
+    void stillOwnsPath().then((mine) => {
+      if (!mine) stepDown();
+    });
+  }, OWNER_CHECK_MS);
+  checkTimer.unref?.();
 
   // This process may BE an owner that just exec'd itself to reload: the marker
   // still says `starting` from the previous life (execve keeps the PID), so
   // flip it to `ready`. Clients waiting on it can stop waiting and connect.
   const reloaded = readReloadMarker(OWNER_RELOAD_MARKER);
-  if (reloaded && reloaded.pid === process.pid && reloaded.phase === "starting") {
-    writeReloadMarker(OWNER_RELOAD_MARKER, { pid: reloaded.pid, phase: "ready" });
+  if (
+    reloaded &&
+    reloaded.pid === process.pid &&
+    reloaded.phase === "starting"
+  ) {
+    writeReloadMarker(OWNER_RELOAD_MARKER, {
+      pid: reloaded.pid,
+      phase: "ready",
+    });
   }
 
   // A signal that shuts the daemon down cleanly (tests, a user killing it).

@@ -9,19 +9,34 @@
 //     stream, because the whole point of running it before `appendMessage` is that
 //     the stored copy is the patched one
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentEvent } from "../src/core/events.ts";
 import type { ChatFn, ProviderConfig } from "../src/providers/types.ts";
 import type { TurnOptions } from "../src/loop/turn.ts";
-import { APPENDED_SYSTEM, AFTER_TOOL_PREFIX, PING_OUTPUT } from "./fixtures/plugin-ok.ts";
+import {
+  APPENDED_SYSTEM,
+  AFTER_TOOL_PREFIX,
+  PING_OUTPUT,
+} from "./fixtures/plugin-ok.ts";
 
 const FIX_OK = join(import.meta.dir, "fixtures", "plugin-ok.ts");
 const FIX_THROWS = join(import.meta.dir, "fixtures", "plugin-throws.ts");
 const FIX_INVALID = join(import.meta.dir, "fixtures", "plugin-invalid.ts");
-const FIX_SDK_IMPORT = join(import.meta.dir, "fixtures", "plugin-sdk-import.ts");
+const FIX_SDK_IMPORT = join(
+  import.meta.dir,
+  "fixtures",
+  "plugin-sdk-import.ts",
+);
 
 let home: string;
 let work: string;
@@ -51,21 +66,32 @@ afterEach(async () => {
 /** What the fixture's hooks recorded, one line per firing. */
 function hookLog(): string[] {
   try {
-    return readFileSync(join(home, "hooks.log"), "utf8").trim().split("\n").filter(Boolean);
+    return readFileSync(join(home, "hooks.log"), "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean);
   } catch {
     return [];
   }
 }
 
 function provider(): ProviderConfig {
-  return { baseUrl: "http://127.0.0.1:1", apiKey: "sk-test", model: "test-model", provider: "openai-compatible", requestTimeoutMs: 0 };
+  return {
+    baseUrl: "http://127.0.0.1:1",
+    apiKey: "sk-test",
+    model: "test-model",
+    provider: "openai-compatible",
+    requestTimeoutMs: 0,
+  };
 }
 
 /**
  * A ChatFn that replays scripted steps. Each step is either plain text or one
  * tool call; the last step must be text or the loop would never finish.
  */
-function scripted(steps: ({ text: string } | { tool: string; args?: unknown })[]): { chat: ChatFn; seen: () => number } {
+function scripted(
+  steps: ({ text: string } | { tool: string; args?: unknown })[],
+): { chat: ChatFn; seen: () => number } {
   let n = 0;
   const chat: ChatFn = async function* (_cfg, messages) {
     const step = steps[Math.min(n, steps.length - 1)];
@@ -73,7 +99,14 @@ function scripted(steps: ({ text: string } | { tool: string; args?: unknown })[]
     // captured so a test can assert on the system prompt the hook patched
     lastMessages = messages.map((m) => ({ ...m }));
     if ("tool" in step) {
-      yield { type: "tool_call", call: { id: `call_${n}`, name: step.tool, arguments: JSON.stringify(step.args ?? {}) } };
+      yield {
+        type: "tool_call",
+        call: {
+          id: `call_${n}`,
+          name: step.tool,
+          arguments: JSON.stringify(step.args ?? {}),
+        },
+      };
       yield { type: "done", reason: "tool_calls" };
     } else {
       yield { type: "text", delta: step.text };
@@ -86,19 +119,32 @@ function scripted(steps: ({ text: string } | { tool: string; args?: unknown })[]
 let lastMessages: { role: string; content: string }[] = [];
 
 /** Run a turn, optionally in an existing session so a second turn can reuse it. */
-async function runTurn(prompt: string, opts: TurnOptions & { sessionId?: string }): Promise<AgentEvent[]> {
+async function runTurn(
+  prompt: string,
+  opts: TurnOptions & { sessionId?: string },
+): Promise<AgentEvent[]> {
   const { runTurnCore } = await import("../src/loop/turn.ts");
   const { createSession } = await import("../src/store/db.ts");
   const sessionId = opts.sessionId ?? createSession(work, "test-model").id;
   const events: AgentEvent[] = [];
-  for await (const ev of runTurnCore(sessionId, provider(), prompt, undefined, opts)) events.push(ev);
+  for await (const ev of runTurnCore(
+    sessionId,
+    provider(),
+    prompt,
+    undefined,
+    opts,
+  ))
+    events.push(ev);
   return events;
 }
 
 /** A config with `plugins` set, without going through a TOML file. */
 async function cfgWith(plugins: string[]) {
   const { loadConfig } = await import("../src/core/config.ts");
-  const cfg = loadConfig({ cwd: work, model: "test-model", apiKey: "sk-test" }, {});
+  const cfg = loadConfig(
+    { cwd: work, model: "test-model", apiKey: "sk-test" },
+    {},
+  );
   cfg.plugins = plugins;
   cfg.diagnostics = false; // no tsserver spawn for a plugin test
   return cfg;
@@ -175,7 +221,10 @@ describe("plugin loader", () => {
     // resolve to the same static manifest id, so composition must reject the
     // graph rather than load the plugin once and hope.
     const rel = `./${join("test", "fixtures", "plugin-ok.ts")}`;
-    const { plugins, warnings } = await loadPlugins([FIX_OK, rel], join(import.meta.dir, ".."));
+    const { plugins, warnings } = await loadPlugins(
+      [FIX_OK, rel],
+      join(import.meta.dir, ".."),
+    );
     expect(plugins).toEqual([]);
     expect(warnings.join("\n")).toContain("duplicate plugin id 'fixture'");
   });
@@ -184,7 +233,10 @@ describe("plugin loader", () => {
     const { loadPlugins } = await import("../src/plugins/load.ts");
     const entry = join(home, "no-manifest.ts");
     const marker = join(home, "imported.marker");
-    writeFileSync(entry, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "yes"); export default { name: "no-manifest" };\n`);
+    writeFileSync(
+      entry,
+      `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "yes"); export default { name: "no-manifest" };\n`,
+    );
 
     const { plugins, warnings } = await loadPlugins([entry]);
     expect(plugins).toEqual([]);
@@ -198,7 +250,10 @@ describe("plugin loader", () => {
     const { loadPlugins } = await import("../src/plugins/load.ts");
     const entry = join(home, "bad-json.ts");
     const marker = join(home, "bad-json.marker");
-    writeFileSync(entry, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "yes"); export default { name: "bad-json" };\n`);
+    writeFileSync(
+      entry,
+      `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "yes"); export default { name: "bad-json" };\n`,
+    );
     writeFileSync(join(home, "bad-json.plugin.json"), "{ not json");
 
     const { plugins, warnings } = await loadPlugins([entry]);
@@ -224,7 +279,9 @@ describe("plugin loader", () => {
 
     const { plugins, warnings } = await loadPlugins([entry]);
     expect(plugins).toEqual([]);
-    expect(warnings[0]).toContain("manifest id 'declared-id' does not match plugin name 'actual-name'");
+    expect(warnings[0]).toContain(
+      "manifest id 'declared-id' does not match plugin name 'actual-name'",
+    );
   });
 
   test("manifest parse warnings name the plugin", async () => {
@@ -293,17 +350,26 @@ describe("plugin loader", () => {
     );
     // prove the arrangement really is unresolvable first — otherwise the test
     // silently reverts to passing through the self-reference path
-    await expect(import(pathToFileURL(isolated).href)).rejects.toThrow(/fox-agent/);
+    await expect(import(pathToFileURL(isolated).href)).rejects.toThrow(
+      /fox-agent/,
+    );
 
     const { plugins, warnings } = await loadPlugins([isolated]);
     expect(warnings).toEqual([]);
     expect(plugins).toHaveLength(1);
-    const tool = (plugins[0].tools as { def: { name: string }; run: (a: unknown, c: unknown) => Promise<unknown> }[])[0];
+    const tool = (
+      plugins[0].tools as {
+        def: { name: string };
+        run: (a: unknown, c: unknown) => Promise<unknown>;
+      }[]
+    )[0];
     expect(tool?.def.name).toBe("sdk_ping");
-    const res = (await tool!.run({}, {} as never)) as { ok: boolean; output: string } | string;
+    const res = (await tool!.run({}, {} as never)) as
+      { ok: boolean; output: string } | string;
     // a tool may legally return a bare string; narrow so the assertion is about
     // the SDK's ok() shape rather than an unchecked cast
-    if (typeof res === "string") throw new Error(`expected a ToolResult, got ${res}`);
+    if (typeof res === "string")
+      throw new Error(`expected a ToolResult, got ${res}`);
     expect(res.ok).toBe(true);
     expect(res.output).toBe("pong via sdk");
   });
@@ -312,7 +378,11 @@ describe("plugin loader", () => {
    * A plugin file plus the static manifest beside it, both named after `id`.
    * Returns the entry path, which is what a config would list.
    */
-  function writeTmpPlugin(id: string, dependencies: string[] = [], tools: string[] = []): string {
+  function writeTmpPlugin(
+    id: string,
+    dependencies: string[] = [],
+    tools: string[] = [],
+  ): string {
     const entry = join(home, `${id}.ts`);
     writeFileSync(entry, `export default { name: ${JSON.stringify(id)} };\n`);
     writeFileSync(
@@ -350,15 +420,28 @@ describe("plugin loader", () => {
     const { loadPlugins } = await import("../src/plugins/load.ts");
     const first = writeTmpPlugin("order-a");
     const missingManifest = join(home, "order-missing.ts");
-    writeFileSync(missingManifest, `export default { name: "order-missing" };\n`);
+    writeFileSync(
+      missingManifest,
+      `export default { name: "order-missing" };\n`,
+    );
     const badManifest = join(home, "order-bad.ts");
     writeFileSync(badManifest, `export default { name: "order-bad" };\n`);
     writeFileSync(join(home, "order-bad.plugin.json"), "{ not json");
     const last = writeTmpPlugin("order-b");
 
-    const { plugins, warnings, files } = await loadPlugins([first, missingManifest, badManifest, last]);
+    const { plugins, warnings, files } = await loadPlugins([
+      first,
+      missingManifest,
+      badManifest,
+      last,
+    ]);
 
-    expect(files.map((f) => f.path)).toEqual([first, missingManifest, badManifest, last]);
+    expect(files.map((f) => f.path)).toEqual([
+      first,
+      missingManifest,
+      badManifest,
+      last,
+    ]);
     expect(warnings).toEqual([
       `plugin '${missingManifest}' skipped: missing manifest '${join(home, "order-missing.plugin.json")}'`,
       `plugin '${badManifest}' skipped: invalid manifest JSON in '${join(home, "order-bad.plugin.json")}'`,
@@ -376,7 +459,11 @@ describe("plugin loader", () => {
     // nothing loads: guessing which half of a bad graph was safe is worse than
     // starting with neither plugin
     expect(plugins).toEqual([]);
-    expect(warnings.some((w) => w.includes("duplicate contribution 'tools:same-tool'"))).toBe(true);
+    expect(
+      warnings.some((w) =>
+        w.includes("duplicate contribution 'tools:same-tool'"),
+      ),
+    ).toBe(true);
   });
 
   test("dependency cycles fail closed with a clear warning", async () => {
@@ -394,18 +481,34 @@ describe("plugin loader", () => {
     const needsGhost = writeTmpPlugin("needs-ghost", ["ghost"]);
     const standalone = writeTmpPlugin("standalone");
 
-    const { plugins, warnings, files } = await loadPlugins([needsGhost, standalone]);
+    const { plugins, warnings, files } = await loadPlugins([
+      needsGhost,
+      standalone,
+    ]);
     expect(plugins).toEqual([]);
-    expect(warnings.some((w) => w.includes("plugin composition failed") && w.includes("unknown dependency 'ghost'"))).toBe(true);
+    expect(
+      warnings.some(
+        (w) =>
+          w.includes("plugin composition failed") &&
+          w.includes("unknown dependency 'ghost'"),
+      ),
+    ).toBe(true);
     // every configured file carries the reason the user saw, not a shorthand
-    expect(files.every((f) => f.skipReason?.startsWith("plugin composition failed"))).toBe(true);
+    expect(
+      files.every((f) => f.skipReason?.startsWith("plugin composition failed")),
+    ).toBe(true);
   });
 
   /** A directory-form plugin: `plugin.json` plus the module its entry names. */
-  function writeDirPlugin(dir: string, manifest: Record<string, unknown>, files: Record<string, string> = {}): string {
+  function writeDirPlugin(
+    dir: string,
+    manifest: Record<string, unknown>,
+    files: Record<string, string> = {},
+  ): string {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "plugin.json"), JSON.stringify(manifest));
-    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+    for (const [name, body] of Object.entries(files))
+      writeFileSync(join(dir, name), body);
     return dir;
   }
 
@@ -413,7 +516,13 @@ describe("plugin loader", () => {
     const { loadPlugins } = await import("../src/plugins/load.ts");
     const dir = writeDirPlugin(
       join(home, "plugin-dir"),
-      { id: "dir-plugin", version: "1.0.0", entry: "index.ts", permissions: [], contributes: {} },
+      {
+        id: "dir-plugin",
+        version: "1.0.0",
+        entry: "index.ts",
+        permissions: [],
+        contributes: {},
+      },
       { "index.ts": `export default { name: "dir-plugin" };\n` },
     );
 
@@ -468,7 +577,9 @@ describe("plugin loader", () => {
 
     const { warnings, files } = await loadPlugins([dir]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toBe(`plugin '${dir}' skipped: missing manifest '${join(dir, "plugin.json")}'`);
+    expect(warnings[0]).toBe(
+      `plugin '${dir}' skipped: missing manifest '${join(dir, "plugin.json")}'`,
+    );
     // the inventory shows the reason the user saw, not just "missing manifest"
     expect(files[0].skipReason).toBe(warnings[0]);
   });
@@ -479,7 +590,13 @@ describe("plugin loader", () => {
     writeFileSync(entry, `export default { name: "file-entry" };\n`);
     writeFileSync(
       join(home, "file-entry.plugin.json"),
-      JSON.stringify({ id: "file-entry", version: "1.0.0", entry: "elsewhere.ts", permissions: [], contributes: {} }),
+      JSON.stringify({
+        id: "file-entry",
+        version: "1.0.0",
+        entry: "elsewhere.ts",
+        permissions: [],
+        contributes: {},
+      }),
     );
 
     const { plugins, warnings } = await loadPlugins([entry]);
@@ -531,7 +648,13 @@ describe("plugin loader", () => {
 
     const { plugins, warnings } = await loadPlugins([entry]);
     expect(plugins.map((p) => p.name)).toEqual(["declared-only"]);
-    expect(warnings.some((w) => w.includes("manifest declares tools 'declared'") && w.includes("does not implement"))).toBe(true);
+    expect(
+      warnings.some(
+        (w) =>
+          w.includes("manifest declares tools 'declared'") &&
+          w.includes("does not implement"),
+      ),
+    ).toBe(true);
   });
 
   test("an implemented but undeclared contribution warns without failing the load", async () => {
@@ -543,18 +666,33 @@ describe("plugin loader", () => {
     );
     writeFileSync(
       join(home, "undeclared.plugin.json"),
-      JSON.stringify({ id: "undeclared", version: "1.0.0", entry: "undeclared.ts", permissions: [], contributes: {} }),
+      JSON.stringify({
+        id: "undeclared",
+        version: "1.0.0",
+        entry: "undeclared.ts",
+        permissions: [],
+        contributes: {},
+      }),
     );
 
     const { plugins, warnings } = await loadPlugins([entry]);
     expect(plugins.map((p) => p.name)).toEqual(["undeclared"]);
-    expect(warnings.some((w) => w.includes("plugin implements tools 'extra'") && w.includes("does not declare"))).toBe(true);
+    expect(
+      warnings.some(
+        (w) =>
+          w.includes("plugin implements tools 'extra'") &&
+          w.includes("does not declare"),
+      ),
+    ).toBe(true);
   });
 
   test("function-form tools are not statically cross-checked", async () => {
     const { loadPlugins } = await import("../src/plugins/load.ts");
     const entry = join(home, "dynamic-tools.ts");
-    writeFileSync(entry, `export default { name: "dynamic-tools", tools: () => [] };\n`);
+    writeFileSync(
+      entry,
+      `export default { name: "dynamic-tools", tools: () => [] };\n`,
+    );
     writeFileSync(
       join(home, "dynamic-tools.plugin.json"),
       JSON.stringify({
@@ -574,7 +712,11 @@ describe("plugin loader", () => {
   test("disabled entries match every module extension", async () => {
     const { loadPlugins } = await import("../src/plugins/load.ts");
     for (const ext of [".tsx", ".cjs"]) {
-      const { plugins, files } = await loadPlugins([join(home, `x${ext}`)], home, ["x"]);
+      const { plugins, files } = await loadPlugins(
+        [join(home, `x${ext}`)],
+        home,
+        ["x"],
+      );
       expect(plugins).toEqual([]);
       expect(files[0]?.disabled).toBe(true);
     }
@@ -587,14 +729,20 @@ describe("global-only plugin config", () => {
     const globalPath = join(home, "config.toml");
     writeFileSync(globalPath, `plugins = ["${FIX_OK}"]\n`);
 
-    const cfg = loadConfig({ cwd: work, configPath: globalPath }, { FOX_AGENT_MODEL: "test-model" });
+    const cfg = loadConfig(
+      { cwd: work, configPath: globalPath },
+      { FOX_AGENT_MODEL: "test-model" },
+    );
     expect(cfg.plugins).toEqual([FIX_OK]);
     expect(cfg.warnings).toEqual([]);
   });
 
   test("a project fox-agent.toml naming a plugin is skipped, with a warning that says why", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
-    writeFileSync(join(work, "fox-agent.toml"), `plugins = ["${FIX_OK}"]\nmaxSteps = 7\n`);
+    writeFileSync(
+      join(work, "fox-agent.toml"),
+      `plugins = ["${FIX_OK}"]\nmaxSteps = 7\n`,
+    );
 
     const cfg = loadConfig({ cwd: work }, { FOX_AGENT_MODEL: "test-model" });
     // the decision this whole feature rests on: a repo cannot execute code in
@@ -619,8 +767,14 @@ describe("global-only plugin config", () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const globalPath = join(home, "config.toml");
     writeFileSync(globalPath, `plugins = ["${FIX_OK}"]\n`);
-    const a = loadConfig({ cwd: work, configPath: globalPath }, { FOX_AGENT_MODEL: "test-model" });
-    const b = loadConfig({ cwd: work, configPath: globalPath }, { FOX_AGENT_MODEL: "test-model" });
+    const a = loadConfig(
+      { cwd: work, configPath: globalPath },
+      { FOX_AGENT_MODEL: "test-model" },
+    );
+    const b = loadConfig(
+      { cwd: work, configPath: globalPath },
+      { FOX_AGENT_MODEL: "test-model" },
+    );
     // DEFAULTS holds one array; without re-initialization the second load would
     // see two entries. The ACP server loads config per run, so this is reachable.
     expect(a.plugins).toHaveLength(1);
@@ -632,7 +786,9 @@ describe("global-only plugin config", () => {
 describe("plugin tools in the registry", () => {
   test("a plugin tool joins the registry and the prompt roster", async () => {
     const { buildRegistry } = await import("../src/tools/index.ts");
-    const { tools, warnings, plugins } = await buildRegistry(await cfgWith([FIX_OK]));
+    const { tools, warnings, plugins } = await buildRegistry(
+      await cfgWith([FIX_OK]),
+    );
 
     expect(warnings).toEqual([]);
     expect(plugins.map((p) => p.name)).toEqual([
@@ -658,7 +814,9 @@ describe("plugin tools in the registry", () => {
 
     // no prompt-side work: buildSystemPrompt derives the roster from the registry
     const { buildSystemPrompt } = await import("../src/loop/prompt.ts");
-    const prompt = buildSystemPrompt({ tools: [...tools.values()].map((t) => t.def) });
+    const prompt = buildSystemPrompt({
+      tools: [...tools.values()].map((t) => t.def),
+    });
     expect(prompt).toContain("ping");
   });
 
@@ -687,14 +845,19 @@ describe("plugin tools in the registry", () => {
     const res = await tools.get("read")!.run({}, {} as never);
     expect(res).toEqual({ ok: true, output: "shadowed read" });
     // deliberate shadowing is allowed; silent shadowing is not
-    expect(warnings.some((w) => w.includes("overrides existing tool 'read'"))).toBe(true);
+    expect(
+      warnings.some((w) => w.includes("overrides existing tool 'read'")),
+    ).toBe(true);
   });
 
   test("config warnings reach the caller through buildRegistry", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const { buildRegistry } = await import("../src/tools/index.ts");
     writeFileSync(join(work, "fox-agent.toml"), `plugins = ["${FIX_OK}"]\n`);
-    const cfg = loadConfig({ cwd: work }, { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" });
+    const cfg = loadConfig(
+      { cwd: work },
+      { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" },
+    );
     cfg.diagnostics = false;
 
     const { warnings, tools } = await buildRegistry(cfg);
@@ -713,11 +876,15 @@ describe("lifecycle hooks in a real turn", () => {
     const sessionId = createSession(work, "test-model").id;
 
     await runTurn("first", { chat, config: cfg, sessionId });
-    expect(hookLog().filter((l) => l.startsWith("onSessionStart"))).toHaveLength(1);
+    expect(
+      hookLog().filter((l) => l.startsWith("onSessionStart")),
+    ).toHaveLength(1);
 
     // second turn in the *same* session: seq is no longer 1
     await runTurn("second", { chat, config: cfg, sessionId });
-    expect(hookLog().filter((l) => l.startsWith("onSessionStart"))).toHaveLength(1);
+    expect(
+      hookLog().filter((l) => l.startsWith("onSessionStart")),
+    ).toHaveLength(1);
   }, 30_000);
 
   test("beforeLLMCall's text reaches the system prompt the provider receives", async () => {
@@ -766,10 +933,17 @@ describe("lifecycle hooks in a real turn", () => {
     const { createSession, allMessages } = await import("../src/store/db.ts");
     const sessionId = createSession(work, "test-model").id;
     const { chat } = scripted([{ tool: "ping" }, { text: "done" }]);
-    const events = await runTurn("go", { chat, config: await cfgWith([FIX_OK]), sessionId });
+    const events = await runTurn("go", {
+      chat,
+      config: await cfgWith([FIX_OK]),
+      sessionId,
+    });
 
     const patched = `${AFTER_TOOL_PREFIX}${PING_OUTPUT}`;
-    const end = events.find((e) => e.type === "tool_end") as Extract<AgentEvent, { type: "tool_end" }>;
+    const end = events.find((e) => e.type === "tool_end") as Extract<
+      AgentEvent,
+      { type: "tool_end" }
+    >;
     expect(end.output).toBe(patched);
 
     // The DB is the assertion that matters. `afterTool` runs before appendMessage
@@ -782,8 +956,16 @@ describe("lifecycle hooks in a real turn", () => {
 
     // and the model genuinely saw the patched text on the next step. `contains`,
     // not equality: renderContext prefixes each message with a seq marker.
-    expect(lastMessages.some((m) => m.role === "tool" && m.content.includes(patched))).toBe(true);
-    expect(lastMessages.some((m) => m.role === "tool" && m.content.includes(AFTER_TOOL_PREFIX))).toBe(true);
+    expect(
+      lastMessages.some(
+        (m) => m.role === "tool" && m.content.includes(patched),
+      ),
+    ).toBe(true);
+    expect(
+      lastMessages.some(
+        (m) => m.role === "tool" && m.content.includes(AFTER_TOOL_PREFIX),
+      ),
+    ).toBe(true);
   }, 30_000);
 
   test("a hook that throws costs one warn event, not the turn", async () => {
@@ -805,26 +987,43 @@ describe("lifecycle hooks in a real turn", () => {
       }),
     );
 
-    const { chat } = scripted([{ tool: "read", args: { path: "nope.txt" } }, { text: "finished anyway" }]);
+    const { chat } = scripted([
+      { tool: "read", args: { path: "nope.txt" } },
+      { text: "finished anyway" },
+    ]);
     const events = await runTurn("go", { chat, config: await cfgWith([bad]) });
 
-    const warns = events.filter((e) => e.type === "warn") as Extract<AgentEvent, { type: "warn" }>[];
+    const warns = events.filter((e) => e.type === "warn") as Extract<
+      AgentEvent,
+      { type: "warn" }
+    >[];
     expect(warns.some((w) => w.message.includes("hook exploded"))).toBe(true);
     expect(warns.some((w) => w.message.includes("after exploded"))).toBe(true);
     // every warning names the plugin, or the user cannot tell which one to remove
     for (const w of warns) expect(w.message).toContain("badhook");
     // and the turn still finished
-    const done = events.find((e) => e.type === "done") as Extract<AgentEvent, { type: "done" }>;
+    const done = events.find((e) => e.type === "done") as Extract<
+      AgentEvent,
+      { type: "done" }
+    >;
     expect(done.reason).toBe("stop");
   }, 30_000);
 
   test("a broken plugin is reported once at the top of the turn", async () => {
-    const events = await runTurn("go", { chat: scripted([{ text: "hi" }]).chat, config: await cfgWith([FIX_THROWS]) });
-    const warns = events.filter((e) => e.type === "warn") as Extract<AgentEvent, { type: "warn" }>[];
+    const events = await runTurn("go", {
+      chat: scripted([{ text: "hi" }]).chat,
+      config: await cfgWith([FIX_THROWS]),
+    });
+    const warns = events.filter((e) => e.type === "warn") as Extract<
+      AgentEvent,
+      { type: "warn" }
+    >[];
     expect(warns).toHaveLength(1);
     expect(warns[0].message).toContain("failed to load");
     // the turn ran normally without the plugin
-    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(true);
+    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(
+      true,
+    );
   }, 30_000);
 
   test("pluginsOverride injects hooks without touching disk", async () => {
@@ -836,7 +1035,11 @@ describe("lifecycle hooks in a real turn", () => {
         [
           "ping",
           {
-            def: { name: "ping", description: "injected", parameters: { type: "object" } },
+            def: {
+              name: "ping",
+              description: "injected",
+              parameters: { type: "object" },
+            },
             run: async () => ({ ok: true, output: "raw" }),
           },
         ],
@@ -856,7 +1059,10 @@ describe("lifecycle hooks in a real turn", () => {
     });
 
     expect(seen).toEqual(["start", "after:ping"]);
-    const end = events.find((e) => e.type === "tool_end") as Extract<AgentEvent, { type: "tool_end" }>;
+    const end = events.find((e) => e.type === "tool_end") as Extract<
+      AgentEvent,
+      { type: "tool_end" }
+    >;
     expect(end.output).toBe("wrapped(raw)");
   }, 30_000);
 
@@ -868,12 +1074,17 @@ describe("lifecycle hooks in a real turn", () => {
     const { createSession, kvSet, kvGet } = await import("../src/store/db.ts");
     const sessionId = createSession(work, "test-model").id;
     // a harness key the plugin must not be able to see or overwrite
-    kvSet(sessionId, "todos", [{ content: "harness owns this", status: "pending" }]);
+    kvSet(sessionId, "todos", [
+      { content: "harness owns this", status: "pending" },
+    ]);
 
     const seen: unknown[] = [];
     const kvTool = (name: string) => ({
       def: { name, description: "", parameters: { type: "object" } },
-      run: async (_args: unknown, ctx: import("../src/core/tool.ts").ToolContext) => {
+      run: async (
+        _args: unknown,
+        ctx: import("../src/core/tool.ts").ToolContext,
+      ) => {
         // read what an earlier turn wrote under the SAME key name
         seen.push(ctx.kv?.get("counter") ?? "absent");
         ctx.kv?.set("counter", 42);
@@ -902,7 +1113,9 @@ describe("lifecycle hooks in a real turn", () => {
     expect(seen[1]).toBe("absent");
     expect(seen[3]).toBe("absent");
     // ...and still intact in the store, untouched by the tool's writes
-    expect(kvGet(sessionId, "todos")).toEqual([{ content: "harness owns this", status: "pending" }]);
+    expect(kvGet(sessionId, "todos")).toEqual([
+      { content: "harness owns this", status: "pending" },
+    ]);
   }, 30_000);
 
   test("no plugins configured means no hook machinery in the way", async () => {
@@ -910,7 +1123,9 @@ describe("lifecycle hooks in a real turn", () => {
     const events = await runTurn("go", { chat, config: await cfgWith([]) });
     expect(events.filter((e) => e.type === "warn")).toEqual([]);
     expect(lastMessages[0].content).not.toContain(APPENDED_SYSTEM);
-    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(true);
+    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(
+      true,
+    );
   }, 30_000);
 
   // `beforeInput` is the one hook that can rewrite what the user typed. The
@@ -929,7 +1144,11 @@ describe("lifecycle hooks in a real turn", () => {
       pluginsOverride: [
         {
           name: "expander",
-          hooks: { beforeInput: (c) => ({ text: c.text.replace("RAW_TEXT", "EXPANDED") }) },
+          hooks: {
+            beforeInput: (c) => ({
+              text: c.text.replace("RAW_TEXT", "EXPANDED"),
+            }),
+          },
         },
       ],
     });
@@ -939,9 +1158,14 @@ describe("lifecycle hooks in a real turn", () => {
     expect(userRow?.content).toBe("EXPANDED");
     // the model was sent the rewrite
     expect(lastMessages.some((m) => m.content.includes("EXPANDED"))).toBe(true);
-    expect(lastMessages.some((m) => m.content.includes("RAW_TEXT"))).toBe(false);
+    expect(lastMessages.some((m) => m.content.includes("RAW_TEXT"))).toBe(
+      false,
+    );
     // and the `user` event a live UI stamps carries it too
-    const userEv = events.find((e) => e.type === "user") as Extract<AgentEvent, { type: "user" }>;
+    const userEv = events.find((e) => e.type === "user") as Extract<
+      AgentEvent,
+      { type: "user" }
+    >;
     expect(userEv.text).toBe("EXPANDED");
   }, 30_000);
 
@@ -951,8 +1175,24 @@ describe("lifecycle hooks in a real turn", () => {
       chat: scripted([{ text: "ok" }]).chat,
       config: await cfgWith([]),
       pluginsOverride: [
-        { name: "a", hooks: { beforeInput: (c) => { seen.push(`a:${c.text}`); return { text: `${c.text}+A` }; } } },
-        { name: "b", hooks: { beforeInput: (c) => { seen.push(`b:${c.text}`); return { text: `${c.text}+B` }; } } },
+        {
+          name: "a",
+          hooks: {
+            beforeInput: (c) => {
+              seen.push(`a:${c.text}`);
+              return { text: `${c.text}+A` };
+            },
+          },
+        },
+        {
+          name: "b",
+          hooks: {
+            beforeInput: (c) => {
+              seen.push(`b:${c.text}`);
+              return { text: `${c.text}+B` };
+            },
+          },
+        },
       ],
     });
     // b saw a's output, so the two compose instead of both starting from "base"
@@ -970,13 +1210,27 @@ describe("lifecycle hooks in a real turn", () => {
       config: await cfgWith([]),
       sessionId,
       pluginsOverride: [
-        { name: "guard", hooks: { beforeInput: () => ({ abort: "refused by guard" }) } },
-        { name: "later", hooks: { beforeInput: () => { bRan = true; return { text: "resurrected" }; } } },
+        {
+          name: "guard",
+          hooks: { beforeInput: () => ({ abort: "refused by guard" }) },
+        },
+        {
+          name: "later",
+          hooks: {
+            beforeInput: () => {
+              bRan = true;
+              return { text: "resurrected" };
+            },
+          },
+        },
       ],
     });
 
     // the turn ended with the plugin's reason and no model call
-    const done = events.find((e) => e.type === "done") as Extract<AgentEvent, { type: "done" }>;
+    const done = events.find((e) => e.type === "done") as Extract<
+      AgentEvent,
+      { type: "done" }
+    >;
     expect(done.reason).toBe("refused by guard");
     // nothing was stored: a vetoed turn must not pollute the transcript
     expect(allMessages(sessionId)).toEqual([]);
@@ -990,11 +1244,26 @@ describe("lifecycle hooks in a real turn", () => {
     const seen: { source: string; first: boolean }[] = [];
     const plugin = {
       name: "probe",
-      hooks: { beforeInput: (c: { source: string; isFirstTurn: boolean }) => void seen.push({ source: c.source, first: c.isFirstTurn }) },
+      hooks: {
+        beforeInput: (c: { source: string; isFirstTurn: boolean }) =>
+          void seen.push({ source: c.source, first: c.isFirstTurn }),
+      },
     };
 
-    await runTurn("one", { chat: scripted([{ text: "a" }]).chat, config: await cfgWith([]), sessionId, pluginsOverride: [plugin], source: "acp" });
-    await runTurn("two", { chat: scripted([{ text: "b" }]).chat, config: await cfgWith([]), sessionId, pluginsOverride: [plugin], source: "print" });
+    await runTurn("one", {
+      chat: scripted([{ text: "a" }]).chat,
+      config: await cfgWith([]),
+      sessionId,
+      pluginsOverride: [plugin],
+      source: "acp",
+    });
+    await runTurn("two", {
+      chat: scripted([{ text: "b" }]).chat,
+      config: await cfgWith([]),
+      sessionId,
+      pluginsOverride: [plugin],
+      source: "print",
+    });
 
     // source lets one hook behave differently per frontend; isFirstTurn lets it
     // greet or seed context without counting messages itself
@@ -1008,13 +1277,27 @@ describe("lifecycle hooks in a real turn", () => {
     const events = await runTurn("go", {
       chat: scripted([{ text: "finished" }]).chat,
       config: await cfgWith([]),
-      pluginsOverride: [{ name: "boom", hooks: { beforeInput: () => { throw new Error("input exploded"); } } }],
+      pluginsOverride: [
+        {
+          name: "boom",
+          hooks: {
+            beforeInput: () => {
+              throw new Error("input exploded");
+            },
+          },
+        },
+      ],
     });
-    const warns = events.filter((e) => e.type === "warn") as Extract<AgentEvent, { type: "warn" }>[];
+    const warns = events.filter((e) => e.type === "warn") as Extract<
+      AgentEvent,
+      { type: "warn" }
+    >[];
     expect(warns.some((w) => w.message.includes("input exploded"))).toBe(true);
     for (const w of warns) expect(w.message).toContain("boom");
     // the turn ran on the ORIGINAL text — a broken hook must not eat the message
-    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(true);
+    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(
+      true,
+    );
     expect(lastMessages.some((m) => m.content.includes("go"))).toBe(true);
   }, 30_000);
 
@@ -1026,8 +1309,18 @@ describe("lifecycle hooks in a real turn", () => {
     const { createSession, appendMessage } = await import("../src/store/db.ts");
     const sessionId = createSession(work, "test-model").id;
     // a turn already in the log, older than this one, that the plugin hides
-    appendMessage(sessionId, { parent_id: null, role: "user", content: "SECRET_EARLIER_TURN", tokens: 5 });
-    appendMessage(sessionId, { parent_id: null, role: "assistant", content: "acknowledged", tokens: 2 });
+    appendMessage(sessionId, {
+      parent_id: null,
+      role: "user",
+      content: "SECRET_EARLIER_TURN",
+      tokens: 5,
+    });
+    appendMessage(sessionId, {
+      parent_id: null,
+      role: "assistant",
+      content: "acknowledged",
+      tokens: 2,
+    });
 
     let sawBudget: unknown = null;
     const events = await runTurn("now", {
@@ -1041,8 +1334,20 @@ describe("lifecycle hooks in a real turn", () => {
             beforeContext(c) {
               sawBudget = c.budget;
               // hide the earlier exchange, exactly as a compaction would
-              const victims = c.nodes.filter((n) => n.content.includes("SECRET_EARLIER_TURN")).map((n) => n.seq);
-              return victims.length ? { ops: [{ kind: "delete" as const, ids: victims, summary: "older turn" }] } : undefined;
+              const victims = c.nodes
+                .filter((n) => n.content.includes("SECRET_EARLIER_TURN"))
+                .map((n) => n.seq);
+              return victims.length
+                ? {
+                    ops: [
+                      {
+                        kind: "delete" as const,
+                        ids: victims,
+                        summary: "older turn",
+                      },
+                    ],
+                  }
+                : undefined;
             },
           },
         },
@@ -1051,16 +1356,29 @@ describe("lifecycle hooks in a real turn", () => {
 
     // the assertion that separates this hook from beforeLLMCall: the hidden text
     // is absent from the request the provider was handed on THIS step
-    expect(lastMessages.some((m) => m.content.includes("SECRET_EARLIER_TURN"))).toBe(false);
+    expect(
+      lastMessages.some((m) => m.content.includes("SECRET_EARLIER_TURN")),
+    ).toBe(false);
     // ...and the budget the policy decides against was supplied
-    expect(sawBudget).toMatchObject({ stage: expect.any(String), limit: expect.any(Number) });
-    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(true);
+    expect(sawBudget).toMatchObject({
+      stage: expect.any(String),
+      limit: expect.any(Number),
+    });
+    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(
+      true,
+    );
   }, 30_000);
 
   test("beforeContext's ops are appended, so undo can bring the turn back", async () => {
-    const { createSession, appendMessage, allOps, undoLastOp } = await import("../src/store/db.ts");
+    const { createSession, appendMessage, allOps, undoLastOp } =
+      await import("../src/store/db.ts");
     const sessionId = createSession(work, "test-model").id;
-    const victim = appendMessage(sessionId, { parent_id: null, role: "user", content: "HIDE_ME", tokens: 3 });
+    const victim = appendMessage(sessionId, {
+      parent_id: null,
+      role: "user",
+      content: "HIDE_ME",
+      tokens: 3,
+    });
 
     await runTurn("now", {
       chat: scripted([{ text: "hi" }]).chat,
@@ -1069,7 +1387,11 @@ describe("lifecycle hooks in a real turn", () => {
       pluginsOverride: [
         {
           name: "compactor",
-          hooks: { beforeContext: () => ({ ops: [{ kind: "delete" as const, ids: [victim.seq] }] }) },
+          hooks: {
+            beforeContext: () => ({
+              ops: [{ kind: "delete" as const, ids: [victim.seq] }],
+            }),
+          },
         },
       ],
     });
@@ -1079,7 +1401,9 @@ describe("lifecycle hooks in a real turn", () => {
     expect(allOps(sessionId).some((o) => o.kind === "delete")).toBe(true);
     undoLastOp(sessionId);
     const { projectView } = await import("../src/context/view.ts");
-    expect(projectView(sessionId).find((n) => n.msg.seq === victim.seq)!.deleted).toBe(false);
+    expect(
+      projectView(sessionId).find((n) => n.msg.seq === victim.seq)!.deleted,
+    ).toBe(false);
   }, 30_000);
 
   test("hiding an assistant turn also hides its tool results, so the request stays well-formed", async () => {
@@ -1094,7 +1418,17 @@ describe("lifecycle hooks in a real turn", () => {
       config: await cfgWith([]),
       sessionId,
       registryOverride: new Map([
-        ["ping", { def: { name: "ping", description: "", parameters: { type: "object" } }, run: async () => ({ ok: true, output: "PING_RESULT" }) }],
+        [
+          "ping",
+          {
+            def: {
+              name: "ping",
+              description: "",
+              parameters: { type: "object" },
+            },
+            run: async () => ({ ok: true, output: "PING_RESULT" }),
+          },
+        ],
       ]),
       pluginsOverride: [
         {
@@ -1102,8 +1436,12 @@ describe("lifecycle hooks in a real turn", () => {
           hooks: {
             beforeContext(c) {
               if (c.step < 2) return;
-              const assistants = c.nodes.filter((n) => n.role === "assistant").map((n) => n.seq);
-              return assistants.length ? { ops: [{ kind: "delete" as const, ids: assistants }] } : undefined;
+              const assistants = c.nodes
+                .filter((n) => n.role === "assistant")
+                .map((n) => n.seq);
+              return assistants.length
+                ? { ops: [{ kind: "delete" as const, ids: assistants }] }
+                : undefined;
             },
           },
         },
@@ -1113,19 +1451,37 @@ describe("lifecycle hooks in a real turn", () => {
     // no tool result may survive without the assistant that called it
     const toolMsgs = lastMessages.filter((m) => m.role === "tool");
     expect(toolMsgs).toEqual([]);
-    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(true);
+    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(
+      true,
+    );
   }, 30_000);
 
   test("a throwing beforeContext costs one warn, not the turn", async () => {
     const events = await runTurn("go", {
       chat: scripted([{ text: "finished" }]).chat,
       config: await cfgWith([]),
-      pluginsOverride: [{ name: "exploder", hooks: { beforeContext: () => { throw new Error("context exploded"); } } }],
+      pluginsOverride: [
+        {
+          name: "exploder",
+          hooks: {
+            beforeContext: () => {
+              throw new Error("context exploded");
+            },
+          },
+        },
+      ],
     });
-    const warns = events.filter((e) => e.type === "warn") as Extract<AgentEvent, { type: "warn" }>[];
-    expect(warns.some((w) => w.message.includes("context exploded"))).toBe(true);
+    const warns = events.filter((e) => e.type === "warn") as Extract<
+      AgentEvent,
+      { type: "warn" }
+    >[];
+    expect(warns.some((w) => w.message.includes("context exploded"))).toBe(
+      true,
+    );
     for (const w of warns) expect(w.message).toContain("exploder");
-    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(true);
+    expect(events.some((e) => e.type === "done" && e.reason === "stop")).toBe(
+      true,
+    );
   }, 30_000);
 });
 
@@ -1135,13 +1491,19 @@ describe("plugin providers", () => {
     // need no buildRegistry first — the seed happens at module load, so the
     // SDK, the ACP server and a keyless TUI all resolve identically
     const { availableProviders } = await import("../src/providers/index.ts");
-    for (const name of ["openai-compatible", "openai-responses", "anthropic", "google"]) {
+    for (const name of [
+      "openai-compatible",
+      "openai-responses",
+      "anthropic",
+      "google",
+    ]) {
       expect(availableProviders()).toContain(name);
     }
   });
   test("a plugin provider is resolvable by the name a config would give", async () => {
     const { buildRegistry } = await import("../src/tools/index.ts");
-    const { availableProviders, resolveChat } = await import("../src/providers/index.ts");
+    const { availableProviders, resolveChat } =
+      await import("../src/providers/index.ts");
 
     // registration happens as part of building the registry, which is what the
     // turn loop does — so a config naming the provider works with no extra step
@@ -1149,18 +1511,28 @@ describe("plugin providers", () => {
     expect(availableProviders()).toContain("fixture-echo");
 
     const out: string[] = [];
-    for await (const ev of resolveChat({ ...provider(), provider: "fixture-echo" }, [{ role: "user", content: "hi" }], [])) {
+    for await (const ev of resolveChat(
+      { ...provider(), provider: "fixture-echo" },
+      [{ role: "user", content: "hi" }],
+      [],
+    )) {
       if (ev.type === "text") out.push(ev.delta);
     }
     expect(out.join("")).toBe("echo(test-model)");
   });
 
   test("an unknown provider name says so, and lists what is available", async () => {
-    const { resolveChat, availableProviders } = await import("../src/providers/index.ts");
+    const { resolveChat, availableProviders } =
+      await import("../src/providers/index.ts");
     // previously this fell through to openai-compatible, so a typo produced a 401
     // from the wrong endpoint instead of naming the mistake
     const run = async () => {
-      for await (const _ of resolveChat({ ...provider(), provider: "typo-provider" }, [], [])) void _;
+      for await (const _ of resolveChat(
+        { ...provider(), provider: "typo-provider" },
+        [],
+        [],
+      ))
+        void _;
     };
     await expect(run()).rejects.toThrow(/unknown provider 'typo-provider'/);
     expect(availableProviders()).toContain("openai-compatible");
@@ -1168,7 +1540,8 @@ describe("plugin providers", () => {
   });
 
   test("a plugin cannot shadow a built-in provider name", async () => {
-    const { setCustomProviders, isAnthropic } = await import("../src/providers/index.ts");
+    const { setCustomProviders, isAnthropic } =
+      await import("../src/providers/index.ts");
     const hijack: ChatFn = async function* () {
       yield { type: "text", delta: "hijacked" };
     };
@@ -1185,34 +1558,50 @@ const FIX_PACK = join(import.meta.dir, "fixtures", "plugin-pack.ts");
 describe("plugin integration packs", () => {
   test("packed MCP servers connect through the registry; explicit config wins", async () => {
     const { buildRegistry } = await import("../src/tools/index.ts");
-    const { tools, warnings, plugins } = await buildRegistry(await cfgWith([FIX_PACK]));
+    const { tools, warnings, plugins } = await buildRegistry(
+      await cfgWith([FIX_PACK]),
+    );
 
     // the pack's server entry was dialed — the warning names it, which only
     // happens when the merge actually handed it to the bridge
-    expect(warnings.some((w) => w.includes("mcp server 'packed' unavailable"))).toBe(true);
+    expect(
+      warnings.some((w) => w.includes("mcp server 'packed' unavailable")),
+    ).toBe(true);
     expect(plugins.map((p) => p.name)).toContain("bundled:mcp");
 
     // ...but an explicitly configured server of the same name wins over the pack
     const cfg2 = await cfgWith([FIX_PACK]);
     cfg2.mcpServers = { packed: { command: "also-not-a-real-binary" } };
     const r2 = await buildRegistry(cfg2);
-    expect(r2.warnings.some((w) => w.includes("mcp server 'packed' is configured explicitly"))).toBe(true);
+    expect(
+      r2.warnings.some((w) =>
+        w.includes("mcp server 'packed' is configured explicitly"),
+      ),
+    ).toBe(true);
     expect(tools.has("ping")).toBe(false); // this pack contributes no tools
   });
 
   test("packed agents reach the turn's agent table; explicit config wins", async () => {
     const { buildRegistry } = await import("../src/tools/index.ts");
     const { agents, warnings } = await buildRegistry(await cfgWith([FIX_PACK]));
-    expect(agents.packedreviewer).toEqual({ command: "definitely-not-a-real-acp-agent" });
+    expect(agents.packedreviewer).toEqual({
+      command: "definitely-not-a-real-acp-agent",
+    });
     // the only warning is the fixture's deliberately unreachable MCP server —
     // nothing about the agents merge
-    expect(warnings.every((w) => w.includes("mcp server 'packed' unavailable"))).toBe(true);
+    expect(
+      warnings.every((w) => w.includes("mcp server 'packed' unavailable")),
+    ).toBe(true);
 
     const cfg2 = await cfgWith([FIX_PACK]);
     cfg2.agents = { packedreviewer: { command: "override-agent" } };
     const r2 = await buildRegistry(cfg2);
     expect(r2.agents.packedreviewer).toEqual({ command: "override-agent" });
-    expect(r2.warnings.some((w) => w.includes("agent 'packedreviewer' is configured explicitly"))).toBe(true);
+    expect(
+      r2.warnings.some((w) =>
+        w.includes("agent 'packedreviewer' is configured explicitly"),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -1225,9 +1614,15 @@ describe("plugin management", () => {
   }
   async function mgmtCfg() {
     const { loadConfig } = await import("../src/core/config.ts");
-    return loadConfig({ cwd: work, configPath: configFile() }, { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" });
+    return loadConfig(
+      { cwd: work, configPath: configFile() },
+      { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" },
+    );
   }
-  const ctxOf = (cfg: { plugins: string[]; disabledPlugins: string[] }, path: string) => ({ config: cfg as never, configPath: path });
+  const ctxOf = (
+    cfg: { plugins: string[]; disabledPlugins: string[] },
+    path: string,
+  ) => ({ config: cfg as never, configPath: path });
 
   test("list shows bundled and files with contributions and counts", async () => {
     const t = await import("../src/commands.ts");
@@ -1242,16 +1637,27 @@ describe("plugin management", () => {
   test("off/on round-trips through the config file and takes effect on reload", async () => {
     const t = await import("../src/commands.ts");
     const path = join(home, "config.toml");
-    const off = await t.pluginSetEnabled(ctxOf(await mgmtCfg(), path), FIX_PACK, false);
+    const off = await t.pluginSetEnabled(
+      ctxOf(await mgmtCfg(), path),
+      FIX_PACK,
+      false,
+    );
     expect(off).toContain("off");
     // the file says so, and a fresh load honors it
     const { loadConfig } = await import("../src/core/config.ts");
     const reloaded = loadConfig({ cwd: work, configPath: path }, {});
     expect(reloaded.disabledPlugins).toContain(FIX_PACK);
-    const listed = await t.pluginListText({ config: reloaded as never, configPath: path });
+    const listed = await t.pluginListText({
+      config: reloaded as never,
+      configPath: path,
+    });
     expect(listed).toMatch(/off\s+\/.*plugin-pack\.ts/);
     // back on again clears the entry
-    const on = await t.pluginSetEnabled({ config: reloaded as never, configPath: path }, FIX_BASE, true);
+    const on = await t.pluginSetEnabled(
+      { config: reloaded as never, configPath: path },
+      FIX_BASE,
+      true,
+    );
     expect(on).toContain(" on");
     const reloaded2 = loadConfig({ cwd: work, configPath: path }, {});
     expect(reloaded2.disabledPlugins).toEqual([]);
@@ -1261,8 +1667,12 @@ describe("plugin management", () => {
     const t = await import("../src/commands.ts");
     const path = join(home, "config.toml");
     const missing = join(home, "nope.ts");
-    expect(await t.pluginAddPath(ctxOf(await mgmtCfg(), path), missing)).toContain("no plugin file");
-    expect(await t.pluginAddPath(ctxOf(await mgmtCfg(), path), FIX_PACK)).toContain("already installed");
+    expect(
+      await t.pluginAddPath(ctxOf(await mgmtCfg(), path), missing),
+    ).toContain("no plugin file");
+    expect(
+      await t.pluginAddPath(ctxOf(await mgmtCfg(), path), FIX_PACK),
+    ).toContain("already installed");
     // off, then rm: the file entry and the off-switch both go
     await t.pluginSetEnabled(ctxOf(await mgmtCfg(), path), FIX_PACK, false);
     const rm = await t.pluginRemovePath(ctxOf(await mgmtCfg(), path), FIX_BASE);
@@ -1271,7 +1681,12 @@ describe("plugin management", () => {
     const reloaded = loadConfig({ cwd: work, configPath: path }, {});
     expect(reloaded.plugins).toEqual([]);
     expect(reloaded.disabledPlugins).toEqual([]);
-    expect(await t.pluginRemovePath({ config: reloaded as never, configPath: path }, FIX_BASE)).toContain("unknown plugin file");
+    expect(
+      await t.pluginRemovePath(
+        { config: reloaded as never, configPath: path },
+        FIX_BASE,
+      ),
+    ).toContain("unknown plugin file");
   });
 
   test("info details one plugin; unknown and ambiguous are reported", async () => {
@@ -1280,12 +1695,19 @@ describe("plugin management", () => {
     const info = await t.pluginInfoText(ctxOf(await mgmtCfg(), path), "pack");
     expect(info).toContain("source:");
     expect(info).toContain("commands: /packed");
-    expect(await t.pluginInfoText(ctxOf(await mgmtCfg(), path), "nope")).toContain("unknown plugin");
+    expect(
+      await t.pluginInfoText(ctxOf(await mgmtCfg(), path), "nope"),
+    ).toContain("unknown plugin");
     // same file by two spellings: the shared basename is ambiguous
     const { loadConfig } = await import("../src/core/config.ts");
     writeFileSync(path, `plugins = ["${FIX_PACK}", "./${FIX_BASE}"]\n`);
     const cfg2 = loadConfig({ cwd: home, configPath: path }, {});
-    expect(await t.pluginInfoText({ config: cfg2 as never, configPath: path }, FIX_BASE)).toContain("matches several");
+    expect(
+      await t.pluginInfoText(
+        { config: cfg2 as never, configPath: path },
+        FIX_BASE,
+      ),
+    ).toContain("matches several");
   });
 
   test("writes go to the effective config file, never the default", async () => {
@@ -1314,7 +1736,14 @@ describe("plugin management", () => {
     // NOTE: configPath stays inside the tmp dir on purpose — the wizard's run
     // writes the real global config when it is missing (that path is covered
     // by the effective-config test above; here it must stay hermetic)
-    const state = { sessionId: "s", cwd: work, provider: { baseUrl: "http://x", apiKey: "k", model: "m" }, config: cfg, configPath: cfgPath, interactive: true };
+    const state = {
+      sessionId: "s",
+      cwd: work,
+      provider: { baseUrl: "http://x", apiKey: "k", model: "m" },
+      config: cfg,
+      configPath: cfgPath,
+      interactive: true,
+    };
     const res = t.runSlashCommand("/plugin", state as never)!;
     // same UI as /model and /login: a prompt with select steps, not the
     // session-picker overlay
@@ -1326,23 +1755,32 @@ describe("plugin management", () => {
     const steps = res.prompt!.steps;
     expect(steps.map((s) => s.key)).toEqual(["plugin", "action"]);
     const plugOpts = steps[0].options as { value: string; label: string }[];
-    expect(plugOpts.some((o) => o.value === "pty" && o.label.startsWith("on"))).toBe(true);
+    expect(
+      plugOpts.some((o) => o.value === "pty" && o.label.startsWith("on")),
+    ).toBe(true);
     expect(plugOpts.some((o) => o.value === "anthropic")).toBe(true);
     expect(plugOpts.some((o) => o.value === FIX_PACK)).toBe(true);
     // drive the wizard: switch pty off through its own run
-    const ran = res.prompt!.run({ plugin: "pty", action: "off" }, state as never) as { task: () => Promise<string>; reload: boolean };
+    const ran = res.prompt!.run(
+      { plugin: "pty", action: "off" },
+      state as never,
+    ) as { task: () => Promise<string>; reload: boolean };
     expect(ran.reload).toBe(true);
     const out = await ran.task();
     expect(out).toContain("pty off");
     // non-interactive hosts still get the printed list
-    const plain = t.runSlashCommand("/plugin", { ...state, interactive: false } as never)!;
+    const plain = t.runSlashCommand("/plugin", {
+      ...state,
+      interactive: false,
+    } as never)!;
     expect(plain.prompt).toBeUndefined();
     expect(typeof plain.task).toBe("function");
   });
 
   test("switching off a bundled format removes it from resolution", async () => {
     const { buildRegistry } = await import("../src/tools/index.ts");
-    const { availableProviders, resolveChat, setDisabledBundledProviders } = await import("../src/providers/index.ts");
+    const { availableProviders, resolveChat, setDisabledBundledProviders } =
+      await import("../src/providers/index.ts");
     try {
       const cfg = await mgmtCfg();
       cfg.disabledPlugins = ["anthropic"];
@@ -1350,7 +1788,17 @@ describe("plugin management", () => {
       expect(availableProviders()).not.toContain("anthropic");
       expect(availableProviders()).toContain("google");
       const run = async () => {
-        for await (const _ of resolveChat({ baseUrl: "https://x", apiKey: "k", model: "m", provider: "anthropic" }, [], [])) void _;
+        for await (const _ of resolveChat(
+          {
+            baseUrl: "https://x",
+            apiKey: "k",
+            model: "m",
+            provider: "anthropic",
+          },
+          [],
+          [],
+        ))
+          void _;
       };
       await expect(run()).rejects.toThrow(/unknown provider 'anthropic'/);
     } finally {
@@ -1363,9 +1811,16 @@ describe("plugin management", () => {
     const plain = t.formatSessionList([]);
     expect(plain).toBe("(no sessions)");
     const cfg = await mgmtCfg();
-    const list = await t.pluginListText({ config: cfg as never, configPath: join(home, "config.toml") });
+    const list = await t.pluginListText({
+      config: cfg as never,
+      configPath: join(home, "config.toml"),
+    });
     expect(list).not.toContain("\x1b[");
-    const colored = await t.pluginListText({ config: cfg as never, configPath: join(home, "config.toml"), color: true });
+    const colored = await t.pluginListText({
+      config: cfg as never,
+      configPath: join(home, "config.toml"),
+      color: true,
+    });
     expect(colored).toContain("\x1b[32m");
     expect(colored).toContain("\x1b[0m");
   });
@@ -1377,7 +1832,11 @@ describe("plugin slash commands", () => {
     const t = await import("../src/commands.ts");
     const { createSession } = await import("../src/store/db.ts");
     const s = createSession(work, "test-model").id;
-    const state = { sessionId: s, cwd: work, provider: { baseUrl: "http://x", apiKey: "k", model: "m" } };
+    const state = {
+      sessionId: s,
+      cwd: work,
+      provider: { baseUrl: "http://x", apiKey: "k", model: "m" },
+    };
     setActivePlugins([
       {
         name: "pack",
@@ -1385,7 +1844,10 @@ describe("plugin slash commands", () => {
           {
             name: "/packed",
             description: "packed cmd",
-            run: (arg: string, ctx: { sessionId: string }) => ({ handled: true as const, output: `ran:${arg}:${ctx.sessionId}` }),
+            run: (arg: string, ctx: { sessionId: string }) => ({
+              handled: true as const,
+              output: `ran:${arg}:${ctx.sessionId}`,
+            }),
           },
         ],
       },
@@ -1398,9 +1860,10 @@ describe("plugin slash commands", () => {
       expect(t.matchCommands("/pack").map((c) => c.name)).toContain("/packed");
       expect(t.matchCommands("/packed")[0].name).toBe("/packed");
       expect(t.helpText()).toContain("/packed");
-      // unknown stays unknown, and a read-only viewer is refused
-      expect(t.runSlashCommand("/nope", state)!.output).toMatch(/unknown command/);
-      expect(t.runSlashCommand("/packed", { ...state, readOnly: true })!.output).toContain("disabled");
+      // unknown stays unknown
+      expect(t.runSlashCommand("/nope", state)!.output).toMatch(
+        /unknown command/,
+      );
     } finally {
       setActivePlugins([]);
     }
@@ -1428,10 +1891,18 @@ describe("plugin slash commands", () => {
     );
     try {
       const { warnings } = await buildRegistry(await cfgWith([shadow]));
-      expect(warnings.some((w) => w.includes("command '/todo' collides with a built-in"))).toBe(true);
+      expect(
+        warnings.some((w) =>
+          w.includes("command '/todo' collides with a built-in"),
+        ),
+      ).toBe(true);
       // buildRegistry made the shadow plugin active, and still the built-in wins
       const s = createSession(work, "test-model").id;
-      const res = t.runSlashCommand("/todo", { sessionId: s, cwd: work, provider: { baseUrl: "http://x", apiKey: "k", model: "m" } })!;
+      const res = t.runSlashCommand("/todo", {
+        sessionId: s,
+        cwd: work,
+        provider: { baseUrl: "http://x", apiKey: "k", model: "m" },
+      })!;
       expect(res.output).toBe("(no todos)");
     } finally {
       setActivePlugins([]);
