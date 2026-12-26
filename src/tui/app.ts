@@ -62,6 +62,7 @@ import { abortTurn, adoptTurnController } from "../loop/steer.ts";
 import {
   abortRemote,
   attachRemote,
+  closeOwner,
   detachRemote,
   ownerReload,
   registerUiBridge,
@@ -1441,7 +1442,12 @@ export async function startTui(
             .then(async () => {
               const started = await ownerReload().catch(() => false);
               if (!started) return;
-              await waitOwnerReload().catch(() => false);
+              // false means the swap is deferred behind a running turn (or
+              // failed): the current link stays valid, so re-subscribing on it
+              // is pointless — the swap will close it and the reconnect path
+              // re-subscribes on the new owner.
+              const swapped = await waitOwnerReload().catch(() => false);
+              if (!swapped) return;
               if (state.sessionId)
                 await resubscribeRemote(state.sessionId).catch(() => {});
             })
@@ -2705,6 +2711,16 @@ export async function startTui(
       void import("../tools/index.ts")
         .then((m) => m.beginClientShutdown())
         .catch(() => {}); // shutdown rejects routinely (MCP close, plugin hook) — never surface as "internal error"
+    } catch {}
+    // Drop this window's link to the owner daemon. `subscribeSession` HOLDS that
+    // socket (a ref, so a streaming client keeps the loop alive) and nothing on
+    // the exit path released it: the socket stayed referenced, the event loop
+    // never drained, and every quit ended in the 5 s backstop below — reporting
+    // a stuck plugin hook / pty / LSP child when none were stuck. Closing the
+    // connection is what the OS would do at exit anyway; the daemon treats a
+    // dropped connection as a closed window and keeps running its turns.
+    try {
+      closeOwner();
     } catch {}
     try {
       if (state.sessionId) unpinSession(state.sessionId);

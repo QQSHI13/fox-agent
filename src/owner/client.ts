@@ -29,6 +29,9 @@ const RELOAD_WAIT_MS = 45_000;
 /** One cached link per socket path: every client call shares it. */
 const links = new Map<string, Link>();
 
+/** One in-flight connect/spawn per socket path: concurrent callers share it. */
+const connecting = new Map<string, Promise<Link | null>>();
+
 /**
  * Interactive bridges registered by session, so a `ui` REQUEST from the owner
  * daemon (a tool asking the user a question mid-turn) can be answered by THIS
@@ -106,8 +109,27 @@ export async function liveOwnerLink(
   if (cached) links.delete(sockPath);
   const once = await connectOnce(sockPath);
   if (!once) return null;
-  links.set(sockPath, once.link);
-  return once.link;
+  return adoptLink(sockPath, once.link);
+}
+
+/**
+ * Make `link` the one cached link for `sockPath`.
+ *
+ * Two callers can dial the same socket at once (a cold daemon, a reconnect
+ * racing a pool call). Only one link may survive: the loser used to be left
+ * connected but unreachable from `links`, so `closeOwner()` could not close it
+ * and a subscription holding it kept the process's event loop alive forever.
+ */
+function adoptLink(sockPath: string, link: Link): Link {
+  const existing = links.get(sockPath);
+  if (existing && existing !== link && !existing.closed) {
+    try {
+      link.sock.destroy();
+    } catch {}
+    return existing;
+  }
+  links.set(sockPath, link);
+  return link;
 }
 
 /** Close the cached owner link (process teardown, tests). */
@@ -207,12 +229,25 @@ async function connect(sockPath: string): Promise<Link | null> {
   // would make every test connection ask a healthy owner to swap itself.
   if (canSelfExec() && first.build && first.build !== daemonBuildId()) {
     const res = (await first.link.request({ method: "reload" }, 5_000)) as
-      { reloaded?: boolean } | undefined;
+      { reloaded?: boolean; deferred?: boolean } | undefined;
     if (res?.reloaded === true) {
-      try {
-        first.link.sock.destroy();
-      } catch {}
-      return waitForReloadedOwner(sockPath);
+      // A reload asked while a turn is running is DEFERRED, not in flight: the
+      // daemon swaps only once its turns drain. An accepted swap writes the
+      // `starting` marker before it ACKs, so a marker that is not `starting`
+      // means the swap is still pending (`deferred` spells that out; the marker
+      // check also covers an old daemon that predates the flag). Waiting on the
+      // marker here used to see none and give up at once, turning a busy — but
+      // healthy — owner into "no owner daemon to subscribe to". Keep the live
+      // link; when the swap finally happens it closes and the holder reconnects.
+      const m = ownerReloadMarker();
+      const swapping =
+        res.deferred !== true && m?.phase === "starting" && pidAlive(m.pid);
+      if (swapping) {
+        try {
+          first.link.sock.destroy();
+        } catch {}
+        return waitForReloadedOwner(sockPath);
+      }
     }
   }
   return first.link;
@@ -231,11 +266,24 @@ export async function connectOrSpawnOwner(
   if (cached && !cached.closed) return cached;
   if (cached) links.delete(sockPath);
 
+  // Single-flight per socket path. Two callers dialing a cold daemon at once
+  // (the TUI's session attach + the MCP pool's warm call) used to each open
+  // their OWN link and spawn their own daemon; only the last link landed in
+  // `links`, the other leaked — connected, and held by whoever subscribed on
+  // it. `closeOwner()` could not reach that orphan, so its ref kept the event
+  // loop alive after exit and every quit hit the 5 s shutdown backstop.
+  const inFlight = connecting.get(sockPath);
+  if (inFlight) return inFlight;
+  const attempt = connectOrSpawnOnce(sockPath).finally(() => {
+    if (connecting.get(sockPath) === attempt) connecting.delete(sockPath);
+  });
+  connecting.set(sockPath, attempt);
+  return attempt;
+}
+
+async function connectOrSpawnOnce(sockPath: string): Promise<Link | null> {
   const hit = await connect(sockPath);
-  if (hit) {
-    links.set(sockPath, hit);
-    return hit;
-  }
+  if (hit) return adoptLink(sockPath, hit);
 
   // A daemon may be mid-reload (drain → unlink → execve). Its marker goes down
   // before the socket disappears, so a client that finds no socket checks the
@@ -249,10 +297,7 @@ export async function connectOrSpawnOwner(
     while (Date.now() < deadline) {
       await Bun.sleep(25);
       const c = await connect(sockPath);
-      if (c) {
-        links.set(sockPath, c);
-        return c;
-      }
+      if (c) return adoptLink(sockPath, c);
       // the reload failed (execve threw, or the new binary exited): stop
       // waiting and fall through to the spawn path rather than hang 45 s
       const now = ownerReloadMarker();
@@ -282,10 +327,7 @@ export async function connectOrSpawnOwner(
     await Bun.sleep(25);
     if (!existsSync(sockPath)) continue;
     const c = await connect(sockPath);
-    if (c) {
-      links.set(sockPath, c);
-      return c;
-    }
+    if (c) return adoptLink(sockPath, c);
   }
   return null;
 }
@@ -333,6 +375,12 @@ export async function ownerReload(
 export async function waitOwnerReload(
   sockPath = ownerSocketPath(),
 ): Promise<boolean> {
+  // No `starting` marker means no swap is in flight: the reload was deferred
+  // behind a running turn (or already finished). Waiting would either fail at
+  // once or hand back a link to the OLD daemon; report false so the caller
+  // knows the swap has not happened yet.
+  const m = ownerReloadMarker();
+  if (!m || m.phase !== "starting" || !pidAlive(m.pid)) return false;
   const link = await waitForReloadedOwner(sockPath);
   if (!link) return false;
   const prev = links.get(sockPath);
