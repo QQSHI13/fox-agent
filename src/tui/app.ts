@@ -279,15 +279,25 @@ interface TuiState {
   H: number;
   items: Item[];
   streamText: string | null;
+  /**
+   * The seq the in-flight streaming tail WILL get once its assistant node is
+   * appended — predicted as last-persisted-seq + 1 (appendMessage assigns
+   * MAX(seq)+1). Lets the streaming tail show its [N] marker live, matching the
+   * settled item it becomes. -1 = not streaming / no prediction.
+   */
   streamSeq: number;
+  /** input buffer; lit chars are literal newlines */
   buf: Ch[];
+  /** cursor index into buf */
   cur: number;
+  /** The anchored end of an input selection; the caret is the moving end. */
   inSelAnchor: number | null;
   busy: boolean;
   frameIdx: number;
   startedAt: number;
   flashMsg: string;
   flashUntil: number;
+  /** last-seen running tool name for the busy label ("thinking — exec") */
   busyMsg: string | null;
   hintSel: number;
   stick: boolean;
@@ -295,17 +305,69 @@ interface TuiState {
   ac: AbortController | null;
   exiting: boolean;
   exitCode: number;
+  /** the read-only viewer's live-status poll (created in run(), cleared here) */
   mirrorTimer: ReturnType<typeof setInterval> | null;
   mirrorWatcher: FSWatcher | null;
   mirrorDebounce: ReturnType<typeof setTimeout> | null;
   finish: (() => void) | null;
+  /**
+   * The think item the current reasoning stream is writing into, or null.
+   *
+   * Reasoning deltas have no step id, so without this they merged into
+   * whatever think item happened to be last — including one from before a
+   * tool ran, or a collapsed one replayed from a previous turn. The seal
+   * breaks exactly where a step breaks: any tool event or steered line clears
+   * it, so thinking between tool calls always starts its own visible block.
+   */
   liveThink: Item | null;
+  /**
+   * Persistent expand mode from ctrl+t: true = "unfold all" (new thinking and
+   * tool results arrive expanded), false = "fold all" (they arrive collapsed),
+   * null = untouched defaults. Without this, ctrl+t only mutated the items
+   * that existed at press time — fold-all, then every new tool body expanded
+   * itself again and unfold-all left new thinking collapsed, so the toggle
+   * appeared to keep losing.
+   */
   expandMode: boolean | null;
+  // provider-reported usage for the CURRENT turn's last step (real numbers,
+  // not estimates) — the only token figure the status bar is willing to show
   lastPromptTokens: number;
   hitTotals: { id: string; prompt: number; cached: number } | null;
+  /** a read-only viewer's mirror of the owner's live status (see the poll in
+   *  run()); local `busy` stays false so the viewer can still type/queue */
   remoteBusy: boolean;
+  /**
+   * Bumped whenever any item's rendered ROW COUNT could change, which is the
+   * validity key for layout's pass-1 memo (`FrameInput.countCache`).
+   *
+   * Both write paths feed it: `touch()` marks one item re-rendered, and
+   * `bumpItems()` marks the list reshaped. Everything that can move a row count
+   * goes through one of the two — an append, a reconcile, an expand/collapse, a
+   * ctx op, a session rebuild. Theme and highlight deliberately do NOT bump it:
+   * they recolour rows without changing how many there are, and that is exactly
+   * why a streamed token (which bumps neither) can reuse the counts.
+   */
   countRev: number;
+  /**
+   * How many visual rows the input currently wraps to.
+   *
+   * The ONE piece of dock state the transcript frame legitimately depends on: a
+   * taller input box shrinks the viewport. Keying the frame on `bufV` directly
+   * would make every keystroke re-derive it, and that derive calls `countRows`,
+   * which walks the whole session.
+   *
+   * As a computed with value equality, typing inside an already-wrapped line
+   * recomputes this (a cached layout read), gets the same row count, and STOPS.
+   * The expensive frame never runs. That is O(1) instead of O(session) per
+   * keystroke — the whole point of this rewrite.
+   */
   inputRowsV: ReturnType<typeof computed<number>>;
+  /**
+   * True while a region paint is running. The stray-output swallow invalidates
+   * the row-hash diff so the next flush repaints over a scribble — but a plugin
+   * that writes to stdout on every paint would re-arm the loop from inside a
+   * paint and spin. Inside a paint, the invalidation alone is enough.
+   */
   inPaint: boolean;
   dirty: boolean;
   paintTimer: ReturnType<typeof setTimeout> | null;
@@ -313,18 +375,46 @@ interface TuiState {
   lastTickAt: number;
   microPending: boolean;
   inputMod: InputModule;
+  /**
+   * A press is only a click once the button comes back up in the same place.
+   *
+   * `?1000h` alone reported presses and nothing else, so the thinking box
+   * toggled on button-down — it "collapsed on first touch, not loosen touch",
+   * and any attempt to drag across it flipped it instead of selecting. Holding
+   * the press here and acting on release fixes both halves: the toggle happens
+   * on release, and a release somewhere else is a drag, which never toggles.
+   */
   press: PressState | null;
   selA: Anchor | null;
   selB: Anchor | null;
+  /** last pointer position seen (any button/wheel event) — keyboard page keys,
+   *  which carry no position of their own, route by where the pointer sits */
   lastMouse: { x: number; y: number; };
+  /**
+   * The session overlay, or null when there is no modal up.
+   *
+   * This is the TUI's only modal: while it is set, `onKey` hands every keystroke
+   * to it before the input buffer sees anything, and `paint` draws it over the
+   * transcript. Nothing else in the app has to know it exists — the transcript,
+   * the turn loop and a streaming response all keep running underneath, which is
+   * deliberate: opening the list mid-turn must not interrupt the turn.
+   */
   overlay: Picker | null;
+  // session overlay scope: this directory vs everywhere
   sessAllDirs: boolean;
   promptHandler: ((a: Record<string, string>) => unknown) | null;
   banner: string | null;
+  /** set by run() once the quarantine is installed; gracefulExit replays it */
   restoreOutputRef: (() => void) | null;
   lastPublishAt: number;
   cmdOut: string[] | null;
   paintScheduled: boolean;
+  /**
+   * The frame ON SCREEN. paint() computes a fresh one each pass and stamps the
+   * grid from it; every hit-test (click, scrub, select) reads THIS object —
+   * never rebuilds. One source of truth, so a click can't drift off the pixels
+   * the way separate recomputation allowed.
+   */
   painted: Frame | null;
   /** the transcript view the painted Frame was computed from */
   paintedSource: TranscriptSource<Item> | null;
@@ -336,6 +426,7 @@ interface TuiState {
   nextCaret: { x: number; y: number } | null;
   regionsLive: boolean;
   resizing: boolean;
+  /** themeName() the current styles were built from */
   paintedTheme: string;
   lastSpinAt: number;
 }
@@ -435,14 +526,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     overlay: screen.createPlane("overlay", 30),
     status: screen.createPlane("status", 40),
   };
-  // Plugin regions: one plane per region, clipped to the rect the region
-  // declares, so a plugin physically cannot paint outside it. Resolved per
-  // statsRev() (the same live-swap cadence as statusBarSlots — /reload bumps
-  // the stats signal), so a plugin added or removed at runtime takes effect
-  // without a restart.
-  
-  
-  
   const regionWarned = new Set<string>();
   /** one effect per plugin region, disposed when the region goes away */
   const pluginRegionEffects = new Map<string, Disposable>();
@@ -560,82 +643,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   
 
   // ---- state ----
-  
-  
-  /**
-   * The seq the in-flight streaming tail WILL get once its assistant node is
-   * appended — predicted as last-persisted-seq + 1 (appendMessage assigns
-   * MAX(seq)+1). Lets the streaming tail show its [N] marker live, matching the
-   * settled item it becomes. -1 = not streaming / no prediction.
-   */
-  
-  /**
-   * Whether the current step's assistant marker has been spent.
-   *
-   * A reply is flushed into a SEPARATE md item at every tool boundary, so one
-   * step can produce several fragments. The store holds ONE assistant node per
-   * step, so the live view must too: the first fragment wears the chip, later
-   * fragments of the same step are continuations (no chip). Without this every
-   * fragment wore the same [N] — the 'repeated marker' report — and the chips
-   * collapsed to one only when refresh() rebuilt from the store at end of turn.
-   */
-   // input buffer; lit chars are literal newlines
-   // cursor index into buf
-  /** The anchored end of an input selection; the caret is the moving end. */
-  
   /** Max visual rows the input dock flexes to before scrolling. */
   const INPUT_MAX_ROWS = 8;
-  
-  
-  
-  
-  
-  /** last-seen running tool name for the busy label ("thinking — exec") */
-  
-  
-  
-  
-  
-  // exit is cooperative: gracefulExit resolves run()'s promise so startTui
-  // returns normally and the caller can clean up tools
-  
-  
-  /** the read-only viewer's live-status poll (created in run(), cleared here) */
-  
-  
   const queued: { raw: string; lit: boolean }[] = [];
-  /**
-   * The think item the current reasoning stream is writing into, or null.
-   *
-   * Reasoning deltas have no step id, so without this they merged into
-   * whatever think item happened to be last — including one from before a
-   * tool ran, or a collapsed one replayed from a previous turn. The seal
-   * breaks exactly where a step breaks: any tool event or steered line clears
-   * it, so thinking between tool calls always starts its own visible block.
-   */
-  
   const expandedRefs = new Set<number>(); // think nodes expanded across refreshes
-  /**
-   * Persistent expand mode from ctrl+t: true = "unfold all" (new thinking and
-   * tool results arrive expanded), false = "fold all" (they arrive collapsed),
-   * null = untouched defaults. Without this, ctrl+t only mutated the items
-   * that existed at press time — fold-all, then every new tool body expanded
-   * itself again and unfold-all left new thinking collapsed, so the toggle
-   * appeared to keep losing.
-   */
-  
-  // provider-reported usage for the CURRENT turn's last step (real numbers,
-  // not estimates) — the only token figure the status bar is willing to show
-  
-  /**
-   * Session-cumulative cache hit for the status bar, held in memory so a frame
-   * costs no query. Seeded from the sessions *index* row (a primary-key lookup
-   * — it never opens the session file) the first time a status is stamped for
-   * this session; invalidated rather than incremented when a call lands, so the
-   * next stamp reads the total `recordUsage` has already written instead of
-   * guessing whether it has.
-   */
-  
   function cacheHit(): { prompt: number; cached: number } {
     if (!state.sessionId) return { prompt: 0, cached: 0 };
     if (!tui.hitTotals || tui.hitTotals.id !== state.sessionId) {
@@ -644,26 +655,11 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     }
     return tui.hitTotals;
   }
-  /** a read-only viewer's mirror of the owner's live status (see the poll in
-   *  run()); local `busy` stays false so the viewer can still type/queue */
-  
   /** what the status bar + spinner + title treat as "a turn is running" — the
    *  owner's own turn locally, or the mirrored owner turn in a viewer */
   const displayBusy = () => tui.busy || tui.remoteBusy;
 
   const revs = new Map<number, number>();
-  /**
-   * Bumped whenever any item's rendered ROW COUNT could change, which is the
-   * validity key for layout's pass-1 memo (`FrameInput.countCache`).
-   *
-   * Both write paths feed it: `touch()` marks one item re-rendered, and
-   * `bumpItems()` marks the list reshaped. Everything that can move a row count
-   * goes through one of the two — an append, a reconcile, an expand/collapse, a
-   * ctx op, a session rebuild. Theme and highlight deliberately do NOT bump it:
-   * they recolour rows without changing how many there are, and that is exactly
-   * why a streamed token (which bumps neither) can reuse the counts.
-   */
-  
   /** per-width pass-1 memo; see FrameInput.countCache */
   const countCache = new Map<number, CountEntry>();
   const touch = (k: number) => {
@@ -723,49 +719,8 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   const bumpStream = () => streamV.bump();
   /** Mark the input dock's content/caret as changed. */
   const bumpBuf = () => bufV.bump();
-  /**
-   * How many visual rows the input currently wraps to.
-   *
-   * The ONE piece of dock state the transcript frame legitimately depends on: a
-   * taller input box shrinks the viewport. Keying the frame on `bufV` directly
-   * would make every keystroke re-derive it, and that derive calls `countRows`,
-   * which walks the whole session.
-   *
-   * As a computed with value equality, typing inside an already-wrapped line
-   * recomputes this (a cached layout read), gets the same row count, and STOPS.
-   * The expensive frame never runs. That is O(1) instead of O(session) per
-   * keystroke — the whole point of this rewrite.
-   */
-  
   const itemSigs = new Map<number, string>();
   const itemSig = (it: Item): string => `${it.kind}|${it.text}|${it.expanded ? 1 : 0}|${it.mdBody ? 1 : 0}|${it.detail ?? ""}`;
-  /**
-   * True while a region paint is running. The stray-output swallow invalidates
-   * the row-hash diff so the next flush repaints over a scribble — but a plugin
-   * that writes to stdout on every paint would re-arm the loop from inside a
-   * paint and spin. Inside a paint, the invalidation alone is enough.
-   */
-  
-  /**
-   * PUSH model: every state mutation calls markDirty (or a direct push*). The
-   * push fans out to ALL region restampers — each is async + coalesced, so a
-   * burst of dirty events collapses to one restamp per region, and the region
-   * re-derives from CURRENT state (no signatures, no diff-and-decide). Each
-   * push composites eagerly so the GRID is always ready; the frame tick only
-   * diffs the grid against the last frame and flushes changed rows.
-   *
-   * The tick does NOT composite — the push already did. (composite() early-outs
-   * on zero dirty rows, so a stray forceRepaintAll from the output quarantine
-   * is the only path that re-runs it inside the tick.)
-   *
-   * The short-interval scheduler is the burst coalescer: N dirty events inside
-   * the window produce ONE flush at the final offset. setInterval remains for
-   * spinner pacing and as a missed-event safety net.
-   */
-   // set on every push; cleared by the tick after flush
-  
-  
-  
   const BURST_MS = 8;
   const IDLE_MS = 24;
   
@@ -924,48 +879,10 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   // ---- mouse / selection state ----
-  /**
-   * A press is only a click once the button comes back up in the same place.
-   *
-   * `?1000h` alone reported presses and nothing else, so the thinking box
-   * toggled on button-down — it "collapsed on first touch, not loosen touch",
-   * and any attempt to drag across it flipped it instead of selecting. Holding
-   * the press here and acting on release fixes both halves: the toggle happens
-   * on release, and a release somewhere else is a drag, which never toggles.
-   */
-  
-  
-  
-  /** last pointer position seen (any button/wheel event) — keyboard page keys,
-   *  which carry no position of their own, route by where the pointer sits */
-  
   /** multi-click tracking: same spot inside the window extends the streak */
   const clickStreak = { x: -1, y: -1, at: 0, count: 0 };
 
-  /**
-   * The session overlay, or null when there is no modal up.
-   *
-   * This is the TUI's only modal: while it is set, `onKey` hands every keystroke
-   * to it before the input buffer sees anything, and `paint` draws it over the
-   * transcript. Nothing else in the app has to know it exists — the transcript,
-   * the turn loop and a streaming response all keep running underneath, which is
-   * deliberate: opening the list mid-turn must not interrupt the turn.
-   */
-  
-   // session overlay scope: this directory vs everywhere
 
-  /**
-   * The active question wizard, or null.
-   *
-   * One hosting implementation for every consumer: slash commands return a
-   * `PromptRequest` (see commands.ts) and plugin tools await the `UiBridge`
-   * (see core/ui.ts); both land here as title + steps + a `done` callback.
-   * While a prompt is set the input dock is the answer field — the step label
-   * replaces the `❯` prefix, selects draw their option list where the command
-   * hints would float, and `secret` steps paint bullets. The turn loop keeps
-   * running underneath: a tool awaiting `ui.select` is just one more pending
-   * promise, and escape resolving it with `undefined` is how the user says no.
-   */
   /**
    * The question wizard's live state is owned by ./wizard.ts; app.ts hosts the
    * module (injects the closures it needs over this scope) and reads the state
@@ -1497,14 +1414,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     }
   }
 
-  /**
-   * The virtual chrome header — welcome (fresh launch) or session-info (bound
-   * session). Computed fresh from state each frame; NOT stored in items[], so
-   * refresh() (a store rebuild) never has to decide whether to keep it. This is
-   * the Option A root fix for chrome sinking/duplicating. Renders as items[0]
-   * via frameInput's prepend.
-   */
-  
   /** The virtual chrome header, as TWO items: the banner line (info,
    * highlighted) and the detail block (toolbody, dim) — so only the first
    * line carries the highlight, matching the original welcome. */
@@ -2453,9 +2362,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     void dispatch(raw, lit);
   }
 
-  /** set by run() once the quarantine is installed; gracefulExit replays it */
-  
-
   /**
    * Set by `restartTui()`: the session to resume once the teardown is done.
    * Consumed at the very end of `gracefulExit`, where an ordinary exit resolves
@@ -3262,18 +3168,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
    * release that `gestureFor` classified as a click. There is no path from a
    * button-down to a toggle any more, which is the reported bug.
    */
-  /**
-   * Paint + flush synchronously, outside the frame interval.
-   *
-   * Pointer interactions (drag-select, scrollbar scrub, wheel) and scroll
-   * keys paint immediately: coalescing them through the 33ms poll made a
-   * fast drag rubber-band and a scroll feel like it moved "one tick late" —
-   * motion events arrive every few ms and the poller folded them into one
-   * frame a full interval after the pointer had already moved on. Input
-   * events are the one place latency beats batching; the coalescer remains
-   * for stream/spinner work.
-   */
-  
   /**
    * The name is historical: every caller used to paint synchronously, so a
    * burst of queued pointer/scroll events serialized one full (stale) paint
@@ -4248,25 +4142,7 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
     return computeFrame(frameInput()).total;
   }
 
-  /**
-   * The wrap width this frame's rows are built at, and whether the scrollbar
-   * strip is reserved, decided from THIS frame's data.
-   *
-   * The old code keyed the decision off the previous frame's sbShowing, so
-   * content sitting at the overflow boundary flipped the flag (and the wrap
-   * width) every frame while streaming — the "scrollbar flickers and jumps"
-   * bug. Two passes fix it: build at full width; only if that overflows do we
-   * rebuild one column short and show the strip. The extra pass runs once on
-   * the flip frame, not per frame.
-   */
   // ---- frame: compute via layout.ts, keep as THE geometry of record ----
-  /**
-   * The frame ON SCREEN. paint() computes a fresh one each pass and stamps the
-   * grid from it; every hit-test (click, scrub, select) reads THIS object —
-   * never rebuilds. One source of truth, so a click can't drift off the pixels
-   * the way separate recomputation allowed.
-   */
-  
 
   function frameInput(): FrameInput {
     const layout = tui.inputMod.inputLayout();
@@ -4404,8 +4280,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   const statsRev = (): number => statsV.peek();
 
   // stats involve a full log replay — cache per revision, never per frame
-  
-  
   function cachedStats(): string[] {
     // re-poll on an explicit revision bump, or on a timer only while a turn is
     // running (an idle session's log can't change under us)
@@ -4421,8 +4295,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   
 
   /** config `statusBar` parsed once per revision — any stats bump refreshes it */
-  
-  
   function statusBarSlots(): string[] {
     const rev = statsRev();
     if (tui.statusBarCacheRev !== rev) {
@@ -4582,13 +4454,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
   }
 
   // ---- region architecture ----
-  // The old paint() re-derived the ENTIRE grid whenever anything was dirty —
-  // including 7x/sec for the spinner, so a one-glyph rotation cost a full
-  // frame. The screen's row-hash diff made the OUTPUT cheap; the DERIVATION
-  // was full-price. Regions fix the derivation: each region re-stamps only
-  // when its own inputs changed (tracked by a cheap signature), and the
-  // spinner tick re-derives the status bar alone.
-
   // setTuiScrollbar (config apply, called from outside startTui's closure)
   // uses this to force a full repaint on live switches
   clearKeyRef = () => {
@@ -5236,7 +5101,6 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
 
   // ---- loop ----
   
-   // themeName() the current styles were built from
   function doResize(w: number, h: number) {
     if (w < 5 || h < 3) return;
     if (w === tui.W && h === tui.H) return;
