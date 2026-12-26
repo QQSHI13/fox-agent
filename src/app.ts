@@ -11,7 +11,6 @@ import {
   createSession,
   getSession,
   latestSessionFor,
-  setSessionModel,
 } from "./store/db.ts";
 import { dirname } from "node:path";
 import {

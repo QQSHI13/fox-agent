@@ -42,7 +42,6 @@ describe("per-session model", () => {
     const a = t.createSession("/w", "m1");
     const b = t.createSession("/w", "m1");
     const sa = stateFor(a.id) as never;
-    const sb = stateFor(b.id) as never;
 
     const res = t.runSlashCommand("/model m2", sa)!;
     expect(res.output).toContain("m2");
