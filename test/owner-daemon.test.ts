@@ -15,6 +15,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -291,6 +292,72 @@ describe("owner client", () => {
       fake.stop();
       (await import("../src/store/db.ts")).closeAll();
     }
+  }, 60_000);
+
+  test("concurrent connects share ONE cached link", async () => {
+    // Regression: the TUI attaches its session subscription while the MCP pool
+    // warms in parallel. Both called connectOrSpawnOwner with an empty cache and
+    // each dialed its OWN link (and spawned its own daemon): only the last one
+    // landed in `links`, the other leaked — holding the subscription's ref,
+    // invisible to closeOwner() — so the window never drained its event loop on
+    // quit and ended in the 5 s shutdown backstop.
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const { connectOrSpawnOwner, liveOwnerLink, closeOwner } =
+      await import("../src/owner/client.ts");
+    const [a, b, c] = await Promise.all([
+      connectOrSpawnOwner(sockPath),
+      connectOrSpawnOwner(sockPath),
+      liveOwnerLink(sockPath),
+    ]);
+    expect(a).not.toBeNull();
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    const pids = Bun.spawnSync(["pgrep", "-f", sockPath])
+      .stdout.toString()
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    expect(pids).toEqual([String(daemon!.pid)]);
+    closeOwner();
+  }, 60_000);
+
+  test("closeOwner releases a subscription's hold so the process can exit", async () => {
+    // The other half of the shutdown hang: subscribeSession HOLDS the link (a
+    // ref that keeps the event loop alive). A window that quits must drop that
+    // link — closeOwner() is what gracefulExit calls — or the process outlives
+    // its last await and waits for the 5 s backstop.
+    await startOwner();
+    const probe = join(home, "close-owner-probe.ts");
+    const clientPath = join(import.meta.dir, "..", "src", "owner", "client.ts");
+    writeFileSync(
+      probe,
+      [
+        `import { subscribeSession, closeOwner } from ${JSON.stringify(clientPath)};`,
+        `const off = await subscribeSession(${JSON.stringify(sockPath)}, () => {});`,
+        `closeOwner();`,
+        `void off;`,
+      ].join("\n"),
+    );
+    const child = Bun.spawn({
+      cmd: [process.execPath, probe],
+      env: {
+        ...process.env,
+        FOX_AGENT_HOME: home,
+        FOX_AGENT_CONFIG: join(home, "config.toml"),
+      },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const raced = await Promise.race([
+      child.exited,
+      Bun.sleep(4_000).then(() => null),
+    ]);
+    // a held link left open would keep the child alive past its script
+    if (raced === null) child.kill("SIGKILL");
+    expect(raced).toBe(0);
   }, 60_000);
 });
 
@@ -856,6 +923,105 @@ describe("owner reload", () => {
     expect(again.ok).toBe(true);
     expect(again.pid).toBe(daemon!.pid);
     link!.sock.destroy();
+  }, 60_000);
+
+  test("a reload asked while a turn is running is deferred and the owner stays reachable", async () => {
+    // The regression: an accepted reload was held back by `maybeSwap` while a
+    // turn ran, so no `starting` marker existed yet. The client read that as
+    // "nothing in flight", dropped its link and returned null, and the spawn
+    // loop could not replace the healthy owner — ending in
+    // "no owner daemon to subscribe to" a few seconds later.
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const session = db.createSession(work, "test-model");
+
+    // A provider that accepts the streaming request and never answers: the
+    // turn stays active for the rest of the test (activeTurns > 0).
+    let hit!: () => void;
+    const requested = new Promise<void>((resolve) => {
+      hit = resolve;
+    });
+    const hang = Bun.serve({
+      port: 0,
+      fetch: () => {
+        hit();
+        return new Promise<Response>(() => {});
+      },
+    });
+    try {
+      const {
+        connectOrSpawnOwner,
+        waitOwnerReload,
+        closeOwner,
+      } = await import("../src/owner/client.ts");
+      const link = await connectOwner();
+      const provider = {
+        baseUrl: `http://127.0.0.1:${hang.port}/v1`,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+      const started = await link!.request(
+        {
+          method: "turn",
+          turnId: "t-defer",
+          sessionId: session.id,
+          text: "hi",
+          provider,
+        },
+        5_000,
+      );
+      expect(started).toMatchObject({ ok: true });
+      await requested; // the turn reached the provider → activeTurns is 1
+
+      const res = (await link!.request(
+        { method: "reload", force: true },
+        5_000,
+      )) as { ok?: boolean; reloaded?: boolean; deferred?: boolean };
+      expect(res).toMatchObject({ ok: true, reloaded: true, deferred: true });
+
+      // Nothing swapped yet, and the waiter says so at once instead of hanging
+      // for RELOAD_WAIT_MS or pretending the old daemon is the new one.
+      expect(existsSync(join(home, "owner.reload"))).toBe(false);
+      const t0 = Date.now();
+      expect(await waitOwnerReload(sockPath)).toBe(false);
+      expect(Date.now() - t0).toBeLessThan(2_000);
+
+      // The owner is still usable while its reload is pending.
+      const live = await connectOrSpawnOwner(sockPath);
+      expect(live).not.toBeNull();
+      const pong = (await live!.request({ method: "ping" }, 2_000)) as {
+        pid?: number;
+      };
+      expect(pong.pid).toBe(daemon!.pid);
+      expect(ownerProcs()).toBe(1);
+
+      // Ending the turn releases the pending swap: the same pid execs onto the
+      // new code and the marker flips to `ready`.
+      await link!.request({ method: "abort", sessionId: session.id }, 2_000);
+      const deadline = Date.now() + 20_000;
+      let swapped = false;
+      while (Date.now() < deadline && !swapped) {
+        await Bun.sleep(50);
+        try {
+          const m = JSON.parse(
+            readFileSync(join(home, "owner.reload"), "utf8"),
+          ) as { phase?: string; pid?: number };
+          swapped = m.phase === "ready" && m.pid === daemon!.pid;
+        } catch {}
+      }
+      expect(swapped).toBe(true);
+      expect(ownerProcs()).toBe(1);
+
+      link!.sock.destroy();
+      closeOwner();
+      db.closeAll();
+    } finally {
+      await hang.stop(true);
+      (await import("../src/store/db.ts")).closeAll();
+    }
   }, 60_000);
 
   test("a client waits through a reload marker instead of spawning a second daemon", async () => {

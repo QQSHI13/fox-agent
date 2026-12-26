@@ -419,17 +419,22 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
       if (method === "reload") {
         // An unchanged build id is a no-op unless forced. The exec drops every
-        // attached host and steer queue in the
-        // TurnOwner (they live only in this process); a turn that is still
-        // running past RELOAD_DRAIN_MS is cut off lost — its rows already
-        // written stay in SQLite, but it never reaches `done`. The plan treats
-        // the owner as the source of truth for live turns and a reload as a
-        // deliberate interruption, so losing them is the accepted cost.
+        // attached host and steer queue in the TurnOwner (they live only in
+        // this process), so the swap waits for the running turns to drain
+        // (`maybeSwap`); a turn is never cut off by it.
         if (msg.force !== true && daemonBuildId() === bootBuild) {
           return { ok: true, reloaded: false, proto: OWNER_PROTO };
         }
         scheduleReload();
-        return { ok: true, reloaded: true, proto: OWNER_PROTO };
+        // `reloading` is true only when the swap actually started now. If a
+        // turn holds it back, say so: the client must keep its live link
+        // instead of waiting on a `starting` marker that does not exist yet.
+        return {
+          ok: true,
+          reloaded: true,
+          proto: OWNER_PROTO,
+          ...(reloading ? {} : { deferred: true }),
+        };
       }
 
       // Counted so a reload drains instead of cutting a live request off.
