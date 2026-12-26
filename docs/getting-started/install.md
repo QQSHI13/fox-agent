@@ -26,7 +26,7 @@ place one in your `PATH` if you would rather not run a script.
 
 ## From source
 
-Requires [Bun](https://bun.sh) >= 1.4.0.
+Requires [Bun](https://bun.sh) >= 1.5.0.
 
 ```bash
 git clone https://github.com/QQSHI13/fox-agent.git

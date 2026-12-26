@@ -12,7 +12,7 @@
 //   MCP ajv validator client-side tool `outputSchema` pre-compilation only
 //
 // Measured on the minified payload: 1557KB -> 1342KB (-215KB, -13.8%).
-// `alias` is silently ignored by Bun 1.4.4's Bun.build, so these are resolve
+// `alias` is silently ignored by Bun's Bun.build, so these are resolve
 // plugins. Keep them in sync with build/stubs/.
 //
 // `trim: true` removes the Bun/Node APIs the program never calls. Measured on
@@ -56,27 +56,18 @@ function stub(id: RegExp, file: string): Bun.BunPlugin {
 const target = arg("target");
 const outfile = resolve(root, arg("outfile") ?? "bin/fox");
 
-// A variable, not an object literal: `trim` is a 1.5 flag this repo's pinned
-// bun-types (1.4.4) does not declare yet, and excess-property checking only
-// fires on fresh literals.
-const compileOptions: {
-  outfile: string;
-  trim: boolean;
-  target?: Bun.Build.CompileTarget;
-} = {
-  outfile,
-  trim: true,
-  // omitted = host platform; the value is a Bun.Build.CompileTarget
-  // (`bun-linux-x64`, `bun-darwin-arm64`, …), validated by Bun.build itself.
-  ...(target ? { target: target as Bun.Build.CompileTarget } : {}),
-};
-
 const result = await Bun.build({
   entrypoints: [resolve(root, "src/cli.ts")],
   target: "bun",
   minify: true,
   bytecode: true,
-  compile: compileOptions,
+  compile: {
+    outfile,
+    trim: true,
+    // omitted = host platform; the value is a Bun.Build.CompileTarget
+    // (`bun-linux-x64`, `bun-darwin-arm64`, …), validated by Bun.build itself.
+    ...(target ? { target: target as Bun.Build.CompileTarget } : {}),
+  },
   plugins: [
     stub(/^@ai-sdk\/gateway$/, "build/stubs/ai-sdk-gateway.ts"),
     stub(/ajv-provider\.js$/, "build/stubs/mcp-ajv-validator.ts"),

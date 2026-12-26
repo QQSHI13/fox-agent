@@ -69,7 +69,7 @@ jobs:
           ref: v${{ needs.tag.outputs.version }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - name: build ${{ matrix.target }}
         # Through build.ts, like a local `bun run build`: the release binary

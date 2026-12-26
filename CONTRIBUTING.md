@@ -10,7 +10,7 @@ Thanks for considering a contribution to fox-agent.
 curl -fsSL https://github.com/QQSHI13/fox-agent/raw/main/install.sh | bash
 ```
 
-**From source** (for contributors). Requires [Bun](https://bun.sh) >= 1.4.0.
+**From source** (for contributors). Requires [Bun](https://bun.sh) >= 1.5.0.
 
 ```bash
 git clone https://github.com/QQSHI13/fox-agent.git
