@@ -102,6 +102,21 @@ export class TurnOwner {
   private readonly blocked = new Set<string>();
   /** Sessions with a dispatch already scheduled — one pump at a time. */
   private readonly dispatching = new Set<string>();
+  /**
+   * Called whenever a session's steer queue changes shape (push, drain,
+   * requeue, withdraw, release). The owner daemon uses it to PUSH the new
+   * queue to every subscribed window, so a dock showing "steering 1/1" clears
+   * the moment the turn claims the text instead of waiting on a poll that a
+   * freshly created or switched session never re-arms.
+   */
+  onSteerChange?: (sessionId: string, steers: string[]) => void;
+
+  private notifySteer(sessionId: string): void {
+    if (!this.onSteerChange) return;
+    try {
+      this.onSteerChange(sessionId, this.peekSteer(sessionId));
+    } catch {}
+  }
 
   // ---- steer queue --------------------------------------------------------
 
@@ -110,6 +125,7 @@ export class TurnOwner {
     this.push(sessionId, text);
     // asking again is the right retry signal after a failed dispatch
     this.blocked.delete(sessionId);
+    this.notifySteer(sessionId);
     this.pump(sessionId);
   }
 
@@ -141,6 +157,7 @@ export class TurnOwner {
     if (!q?.length) return undefined;
     const text = q.pop();
     if (!q.length) this.pending.delete(sessionId);
+    this.notifySteer(sessionId);
     return text;
   }
 
@@ -152,6 +169,7 @@ export class TurnOwner {
     const q = this.pending.get(sessionId);
     if (!q?.length) return [];
     this.pending.delete(sessionId);
+    this.notifySteer(sessionId);
     return q;
   }
 
@@ -160,6 +178,7 @@ export class TurnOwner {
     if (!texts.length) return;
     const q = this.pending.get(sessionId) ?? [];
     this.pending.set(sessionId, [...texts, ...q]);
+    this.notifySteer(sessionId);
   }
 
   private push(sessionId: string, text: string): void {
@@ -353,6 +372,7 @@ export class TurnOwner {
    */
   releaseSteer(sessionId: string): string[] {
     const left = this.drainSteer(sessionId);
+    this.notifySteer(sessionId);
     this.hosts.delete(sessionId);
     this.running.delete(sessionId);
     this.controllers.delete(sessionId);

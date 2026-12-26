@@ -2085,6 +2085,9 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
         tui.streamText = null;
       }
       push("user", `❯ ${ev.text}`);
+      // the dock's steering row is gone the moment the turn claimed the text;
+      // `pendingLines` reads the owner's queue, so the dock must re-derive now
+      bumpCmdOut();
     } else if (ev.type === "retry") {
       // A retry with no visible trace reads as a hang: the spinner keeps
       // turning and the elapsed clock keeps climbing while nothing happens.
@@ -2291,6 +2294,13 @@ export async function startTui(state: HarnessState, applyConfig?: () => { warnin
       } else if (msg.type === "turn_end" && streaming) {
         streaming = false;
         endTurnRender(msg.reason === "aborted");
+      } else if (msg.type === "steers") {
+        // The owner PUSHES the queue shape (it is process memory, not SQLite),
+        // so the dock row disappears the moment a turn claims the text — the
+        // optimistic push in sendSteer is only there to paint it immediately.
+        const steers = Array.isArray(msg.steers) ? (msg.steers as string[]) : [];
+        remoteSteers = steers;
+        bumpCmdOut();
       }
     });
     remoteOffs.set(id, off);

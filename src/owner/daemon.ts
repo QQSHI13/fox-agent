@@ -79,7 +79,6 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   } catch {}
 
   const owner = new TurnOwner();
-  const turns = new Map<string, AbortController>();
   const conns = new Set<Conn>();
   /** sessionId -> connections that want every turn event on that session */
   const subs = new Map<string, Set<Conn>>();
@@ -97,7 +96,10 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
    */
   const remoteUi = (conn: Conn, sessionId: string): UiBridge | undefined => {
     const ask = async (op: string, title: string, extra: Record<string, unknown>): Promise<unknown> => {
-      const res = (await conn.link.request({ method: "ui", sessionId, op, title, ...extra }, 0)) as
+      // Bounded: a client that never answers (a wedged window, a front end
+      // that forgot its bridge) must not pin the turn forever. A timeout is a
+      // cancel, the same answer as a dismissed wizard.
+      const res = (await conn.link.request({ method: "ui", sessionId, op, title, ...extra }, 600_000)) as
         | { ok?: boolean; value?: unknown }
         | { error?: string }
         | undefined;
@@ -132,6 +134,15 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
     // subscribed (a one-shot `-p` run has no reason to subscribe first)
     if (asker && !subs.get(sessionId)?.has(asker)) asker.link.notify({ sessionId, ...payload });
   };
+
+  // The steer queue is process memory, so a window cannot read it from SQLite;
+  // whenever it changes shape (a steer pushed, a turn claiming it) the new
+  // queue is PUSHED to every subscriber. Without this a dock that drew
+  // "steering 1/1" kept the row after the text had already been delivered —
+  // it only cleared on a poll the TUI does not run for a session it created or
+  // switched to (peekRefresh lives in the boot-time mirror timer).
+  owner.onSteerChange = (sessionId, steers) => publish(sessionId, { type: "steers", steers });
+
 
   // A reload drains both: requests being handled right now (`inflight`) and
   // turns running on the owner (`activeTurns`, whether a client asked for them
@@ -270,7 +281,6 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
           if (!turnId || !sessionId || !provider) throw new Error("turn requires turnId, sessionId and provider");
           if (owner.turnRunning(sessionId)) throw new Error("a turn is already running for this session");
           const ctl = new AbortController();
-          turns.set(turnId, ctl);
           // The owner's abortTurn() reads this map; runTurnCore itself never
           // registers a controller — whoever starts a turn must.
           owner.adoptTurnController(sessionId, ctl);
@@ -306,7 +316,6 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
               publish(sessionId, { type: "error", turnId, message: reason }, conn);
             } finally {
               activeTurns--;
-              turns.delete(turnId);
               publish(sessionId, { type: "turn_end", turnId, reason }, conn);
             }
           })();
@@ -352,8 +361,17 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         }
 
         if (method === "detach") {
-          owner.detachHost(sessionId);
-          if (hostOwner.get(sessionId) === conn) hostOwner.delete(sessionId);
+          // Only the connection that OWNS the host may detach it. Two windows
+          // can be attached to one session; the later attach wins the host,
+          // and the earlier window switching away must not tear the newer
+          // window's host down under it.
+          if (hostOwner.get(sessionId) === conn) {
+            owner.detachHost(sessionId);
+            hostOwner.delete(sessionId);
+          }
+          conn.sessions.delete(sessionId);
+          subs.get(sessionId)?.delete(conn);
+          if (subs.get(sessionId)?.size === 0) subs.delete(sessionId);
           return { ok: true };
         }
 
@@ -384,7 +402,11 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
     const drop = () => {
       conns.delete(conn);
-      for (const s of conn.sessions) subs.get(s)?.delete(conn);
+      for (const s of conn.sessions) {
+        subs.get(s)?.delete(conn);
+        if (subs.get(s)?.size === 0) subs.delete(s);
+      }
+      conn.sessions.clear();
       // A client that dies while it owns a session's host must not leave the
       // owner rendering into a dead socket — a steered turn would pump into
       // nothing and the queue would never drain. Detach so the next client's
