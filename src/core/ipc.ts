@@ -1,11 +1,11 @@
 /**
  * One newline-delimited JSON channel over a unix socket.
  *
- * Two daemons now speak this: the MCP pool (`mcp/pool.ts`) and the session
- * owner (`owner/daemon.ts`). The wire shape is trivial — one JSON object per
- * line, `{ id, ... }` for request/response and no `id` for unsolicited
- * notifications — so both use this one implementation rather than two that
- * drift on framing, timeout or teardown behaviour.
+ * The session owner daemon (`owner/daemon.ts`) speaks this — for turns, for
+ * events and for the MCP children. The wire shape is trivial — one JSON object
+ * per line, `{ id, ... }` for request/response and no `id` for unsolicited
+ * notifications — so every message kind shares one implementation rather than
+ * several that drift on framing, timeout or teardown behaviour.
  */
 import { connect as netConnect, type Socket } from "node:net";
 import { existsSync } from "node:fs";

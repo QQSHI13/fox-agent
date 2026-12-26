@@ -1,21 +1,26 @@
 /**
  * The session OWNER daemon: one process per machine (per FOX_AGENT_HOME) that
- * owns a `TurnOwner` and runs turns for whichever client asks.
+ * owns a `TurnOwner`, runs turns for whichever client asks, and owns the MCP
+ * children.
  *
- * Phase 2 of PLAN-single-owner.md. A unix-socket server speaking the same NDJSON
- * `Link` the MCP pool uses, holding one `TurnOwner` instance (steer.ts) and
- * driving `runTurnCore` through it. A turn is keyed by a client-chosen `turnId`,
- * and its events are BROADCAST to every connection subscribed to that session —
- * that is what makes two windows render one turn live.
+ * Phase 2 of PLAN-single-owner.md. A unix-socket server speaking NDJSON `Link`,
+ * holding one `TurnOwner` instance (steer.ts) and driving `runTurnCore` through
+ * it. A turn is keyed by a client-chosen `turnId`, and its events are
+ * BROADCAST to every connection subscribed to that session — that is what makes
+ * two windows render one turn live.
  *
  * Why a daemon at all: without one every fox process has its own steer state
  * and needs a cross-process lock to keep two writers from interleaving one
  * session's transcript. Once one process owns every turn, that state is
  * in-process state and no lock is needed at all.
  *
- * Spawn: on demand, same shape as the MCP pool — the client probes for an
- * answering socket first so a live daemon is never displaced, and a socket file
- * left by a SIGKILL is replaced. No idle exit: the owner is meant to be always on.
+ * The MCP children live here too (`mcp/pool.ts`): one daemon, one reload, one
+ * marker, one socket. There used to be a separate `--mcp-pool` daemon with its
+ * own socket; it is gone, and so is backwards compatibility with its protocol.
+ *
+ * Spawn: on demand — the client probes for an answering socket first so a live
+ * daemon is never displaced, and a socket file left by a SIGKILL is replaced.
+ * No idle exit: the owner is meant to be always on.
  */
 import { createServer, type Socket } from "node:net";
 import { existsSync, renameSync, rmSync } from "node:fs";
@@ -29,6 +34,13 @@ import {
   writeReloadMarker,
 } from "../core/daemonbuild.ts";
 import { TurnOwner, type SessionHost } from "../loop/steer.ts";
+import {
+  cancelMcpIdle,
+  createMcpHost,
+  isMcpMethod,
+  setLocalMcpHost,
+  touchMcpIdle,
+} from "../mcp/pool.ts";
 import type { UiBridge, UiStep } from "../core/ui.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
@@ -47,8 +59,7 @@ export function ownerSocketPath(): string {
 
 /**
  * Marker name (→ `<agentHome>/owner.reload`) written while the owner swaps
- * binaries (drain → unlink → execve) — the same protocol the MCP pool speaks,
- * on its own file because the two daemons reload independently.
+ * binaries (drain → unlink → execve). One daemon now, so one marker.
  */
 const OWNER_RELOAD_MARKER = "owner";
 
@@ -71,6 +82,8 @@ export const OWNER_PROTO = 1;
 interface Conn {
   link: Link;
   sock: Socket;
+  /** identity the MCP host keys this connection's declaration by */
+  id: string;
   /** sessions this client asked to receive live events for */
   sessions: Set<string>;
 }
@@ -80,6 +93,12 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   if (await socketAnswers(sockPath)) process.exit(0);
 
   const owner = new TurnOwner();
+  // The MCP children live here too: one daemon, one reload, one socket. A turn
+  // this process runs reaches them in-process (`setLocalMcpHost`); a client
+  // reaches them over this same link (the `mcp*` methods below).
+  const mcp = createMcpHost();
+  setLocalMcpHost(mcp);
+  let nextConnId = 1;
   const conns = new Set<Conn>();
   /** sessionId -> connections that want every turn event on that session */
   const subs = new Map<string, Set<Conn>>();
@@ -268,10 +287,11 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
     }, 0);
   };
 
-  // `inflight` counts requests being handled right now; `activeTurns` counts
-  // turns running on the owner (one a client asked for, or one core dispatched
-  // from the steer queue). A reload waits for `activeTurns` to reach 0 and for
-  // nothing else: a running turn is never cut off by a code swap.
+  // `inflight` counts requests being handled right now (including MCP calls);
+  // `activeTurns` counts turns running on the owner (one a client asked for, or
+  // one core dispatched from the steer queue). A reload waits for `activeTurns`
+  // to reach 0 and for nothing else: a running turn is never cut off by a code
+  // swap.
   let inflight = 0;
   let activeTurns = 0;
   let reloading = false;
@@ -289,8 +309,10 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
    * off. The marker goes down FIRST so a client that finds the socket gone
    * waits for the reload instead of spawning a second owner.
    *
-   * MCP and LSP are deliberately NOT touched: they are process-wide and belong
-   * to the MCP pool daemon (`mcp/pool.ts`), which reloads on its own terms.
+   * The MCP children are closed and awaited first: they are this process's
+   * children, and an execve would otherwise orphan a child that ignores the
+   * polite close. LSP is still deliberately NOT touched — each window owns its
+   * own language servers.
    *
    * execve keeps the PID, so the marker's pid stays valid across the swap and
    * the new process (same runOwnerDaemon) rewrites the phase to `ready`.
@@ -316,6 +338,10 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       try {
         srv.close();
       } catch {}
+      // AWAIT the MCP children: execve races a detached close, so a child that
+      // ignores the polite close (chrome-devtools) outlived the swap. Bounded
+      // per server by MCP_CLOSE_TIMEOUT_MS, which still fits in RELOAD_WAIT_MS.
+      await mcp.close().catch(() => {});
       // A reload that could not happen leaves this process with no listen
       // socket at all, so there is nothing left for it to serve: write the
       // marker clients poll on and exit, and the next client spawns a fresh
@@ -392,8 +418,8 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       }
 
       if (method === "reload") {
-        // Parity with the MCP pool: an unchanged build id is a no-op unless
-        // forced. The exec drops every attached host and steer queue in the
+        // An unchanged build id is a no-op unless forced. The exec drops every
+        // attached host and steer queue in the
         // TurnOwner (they live only in this process); a turn that is still
         // running past RELOAD_DRAIN_MS is cut off lost — its rows already
         // written stay in SQLite, but it never reaches `done`. The plan treats
@@ -409,6 +435,16 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
       // Counted so a reload drains instead of cutting a live request off.
       inflight++;
       try {
+        // MCP: the children live in this process now (`mcp/pool.ts`). Counted
+        // in `inflight` like any other request, so a swap waits for a call.
+        if (isMcpMethod(method)) {
+          try {
+            return await mcp.handle(conn.id, msg, (m) => conn.link.send(m));
+          } finally {
+            touchMcpIdle();
+          }
+        }
+
         if (method === "subscribe") {
           if (sessionId) subscribe(conn, sessionId);
           // Seed the caller with the session's live state so a window that just
@@ -551,11 +587,22 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         inflight--;
       }
     });
-    const conn: Conn = { link, sock, sessions: new Set() };
+    const conn: Conn = {
+      link,
+      sock,
+      id: `c${nextConnId++}`,
+      sessions: new Set(),
+    };
     conns.add(conn);
+    cancelMcpIdle(); // a window is here: keep the MCP children warm
 
     const drop = () => {
       conns.delete(conn);
+      // Forget what this connection declared: a server only it named is pruned.
+      mcp.dropConn(conn.id);
+      // Last window gone: reap the children after the idle window, not now —
+      // the next window to open should not pay a 30-45 s handshake.
+      if (conns.size === 0) touchMcpIdle();
       for (const s of conn.sessions) {
         subs.get(s)?.delete(conn);
         if (subs.get(s)?.size === 0) subs.delete(s);

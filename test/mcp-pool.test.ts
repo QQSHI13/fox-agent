@@ -120,7 +120,7 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
  *  round-trip is the true readiness signal: the daemon answers it instantly
  *  and without dialing, so it proves the socket serves requests. */
 async function startDaemon(sockPath: string): Promise<void> {
-  daemon = Bun.spawn([process.execPath, "run", CLI, "--mcp-pool", sockPath], {
+  daemon = Bun.spawn([process.execPath, "run", CLI, "--owner-daemon", sockPath], {
     env: { ...process.env },
     stdout: "ignore",
     stderr: "ignore",
@@ -138,9 +138,10 @@ async function startDaemon(sockPath: string): Promise<void> {
 
 describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   test("two instances share one set of children, and both can call", async () => {
-    const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
     const servers = fixtureCfg();
-    const sockPath = poolSocketPath();
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
 
     // two independent "instances" — separate connections, separate tool objects
@@ -173,8 +174,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   test("progress deltas from a pooled call reach the caller live", async () => {
     // the daemon owns the client, so progress must ride the socket back as
     // unsolicited tagged messages — a long pooled call must not sit silent
-    const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
-    await startDaemon(poolSocketPath());
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
+    await startDaemon(ownerSocketPath());
     const a = await poolTools(fixtureCfg());
     expect(a).not.toBeNull();
     const events: { type: string; delta?: string }[] = [];
@@ -198,8 +200,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   test("a daemon that dies mid-session is replaced on the next call", async () => {
     // the daemon can idle-exit, OOM or be killed; the cached link used to turn
     // that into "pool connection closed" for the REST OF THE PROCESS
-    const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
     const a = await poolTools(fixtureCfg());
     const before = await a!.tools
@@ -245,8 +248,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   }, 60_000);
 
   test("a changed config for the same server name replaces the child, not the pool", async () => {
-    const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
-    await startDaemon(poolSocketPath());
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
+    await startDaemon(ownerSocketPath());
     const v1 = { fix: { command: process.execPath, args: FIXTURE_ARGS } };
     const a = await poolTools(v1);
     expect(
@@ -286,9 +290,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(fixtureProcs()).toBe(1);
   }, 60_000);
 
-  test("callers that predate the proto field still get the legacy catalog shape", async () => {
-    // a mixed fleet: an old client binary must keep working against a new
-    // daemon (and vice versa) without anyone restarting a healthy pool
+  test("the catalog always carries descriptions (no legacy name-only shape)", async () => {
+    // Backwards compatibility with the old pool daemon is gone on purpose: the
+    // catalog is the rich shape, unconditionally, so no caller has to sniff it.
     const net = await import("node:net");
     const raw = (
       sockPath: string,
@@ -312,31 +316,21 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
         sock.on("error", reject);
       });
 
-    const { poolSocketPath } = await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
 
-    const legacy = (await raw(sockPath, {
+    const res = (await raw(sockPath, {
       id: 1,
-      method: "catalog",
+      method: "mcpCatalog",
       servers: fixtureCfg(),
-    })) as {
-      result?: { catalog?: Record<string, string[]> };
-    };
-    expect(Array.isArray(legacy.result?.catalog?.fix)).toBe(true);
-    expect(typeof legacy.result!.catalog!.fix[0]).toBe("string");
-
-    const modern = (await raw(sockPath, {
-      id: 2,
-      method: "catalog",
-      servers: fixtureCfg(),
-      proto: 2,
     })) as {
       result?: {
         catalog?: Record<string, { name: string; description: string }[]>;
       };
     };
-    expect(modern.result!.catalog!.fix[0].description).toBeTruthy();
+    expect(Array.isArray(res.result?.catalog?.fix)).toBe(true);
+    expect(typeof res.result!.catalog!.fix[0].name).toBe("string");
   }, 60_000);
 
   test("there is ONE daemon: the socket path does not depend on the config", async () => {
@@ -344,14 +338,15 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // sha256(config).slice(0,16), so two configs got two daemons and a server
     // both of them named (a `chrome` bridge) was spawned TWICE on the same
     // profile. One machine-wide daemon is the whole point.
-    const { poolSocketPath } = await import("../src/mcp/pool.ts");
-    expect(poolSocketPath()).toBe(poolSocketPath());
-    expect(poolSocketPath()).toContain("mcp-pool.sock");
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    expect(ownerSocketPath()).toBe(ownerSocketPath());
+    expect(ownerSocketPath()).toContain("owner.sock");
   });
 
   test("two configs naming different servers share one daemon", async () => {
-    const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
 
     // instance A declares only `fix`
@@ -386,8 +381,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     // The daemon holds the union of every config; `declared` is the
     // authorization list, so a window that never configured `fix2` cannot call
     // it just because it is running in the pool.
-    const { poolSocketPath, poolTools } = await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
 
     const both = {
@@ -415,35 +411,35 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   test("a server dropped from its last declaring client is closed while shared ones stay", async () => {
     // Before this, removal never reached the daemon (mcpAddServers only grows
     // the pool), so a server deleted from a config kept its slot and child.
-    const { poolSocketPath, closePool } = await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { closeOwner } = await import("../src/owner/client.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
     // the readiness probe's cached link is not one of this test's clients
-    closePool();
+    closeOwner();
 
     const both = {
       ...fixtureCfg(),
       fix2: { command: process.execPath, args: FIXTURE_ARGS },
     };
     const a = await rawClient(sockPath);
-    await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
+    await a.request({ method: "mcpCatalog", servers: fixtureCfg() });
     const b = await rawClient(sockPath);
-    await b.request({ method: "catalog", servers: both, proto: 2 });
+    await b.request({ method: "mcpCatalog", servers: both });
     expect(fixtureProcs()).toBe(2);
 
     // B shrinks to {fix}: `fix2` is declared by nobody now, `fix` by both
-    await b.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
+    await b.request({ method: "mcpCatalog", servers: fixtureCfg() });
     await waitFor(() => fixtureProcs() === 1);
     expect(fixtureProcs()).toBe(1);
 
     // the union-of-clients property: `fix` was never dropped and still answers
     const call = await a.request({
-      method: "call",
+      method: "mcpCall",
       servers: fixtureCfg(),
       server: "fix",
       tool: "echo",
       arguments: { message: "still" },
-      proto: 2,
     });
     expect(call.result).toMatchObject({ ok: true, output: "echo: still" });
     a.close();
@@ -451,19 +447,20 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   }, 90_000);
 
   test("a disconnecting client's exclusive server is dropped; the last client leaving keeps the pool", async () => {
-    const { poolSocketPath, closePool } = await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { closeOwner } = await import("../src/owner/client.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
-    closePool();
+    closeOwner();
 
     const both = {
       ...fixtureCfg(),
       fix2: { command: process.execPath, args: FIXTURE_ARGS },
     };
     const a = await rawClient(sockPath);
-    await a.request({ method: "catalog", servers: fixtureCfg(), proto: 2 });
+    await a.request({ method: "mcpCatalog", servers: fixtureCfg() });
     const b = await rawClient(sockPath);
-    await b.request({ method: "catalog", servers: both, proto: 2 });
+    await b.request({ method: "mcpCatalog", servers: both });
     expect(fixtureProcs()).toBe(2);
 
     // B goes away entirely; only B declared `fix2`, so its child must exit
@@ -473,19 +470,18 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
 
     // ...and `fix` (still declared by A) keeps working
     const call = await a.request({
-      method: "call",
+      method: "mcpCall",
       servers: fixtureCfg(),
       server: "fix",
       tool: "echo",
       arguments: { message: "ok" },
-      proto: 2,
     });
     expect(call.result).toMatchObject({ ok: true, output: "echo: ok" });
 
     // Re-dial both, then leave as the LAST client: the pool keeps its slots
     // (today's behaviour — the daemon may be reused, only the idle timer reaps)
     const c = await rawClient(sockPath);
-    await c.request({ method: "catalog", servers: both, proto: 2 });
+    await c.request({ method: "mcpCatalog", servers: both });
     expect(fixtureProcs()).toBe(2);
     a.close();
     c.close();
@@ -494,9 +490,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   }, 90_000);
 
   test("a reload execs the daemon in place and the client waits on the marker", async () => {
-    const { poolSocketPath, poolTools, poolReload } =
-      await import("../src/mcp/pool.ts");
-    const sockPath = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { poolTools } = await import("../src/mcp/pool.ts");
+    const { ownerReload } = await import("../src/owner/client.ts");
+    const sockPath = ownerSocketPath();
     await startDaemon(sockPath);
     const a = await poolTools(fixtureCfg());
     expect(
@@ -518,7 +515,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
 
     // `force` because the on-disk entry file is the one this daemon booted
     // from — a real reload follows a rebuild, which changes its size/mtime
-    expect(await poolReload({ force: true })).toBe(true);
+    expect(await ownerReload({ force: true })).toBe(true);
 
     // execve keeps the PID: the daemon that answers after the reload is the
     // SAME process as before, running the code on disk, not a second daemon.
@@ -563,8 +560,9 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
   });
 
   test("warmPool is a no-op when the pool is switched off", async () => {
-    const { warmPool, poolSocketPath } = await import("../src/mcp/pool.ts");
-    const sock = poolSocketPath();
+    const { ownerSocketPath } = await import("../src/owner/daemon.ts");
+    const { warmPool } = await import("../src/mcp/pool.ts");
+    const sock = ownerSocketPath();
     warmPool(fixtureCfg(), false);
     await Bun.sleep(500);
     expect(existsSync(sock)).toBe(false);

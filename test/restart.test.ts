@@ -14,8 +14,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   restartArgv,
   restartArgvFrom,
-  daemonArgv,
-  POOL_FLAG,
+  ownerDaemonArgv,
+  OWNER_FLAG,
+
   canRestart,
   requestRestart,
   setRestartHandler,
@@ -101,16 +102,16 @@ describe("restartArgv", () => {
   });
 });
 
-describe("daemonArgv", () => {
-  test("is daemon-shaped: the pool flag and socket, never a session selector", () => {
-    // The regression: the pool daemon used to build its reload argv inline, and a
+describe("ownerDaemonArgv", () => {
+  test("is daemon-shaped: the owner flag and socket, never a session selector", () => {
+    // The regression: a daemon used to build its reload argv inline, and a
     // session-shaped restart argv would have appended `-c <id>` — making the
-    // daemon resume a session instead of serving the pool.
-    const { command, args } = daemonArgv("/tmp/pool.sock");
+    // daemon resume a session instead of serving turns.
+    const { command, args } = ownerDaemonArgv("/tmp/owner.sock");
     expect(command).toBe(process.execPath);
     expect(args).not.toContain("-c");
     expect(args).not.toContain("--continue");
-    expect(args.slice(-2)).toEqual([POOL_FLAG, "/tmp/pool.sock"]);
+    expect(args.slice(-2)).toEqual([OWNER_FLAG, "/tmp/owner.sock"]);
   });
 });
 

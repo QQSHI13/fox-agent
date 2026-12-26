@@ -136,18 +136,9 @@ async function printHelp(parsed: Parsed): Promise<void> {
 async function entry(): Promise<void> {
   const parsed = parseArgv(process.argv.slice(2));
 
-  // The shared MCP pool daemon (`mcp/pool.ts`). Its argv is internal — spawned by
-  // another fox, never typed — so it is checked before anything else can reject
-  // the flag, and it deliberately pulls in the MCP bridge alone: no app.ts, no
-  // session store, no TUI.
-  const poolPath = parsed.flags.get("mcp-pool");
-  if (typeof poolPath === "string" && poolPath) {
-    const { runPoolDaemon } = await import("./mcp/pool.ts");
-    return runPoolDaemon(poolPath);
-  }
-
   // The session owner daemon (owner/daemon.ts): internal argv, spawned by a
-  // client, never typed — checked before the flag parser can reject it.
+  // client, never typed — checked before the flag parser can reject it. It owns
+  // the turns AND the MCP children: one daemon, one reload, one socket.
   const ownerPath = parsed.flags.get("owner-daemon");
   if (typeof ownerPath === "string" && ownerPath) {
     const { runOwnerDaemon } = await import("./owner/daemon.ts");
