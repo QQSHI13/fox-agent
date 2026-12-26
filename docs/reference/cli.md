@@ -103,7 +103,7 @@ in a session and the list on this page cannot disagree.
 
 | Command                                                       | Does                                                                                                                                          |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/model [profile/][name]`                                     | Show or switch model. The picker lists every logged-in provider's models                                                                      |
+| `/model [profile/][name]`                                     | Show or switch this session's model. The picker lists every logged-in provider's models; per-session (never written to the global config)     |
 | `/login`                                                      | Provider credentials — a wizard in the TUI, `key=value` pairs elsewhere                                                                       |
 | `/thinking [off\|minimal\|low\|medium\|high\|xhigh\|default]` | Reasoning effort                                                                                                                              |
 | `/theme [name]`                                               | Color theme; bare opens a searchable chooser                                                                                                  |
@@ -114,7 +114,9 @@ in a session and the list on this page cannot disagree.
 | `/init [focus]`                                               | Analyze the repo and write or update `AGENTS.md`                                                                                              |
 
 `/model`, `/theme` and `/thinking` have their own commands rather than being
-`/settings` keys because each opens a chooser, and each saves globally.
+`/settings` keys because each opens a chooser. `/model` applies to the current
+session only; `/theme` and `/thinking` save globally.
+
 
 ## `/settings` keys
 

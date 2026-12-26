@@ -71,7 +71,7 @@ never disagree.
 | `/new`                                                              | Start a fresh session                                                                                                 |
 | `/init [focus]`                                                     | Analyze the repo and write/update `AGENTS.md`                                                                         |
 | `/sessions`, `/fork`, `/delete`, `/undo`, `/prune`, `/ops`, `/view` | Session and context surgery — see [Sessions](../sessions/index.md)                                                    |
-| `/model [profile/][name]`                                           | Show or switch model                                                                                                  |
+| `/model [profile/][name]`                                           | Show or switch this session's model (per-session)                                                                     |
 | `/login`                                                            | Provider credentials, live and in the global config                                                                   |
 | `/thinking [off\|minimal\|low\|medium\|high\|xhigh\|default]`       | Reasoning effort                                                                                                      |
 | `/theme [name]`                                                     | Color theme                                                                                                           |

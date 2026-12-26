@@ -89,12 +89,16 @@ switch takes `model=` only — its credentials live in its table.
 ## Switching mid-session
 
 `/model` opens a provider-first picker: each logged-in provider's own `/models`
-(cached), plus config-described and catalog models. The switch is saved globally.
+(cached), plus config-described and catalog models. The switch is **per-session**
+— it records the model, and the profile it lives on, on that session and never
+writes the global config. Other sessions keep their own model.
 
-Sessions remember the model id they ran with, but **the provider is whatever is
-active when you resume** — resuming a session does not restore its provider's
-credentials, and on reload the session's stored model is re-synced to the active
-config model.
+Resuming a session (or switching to it) restores its model **and** the profile
+it was running on. A brand-new session starts from the last model used in any
+session, so a switch carries over to the next session you open.
+
+Sessions written before the per-session provider column existed carry no profile:
+they route through whatever provider the config names.
 
 ## Describing a model nobody knows
 

@@ -56,7 +56,9 @@ is a terminal.
 ## 4. What to try next
 
 - **Change model mid-session** — `/model`. The picker lists each logged-in
-  provider's own model list, plus config-described and catalog models.
+  provider's own model list, plus config-described and catalog models. The
+  switch is per-session: other sessions keep their own model, and a new session
+  starts from the last model used in any session.
 - **Give it a task list** — ask for something multi-step and watch the `todo`
   tool appear in the runtime header. Or `/todo` to see the current list.
 - **Watch it manage its own context** — start a long turn and watch for `ctx`

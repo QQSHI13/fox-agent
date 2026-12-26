@@ -14,7 +14,7 @@ You (the agent) are expected to edit config files with your ordinary `edit`/`wri
 - If you add a NEW config field in the fox-agent source tree itself, it must also be added to the fixture in `test/acp.test.ts` or the suite fails.
 - `edit`/`write` are type-checked; the known key set lives in `KNOWN_KEYS` in `src/core/config.ts` — an unrecognized key warns rather than silently vanishing.
 
-Quick knobs the user can change without files: `/settings` (list), `/settings key=value` (validated, saved globally, applied live), `/settings key=` (reset). Model/theme/reasoning have their own commands (`/model`, `/theme`, `/thinking`) that save globally.
+Quick knobs the user can change without files: `/settings` (list), `/settings key=value` (validated, saved globally, applied live), `/settings key=` (reset). Model/theme/reasoning have their own commands (`/model`, `/theme`, `/thinking`). `/model` is **per-session** — it records the model (and the profile it lives on) on that session and never writes the global config; a new session starts from the last model used in any session. `/theme` and `/thinking` save globally.
 
 ## Key fields
 

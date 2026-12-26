@@ -37,7 +37,9 @@ Covers `maxSteps`, `retryLimit`, `compactWarnAt`, `compactCtxOnlyAt`,
 `contextMarkers` and `acpHistory`.
 
 Model, theme and reasoning effort have their own commands (`/model`, `/theme`,
-`/thinking`) because each opens a chooser and saves globally.
+`/thinking`) because each opens a chooser. `/model` is per-session (recorded on
+the session, not written to the global config); `/theme` and `/thinking` save
+globally.
 
 ## The keys
 
