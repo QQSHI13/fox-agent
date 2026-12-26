@@ -35,7 +35,7 @@
     "@ai-sdk/google": "4.0.149",
     "@ai-sdk/openai": "4.0.144",
     "@ai-sdk/openai-compatible": "3.0.112",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@speed-highlight/core": "2.2.3",
     "ai": "7.1.20"
   },
