@@ -847,6 +847,16 @@ export class Plane {
     let wrote = false;
     const xLimit = this.cx1();
     const xStart = this.cx0();
+    // Per-call memo for the background-inherit path — the same two-slot fix
+    // Screen.text carries (see the note there). Without it this called sgr()
+    // for EVERY cell of text painted over a filled row: measured 2588 ms for
+    // 500 frames of 40 filled+written rows vs a fraction of that with the memo.
+    // Two slots because a run can cross from a filled row onto an unfilled one
+    // and back, which would thrash a single slot on exactly that boundary.
+    let m1bg: string | undefined;
+    let m1st = -1;
+    let m2bg: string | undefined;
+    let m2st = -1;
     for (const ch of str) {
       const cw = charWidth(ch.codePointAt(0)!);
       if (cw === 0) continue;
@@ -860,7 +870,17 @@ export class Plane {
       let finalSt = st;
       if (!want.bg) {
         const curBg = (this.scr.styles[this.sty[i]] ?? {}).bg;
-        if (curBg) finalSt = this.scr.sgr({ ...want, bg: curBg });
+        if (curBg) {
+          if (curBg === m1bg) finalSt = m1st;
+          else if (curBg === m2bg) finalSt = m2st;
+          else {
+            finalSt = this.scr.sgr({ ...want, bg: curBg });
+            m2bg = m1bg;
+            m2st = m1st;
+            m1bg = curBg;
+            m1st = finalSt;
+          }
+        }
       }
       if (cx >= xStart) {
         this.chars[i] = ch;

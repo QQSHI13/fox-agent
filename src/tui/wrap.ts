@@ -183,8 +183,12 @@ export function wrapSegs(
         continue;
       }
       let word = part;
+      // Width of the REMAINING word, kept current as `take` consumes a prefix.
+      // Re-measuring the whole remaining word every pass made this O(n^2) for a
+      // long unbreakable token (a 160k-char JSON/base64 blob measured 4.8 s):
+      // each pass re-walked every character it was not going to use.
+      let ww = strWidth(word);
       for (;;) {
-        const ww = strWidth(word);
         if (lineW + ww <= fitNow()) {
           push({ ...raw, t: word });
           break;
@@ -223,6 +227,7 @@ export function wrapSegs(
           push({ ...raw, t: take });
           newline();
           word = word.slice(take.length);
+          ww -= tw;
           if (!word) break;
           continue;
         }

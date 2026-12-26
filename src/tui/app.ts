@@ -468,9 +468,7 @@ interface TuiState {
   banner: string | null;
   /** set by run() once the quarantine is installed; gracefulExit replays it */
   restoreOutputRef: (() => void) | null;
-  lastPublishAt: number;
   cmdOut: string[] | null;
-  paintScheduled: boolean;
   /**
    * The frame ON SCREEN. paint() computes a fresh one each pass and stamps the
    * grid from it; every hit-test (click, scrub, select) reads THIS object —
@@ -487,7 +485,6 @@ interface TuiState {
   statusBarCacheSlots: string[];
   nextCaret: { x: number; y: number } | null;
   regionsLive: boolean;
-  resizing: boolean;
   /** themeName() the current styles were built from */
   paintedTheme: string;
   lastSpinAt: number;
@@ -556,9 +553,7 @@ export async function startTui(
     promptHandler: null,
     banner: null,
     restoreOutputRef: null,
-    lastPublishAt: 0,
     cmdOut: null,
-    paintScheduled: false,
     painted: null,
     paintedSource: null,
     statsCacheRev: -1,
@@ -568,7 +563,6 @@ export async function startTui(
     statusBarCacheSlots: [],
     nextCaret: null,
     regionsLive: false,
-    resizing: false,
     paintedTheme: "",
     lastSpinAt: 0,
   };
@@ -1512,7 +1506,6 @@ export async function startTui(
     // bar caches per statsRev(), and an idle session never re-polls on its own.
     // Same for the startup block: it is pushed once and would otherwise freeze
     // the pre-command provider, key state and model on screen.
-    bumpStats();
     // a command that rewrote the stored log (/prune compact) must be followed
     // by a replay, or the screen keeps showing seqs/rows that no longer exist
     if (res.storeChanged) refresh();
@@ -1924,6 +1917,18 @@ export async function startTui(
   let trLabels = new Map<string, string>();
   let trArgs = new Map<string, string>();
 
+  /**
+   * Flush the buffered reply text as an md item and clear the streaming tail.
+   * Called at every step boundary (tool_start / tool_output / tool_end /
+   * child_tool / steered) — one place, so the three-line ritual cannot drift.
+   */
+  const flushMd = (): void => {
+    if (!trMd) return;
+    mdFragments.push(push("md", trMd, {}));
+    trMd = "";
+    tui.streamText = null;
+  };
+
   /** One turn event -> items. Pure rendering; WHEN a turn runs is not decided here. */
   const renderEvent = (ev: AgentEvent): void => {
     if (ev.type === "user") {
@@ -2025,11 +2030,7 @@ export async function startTui(
       // Flush the reply text FIRST so the tool head lands UNDER the message
       // it answers — not above it. (A tool_start with no flush pushed the
       // head ahead of the still-buffered trMd, inverting the order.)
-      if (trMd) {
-        mdFragments.push(push("md", trMd, {}));
-        trMd = "";
-        tui.streamText = null;
-      }
+      flushMd();
       tui.busyMsg = ev.name;
       // Create the head HERE, on tool_start, not on first output: a tool
       // that takes a while and streams nothing (a long build, a test run)
@@ -2063,11 +2064,7 @@ export async function startTui(
       // same head label + expandable input, same body — so streaming and
       // settled show the same content.
       tui.liveThink = null;
-      if (trMd) {
-        mdFragments.push(push("md", trMd, {}));
-        trMd = "";
-        tui.streamText = null;
-      }
+      flushMd();
       let live = liveTools.get(ev.id);
       if (!live) {
         // the in-flight head looks like a SETTLED tool head — same `» name`
@@ -2105,11 +2102,7 @@ export async function startTui(
         tui.items = tui.items.filter((i) => i !== live.head && i !== live.body);
         liveTools.delete(ev.id);
       }
-      if (trMd) {
-        mdFragments.push(push("md", trMd, {}));
-        trMd = "";
-        tui.streamText = null;
-      }
+      flushMd();
       // Stage 2 converge: reconcileNode builds the settled pair the SAME way
       // the settled transcript does (nodeToItems), so the live view and the store rebuild
       // can never drift. The tool result is persisted before tool_end fires,
@@ -2182,11 +2175,7 @@ export async function startTui(
       // any "(retry N)" suffix so a retried delegation keeps its one line.
       // A tool boundary like any other: it seals the thinking block.
       tui.liveThink = null;
-      if (trMd) {
-        mdFragments.push(push("md", trMd, {}));
-        trMd = "";
-        tui.streamText = null;
-      }
+      flushMd();
       const ckey = ev.session.replace(/ \(retry \d+\)$/, "");
       let child = childItems.get(ckey);
       if (!child) {
@@ -2200,11 +2189,7 @@ export async function startTui(
       bumpItems();
     } else if (ev.type === "steered") {
       tui.liveThink = null;
-      if (trMd) {
-        mdFragments.push(push("md", trMd, {}));
-        trMd = "";
-        tui.streamText = null;
-      }
+      flushMd();
       push("user", `❯ ${ev.text}`);
       // the dock's steering row is gone the moment the turn claimed the text;
       // `pendingLines` reads the owner's queue, so the dock must re-derive now
@@ -2250,8 +2235,7 @@ export async function startTui(
 
   /** Close a turn's rendering: flush the tail, clear stream state, notify, refresh. */
   const endTurnRender = (aborted: boolean): void => {
-    if (trMd) mdFragments.push(push("md", trMd, {}));
-    tui.streamText = null;
+    flushMd();
     tui.streamSeq = -1; // the turn's stream is over; the settled item carries the real seq
     tui.liveThink = null; // refresh() rebuilds items; no reference may survive it
     // Settle any still-running live tool as interrupted: on abort its result
@@ -2338,11 +2322,17 @@ export async function startTui(
         yield ev; // painted; the consumer (typed turn or core's steer dispatch) decides what next
       }
     } catch (e) {
+      // Exiting closed this window's owner link on purpose (see gracefulExit):
+      // the daemon keeps the turn running, and the terminal has been handed
+      // back — there is nothing left to report into.
+      if (tui.exiting) return;
       if (signal.aborted) push("error", "[interrupted]");
       else reportError(`fox-agent error: ${(e as Error).message ?? e}`, e);
     } finally {
       if (ownTurnId === turnId) ownTurnId = null;
-      endTurnRender(signal.aborted);
+      // `endTurnRender` writes terminal escapes (notify/title) and drains the
+      // queue: none of that belongs on a terminal that is already restored.
+      if (!tui.exiting) endTurnRender(signal.aborted);
     }
   }
 
@@ -2592,13 +2582,12 @@ export async function startTui(
     // raw length, not trim: pure whitespace is sendable on purpose
     if (!raw) return;
     const lit = firstCharLit();
-    const t0 = raw.trim();
+    const t = raw.trim();
     tui.inSelAnchor = null;
     tui.buf = [];
     tui.cur = 0; // a stale index past the new (empty) buffer crashes graphemeBack on the next backspace
     tui.inputMod.bumpRev(); // the layout cache is keyed on this — without it a multi-line message leaves a multi-line input box
     bumpBuf();
-    const t = t0;
 
     // A partial command name resolves to the highlighted hint. Only when there
     // is no argument yet: `/de foo` must not be silently rewritten, since the
@@ -3231,13 +3220,13 @@ export async function startTui(
         tui.stick = false;
         tui.scrollTop -= Math.floor(viewportH() * 0.8);
         clampScroll();
-        paintNow();
+        bumpScroll();
         return;
       }
       tui.scrollTop += Math.floor(viewportH() * 0.8);
       clampScroll();
       // re-stick at the bottom is paint()'s job now (scrollTop >= max)
-      paintNow();
+      bumpScroll();
       return;
     }
     if (name === "home") {
@@ -3249,7 +3238,7 @@ export async function startTui(
       }
       tui.stick = false;
       tui.scrollTop = 0;
-      paintNow();
+      bumpScroll();
       return;
     }
     if (name === "end") {
@@ -3260,7 +3249,7 @@ export async function startTui(
         return;
       }
       tui.stick = true;
-      paintNow();
+      bumpScroll();
       return;
     }
     if (name === "return") {
@@ -3445,24 +3434,9 @@ export async function startTui(
    * release that `gestureFor` classified as a click. There is no path from a
    * button-down to a toggle any more, which is the reported bug.
    */
-  /**
-   * The name is historical: every caller used to paint synchronously, so a
-   * burst of queued pointer/scroll events serialized one full (stale) paint
-   * per event — each blocking the thread while the backlog grew, nothing
-   * ever overriding the frame in flight. All events now land on the
-   * coalescing schedule instead: each just raises the flag, and the single
-   * pending paint renders the LATEST state. Latest-wins overrides backlog.
-   */
-  function paintNow() {
-    bumpAll();
-  }
-
   function onMouse(action: "down" | "drag" | "up", x: number, y: number) {
     tui.lastMouse = { x, y };
     const g = gestureFor(action, tui.press, x, y);
-    // every mouse path below ends in syncPaint(); pointer feedback paints
-    // NOW (see paintNow) instead of waiting for the frame interval
-    const syncPaint = () => paintNow();
     if (action === "down") {
       // Scrollbar strip at the right edge: press jumps, drag scrubs. Dead when
       // tuiScrollbar is off — no strip is painted, so no dead click zone either.
@@ -3472,7 +3446,7 @@ export async function startTui(
         tui.stick = false;
         tui.scrollTop = scrollbarScrollTop(fr.total, fr.vh, y);
         clampScroll();
-        syncPaint();
+        bumpScroll();
         return;
       }
       // Press inside the input dock: position the caret there; a following drag
@@ -3485,7 +3459,7 @@ export async function startTui(
         tui.cur = ii;
         tui.inSelAnchor = ii;
         tui.press = { x, y, moved: false, input: true };
-        syncPaint();
+        bumpBuf();
         return;
       }
       const row = transcriptRow(y);
@@ -3510,7 +3484,7 @@ export async function startTui(
           clampScroll();
         }
         tui.press.moved = true;
-        syncPaint();
+        bumpScroll();
         return;
       }
       if (tui.press?.input) {
@@ -3520,7 +3494,7 @@ export async function startTui(
         if (ii !== null && ii !== tui.cur) {
           tui.cur = ii; // anchor stays where the press landed
           tui.press.moved = true;
-          syncPaint();
+          bumpBuf();
         }
         return;
       }
@@ -3535,16 +3509,19 @@ export async function startTui(
         tui.press!.y = y;
       } else return;
       if (!tui.selA) return;
+      // One vh for both tests: each call rebuilds a frameInput (source wrappers
+      // and all), and this runs per pointer motion event.
+      const vh = viewportH();
       // Dragging past an edge scrolls, so a selection can outrun the screen.
-      if (y < 0 || y >= viewportH()) {
+      if (y < 0 || y >= vh) {
         tui.stick = false;
         tui.scrollTop += y < 0 ? -SCROLL_STEP : SCROLL_STEP;
         clampScroll();
       }
-      const row = transcriptRow(Math.max(0, Math.min(viewportH() - 1, y)));
+      const row = transcriptRow(Math.max(0, Math.min(vh - 1, y)));
       if (row === null) return;
       tui.selB = { row, col: transcriptCol(x, row) };
-      syncPaint();
+      bumpScroll();
       return;
     }
     const wasInput = tui.press?.input;
@@ -3565,7 +3542,7 @@ export async function startTui(
         ];
         void copyText(it.slice(a, b));
       }
-      syncPaint();
+      bumpBuf();
       return;
     }
     // A drag selects and copies; it must never also toggle what it passed over.
@@ -3609,7 +3586,7 @@ export async function startTui(
         tui.selA = { row, col: 0 };
         tui.selB = { row, col: width - 1 };
       }
-      syncPaint();
+      bumpScroll();
       return;
     }
     onClick(x, y);
@@ -3757,6 +3734,11 @@ export async function startTui(
    * event lands in the transcript. One helper for paint() and onClick() so the
    * hit-test can never disagree with the pixels about how many rows these are.
    */
+  /** How many dock rows the queue/steer stack holds — no string building. */
+  function pendingCount(): number {
+    return queued.length + (state.sessionId ? remoteSteers.length : 0);
+  }
+
   function pendingLines(): string[] {
     const lines = queued.map(
       (q, i) => `queued ${i + 1}/${queued.length}: ${oneLine(q.raw)}`,
@@ -3854,31 +3836,29 @@ export async function startTui(
   }
 
   function onClick(x: number, y: number) {
-    const vh = viewportH();
     const { inputTop } = dockGeom();
     // floating command output dies on click, same as a keypress — and the
     // click is consumed by the dismissal, never also toggling whatever
     // transcript row the overlay was painted over
     const dismissedCmd = !!tui.cmdOut;
+    // Capture the float stack BEFORE dismissing: the pixels on screen still
+    // have the command panel painted, so the hit-test geometry must describe
+    // that frame, not the one the dismissal is about to trigger.
+    const floats = dockFloats();
     if (tui.cmdOut) {
       tui.cmdOut = null;
       bumpCmdOut();
     }
 
-    // queued/steering rows are painted over the transcript but belong to the
-    // dock — same geometry paint() uses (see dockFloats), or clicks reach
-    // through to the transcript item underneath and flip it. Consumed, not
-    // acted on: withdrawing an arbitrary row would be a new behavior, the
-    // toggle is a bug.
-    const { queueH: qRows } = dockFloats();
-    if (qRows && y >= inputTop - qRows && y < inputTop) return;
-
-    // hint popup rows float above the input box (and any pending rows) — same
-    // row budget paint() uses, or the hit-test disagrees with the pixels
-    const hints = hintText(Math.max(1, inputTop - qRows - 1));
+    // hint popup rows float above the input box AND above the queue/cmd stack —
+    // same budget and same origin as paintFloats, or the hit-test disagrees with
+    // the pixels (a click landed on a different row than the one it named).
+    const hints = hintText(
+      Math.min(5, Math.max(1, inputTop - floats.queueH - floats.cmdH - 1)),
+    );
     if (hints.active && hints.rows.length) {
-      const hTop = inputTop - qRows - hints.rows.length;
-      if (y >= hTop && y < inputTop) {
+      const hTop = inputTop - floats.queueH - floats.cmdH - hints.rows.length;
+      if (y >= hTop && y < hTop + hints.rows.length) {
         const idx = (hints.start ?? 0) + (y - hTop);
         const target = hints.matches?.[idx];
         if (target) {
@@ -3893,6 +3873,11 @@ export async function startTui(
         return;
       }
     }
+
+    // queued/steering + command-output rows are painted over the transcript but
+    // belong to the dock — consumed, not acted on: withdrawing an arbitrary row
+    // would be a new behavior, the toggle is a bug.
+    if (floats.queueH + floats.cmdH && y >= floats.top && y < inputTop) return;
 
     // inside the input box: place the cursor
     if (y >= inputTop && y < tui.H - 1) {
@@ -3915,7 +3900,7 @@ export async function startTui(
     const fr = tui.painted;
     if (!fr) return;
     const row = y + fr.scrollTop;
-    if (y >= vh || row < 0 || row >= fr.total) return;
+    if (y >= fr.vh || row < 0 || row >= fr.total) return;
     const winBase = fr.scrollTop - fr.winOffset;
     const winIdx = row - winBase;
     if (winIdx < 0 || winIdx >= fr.owner.length) return;
@@ -4045,7 +4030,7 @@ export async function startTui(
       inputRows: layout.rows.length,
       caretRow: caret.visRow,
       INPUT_MAX_ROWS,
-      pendingCount: pendingLines().length,
+      pendingCount: pendingCount(),
       // Pass 1's per-item row counts, reused across frames while no item's row
       // count has moved. Streaming bumps neither `countRev` path, so a token
       // costs the tail's count and nothing else — that is the whole point.
@@ -4180,7 +4165,7 @@ export async function startTui(
     const rev = statsRev();
     if (tui.statusBarCacheRev !== rev) {
       tui.statusBarCacheSlots = (
-        state.config?.statusBar ?? "cwd provider model ctx"
+        state.config?.statusBar ?? "cwd provider model ctx cost"
       )
         .trim()
         .split(/\s+/);
@@ -4224,9 +4209,6 @@ export async function startTui(
     accent: 0,
     ok: 0,
     err: 0,
-    user: 0,
-    tool: 0,
-    info: 0,
     chromeOnBar: 0,
     inputFg: 0,
     hintDim: 0,
@@ -4236,7 +4218,6 @@ export async function startTui(
     toolBgRow: 0,
     panelBgRow: 0,
     hintOnBase: 0,
-    think: 0,
     sbThumb: 0,
     sbTrack: 0,
     overlayRow: 0,
@@ -4246,7 +4227,6 @@ export async function startTui(
     cmd: 0,
     shell: 0,
     spin: 0,
-    running: 0,
   };
   function initStyles() {
     S.base = screen.sgr({ fg: C.fg });
@@ -4254,11 +4234,7 @@ export async function startTui(
     S.accent = screen.sgr({ fg: C.accent });
     S.ok = screen.sgr({ fg: C.ok });
     S.err = screen.sgr({ fg: C.error });
-    S.user = screen.sgr({ fg: C.user });
-    S.tool = screen.sgr({ fg: C.tool });
-    S.info = screen.sgr({ fg: C.info });
     S.spin = screen.sgr({ fg: C.spinnerFg ?? C.accent });
-    S.running = screen.sgr({ fg: C.runningFg ?? C.tool });
     S.chromeOnBar = screen.sgr({ fg: C.chrome, bg: C.barBg });
     S.inputFg = screen.sgr({ fg: C.fg, bg: C.inputBg });
     S.hintDim = screen.sgr({ fg: C.hint, bg: C.barBg });
@@ -4268,7 +4244,6 @@ export async function startTui(
     S.toolBgRow = screen.sgr({ fg: C.fg, bg: C.toolBg });
     S.panelBgRow = screen.sgr({ fg: C.fg, bg: C.panelBg ?? C.toolBg }); // floating cmd-output panels
     S.hintOnBase = screen.sgr({ fg: C.hint }); // floats over the transcript's own background
-    S.think = screen.sgr({ fg: C.think }); // thinking blocks: distinct from tool/toolbody
     S.sbThumb = screen.sgr({ bg: C.hint }); // theme's muted tone: visible on both bar and transcript
     // the gutter line the thumb rides — its own slot (see Theme.sbTrack):
     // barBg is near-black and vanished against the default background on
@@ -4343,11 +4318,11 @@ export async function startTui(
 
   /** Height of the queued/steering stack, exactly as viewportH reserves it. */
   function queueStackH(): number {
-    const pend = pendingLines();
-    if (!pend.length) return 0;
+    const n = pendingCount();
+    if (!n) return 0;
     const { inputTop } = dockGeom();
-    const shown = pend.slice(0, Math.max(1, inputTop - 1)).length;
-    return shown + (pend.length > shown ? 1 : 0);
+    const shown = Math.min(n, Math.max(1, inputTop - 1));
+    return shown + (n > shown ? 1 : 0);
   }
 
   // ---- region architecture ----
@@ -4703,14 +4678,12 @@ export async function startTui(
   }
 
   function paintDock() {
-    const fr = tui.painted;
     // NULL-FRAME FALLBACK: on the very first paint `painted` is still null (the
     // transcript's async computeFrame has not landed), but the dock must still
     // stamp the input box — derive the geometry directly, exactly as dockGeom's
     // no-frame branch does. Returning early here left the first frame's input
     // box empty (the "input box doesn't show text" report).
     const { layout, caret, shownCount, firstShown, inputTop } = dockGeom();
-    void fr;
     let pendingCaret: { x: number; y: number } | null;
 
     // plane restamps fully: shrinking from 4 wrapped rows to 1 cannot leave
@@ -4722,8 +4695,6 @@ export async function startTui(
     for (let i = 0; i < shownCount; i++)
       P.dock.fillRow(inputTop + i, 0, tui.W, S.inputBgRow);
 
-    const d = display();
-    void d;
     // any real char — even whitespace — is content; the placeholder only fills
     // a truly empty box, or it paints over leading indentation the user typed
     const empty = !tui.buf.length;
