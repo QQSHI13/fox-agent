@@ -1006,14 +1006,20 @@ export function applySessionModel(
 
 /**
  * The model + provider a brand-new session starts on: the last model used in
- * ANY session, else the caller's fallback (the configured default).
+ * ANY session, else the caller's own live pair (never a bare model with no
+ * provider — that would silently route the new session through the configured
+ * provider instead of the one the switch named).
  */
-export function newSessionSeed(fallbackModel: string): {
+export function newSessionSeed(fallback: {
+  model: string;
+  provider?: string | null;
+}): {
   model: string;
   provider: string | null;
 } {
   const last = lastUsedModel();
-  return last ?? { model: fallbackModel, provider: null };
+  if (last) return last;
+  return { model: fallback.model, provider: fallback.provider ?? null };
 }
 
 /** True when the wizard must ask for a key: the target has none anywhere else. */
@@ -2129,7 +2135,10 @@ export function runSlashCommand(
     case "/new": {
       // The model is per-session: a new session starts from the last model
       // used in ANY session, not from the config default.
-      const seed = newSessionSeed(state.provider.model);
+      const seed = newSessionSeed({
+        model: state.provider.model,
+        provider: state.provider.label ?? null,
+      });
       const s = createSession(state.cwd, seed.model, seed.provider);
       return {
         handled: true,

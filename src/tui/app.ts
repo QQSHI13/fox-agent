@@ -102,7 +102,6 @@ import {
   relTime,
   shortResumeArg,
   applySessionModel,
-  newSessionSeed,
   type CommandSpec,
   type HarnessState,
   type PickerRequest,
@@ -2369,12 +2368,16 @@ export async function startTui(
    */
   function ensureSession(): string {
     if (state.sessionId) return state.sessionId;
-    // The model is per-session: a brand-new session starts on the last model
-    // used anywhere, not the config default, so a switch carries over.
-    const seed = newSessionSeed(state.provider.model);
-    const s = createSession(state.cwd, seed.model, seed.provider);
-    // the seed may name a different endpoint than the live provider
-    applySessionModel(s, state);
+    // Record what is LIVE, not a seed re-read from the database: a `/model`
+    // run while the session did not exist yet (`pendingSession`) only mutated
+    // state.provider — setSessionModel("") updates no row. Re-deriving the
+    // seed here lost the provider, so the bar snapped back to the configured
+    // one the moment the first message created the row.
+    const s = createSession(
+      state.cwd,
+      state.provider.model,
+      state.provider.label ?? null,
+    );
     state.sessionId = s.id;
     sessionV(s.id);
     state.pendingSession = false;

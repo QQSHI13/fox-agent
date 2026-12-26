@@ -37,6 +37,29 @@ function stateFor(
 }
 
 describe("per-session model", () => {
+  test("a /model switch in a session-less window survives the first message", async () => {
+    // Regression: with no session row yet (`pendingSession`), `/model` only
+    // mutated the live provider — setSessionModel("") updates no row. The
+    // first message then re-derived the seed from the db, which had no
+    // provider, so the bar snapped back to the CONFIGURED provider while the
+    // model stayed right.
+    const t = await setup();
+    // empty db: no session has ever recorded a model
+    const seed = t.newSessionSeed({
+      model: "kimi-for-coding",
+      provider: "kimi-code-plan-cn",
+    });
+    // the live pair is what a brand-new session must start on
+    expect(seed).toEqual({
+      model: "kimi-for-coding",
+      provider: "kimi-code-plan-cn",
+    });
+    // and the row it creates keeps the provider with the model
+    const a = t.createSession("/w", seed.model, seed.provider);
+    expect(t.getSession(a.id)!.provider).toBe("kimi-code-plan-cn");
+  });
+
+
   test("/model switches ONE session and does not write the global config", async () => {
     const t = await setup();
     const a = t.createSession("/w", "m1");
@@ -58,7 +81,10 @@ describe("per-session model", () => {
     const sa = stateFor(a.id) as never;
     t.runSlashCommand("/model m-last", sa)!;
 
-    const s = t.newSessionSeed("config-default");
+    const s = t.newSessionSeed({
+      model: "config-default",
+      provider: "config-provider",
+    });
     expect(s.model).toBe("m-last");
 
     const created = t.runSlashCommand("/new", sa)!;

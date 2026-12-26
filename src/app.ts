@@ -519,7 +519,10 @@ export async function run(parsed: Parsed): Promise<void> {
     // Headless (`-p`, piped stdin) is NOT deferred: runTurnCore writes to the
     // row immediately, and there is no interactive loop to defer to. Deferring
     // here would hand an empty id straight to the turn.
-    const seed = newSessionSeed(provider.model);
+    const seed = newSessionSeed({
+      model: provider.model,
+      provider: provider.label ?? null,
+    });
     sessionId = createSession(cwd, seed.model, seed.provider).id;
     note(`new session ${sessionId} (${seed.model})`);
   } else {
@@ -597,7 +600,10 @@ export async function run(parsed: Parsed): Promise<void> {
           const s = getSession(state.sessionId);
           if (s) applySessionModel(s, state);
         } else if (state.pendingSession) {
-          const seed = newSessionSeed(provider.model);
+          const seed = newSessionSeed({
+            model: provider.model,
+            provider: provider.label ?? null,
+          });
           applySessionModel({ model: seed.model, provider: seed.provider }, state);
         }
         return { warnings: config?.warnings ?? [] };
@@ -726,7 +732,12 @@ export async function run(parsed: Parsed): Promise<void> {
  */
 async function pickSession(
   cwd: string,
-  opts: { interactive: boolean; model: string; theme?: string },
+  opts: {
+    interactive: boolean;
+    model: string;
+    provider?: string | null;
+    theme?: string;
+  },
 ): Promise<string | null> {
   if (!opts.interactive) {
     const s = latestSessionFor(cwd);
@@ -794,7 +805,10 @@ async function pickSession(
       return fork.id;
     }
     case "new": {
-      const seed = newSessionSeed(opts.model);
+      const seed = newSessionSeed({
+        model: opts.model,
+        provider: opts.provider ?? null,
+      });
       const id = createSession(cwd, seed.model, seed.provider).id;
       note(`new session ${id} (${seed.model})`);
       return id;
@@ -910,15 +924,19 @@ async function plainLoop(state: HarnessState) {
    */
   const ensureSession = (): string => {
     if (state.sessionId) return state.sessionId;
-    const seed = newSessionSeed(state.provider.model);
-    const s = createSession(state.cwd, seed.model, seed.provider);
-    // the seed may name a different endpoint than the live provider
-    applySessionModel(s, state);
+    // Record what is LIVE, not a seed re-read from the database — the same
+    // pendingSession trap the TUI had: `/model` before the row exists only
+    // mutates state.provider, so re-deriving from the db loses the provider.
+    const s = createSession(
+      state.cwd,
+      state.provider.model,
+      state.provider.label ?? null,
+    );
     const id = s.id;
     state.sessionId = id;
     state.pendingSession = false;
     void attachMiniHost(id).catch(() => {});
-    console.log(st.dim(`new session ${id} (${seed.model})`));
+    console.log(st.dim(`new session ${id} (${state.provider.model})`));
     return id;
   };
 
