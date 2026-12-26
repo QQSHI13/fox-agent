@@ -2648,13 +2648,15 @@ export async function startTui(
   /**
    * `/restart` — come down cleanly, then replace this process with a fresh one.
    *
-   * Refused while a turn runs: the in-flight reply is not persisted, so
-   * exec'ing mid-turn would silently discard work the user is watching. That is
-   * the one case worth a hard "no" rather than a warning.
+   * Allowed mid-turn: a turn runs on the owner daemon, which keeps running (and
+   * keeps appending to the transcript) after this window closes. The fresh
+   * process re-subscribes on start and renders the daemon's live turn through
+   * the broadcast path (see `attachRemoteHost`), so nothing is lost. Earlier
+   * this refused while busy, from the days a turn ran in-process and an exec
+   * would have discarded it.
    */
   function restartTui(sessionId: string): string | null {
     if (tui.exiting) return null;
-    if (tui.busy) return "a turn is running — esc to interrupt, then /restart";
     restartTo = sessionId;
     gracefulExit(0);
     return null;
