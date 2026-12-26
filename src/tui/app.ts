@@ -1317,10 +1317,20 @@ export async function startTui(
         detached: true,
         env: childEnv(),
       });
+      // The child must not keep THIS process alive. A `!cmd` still running
+      // when the user quits used to hold the event loop open (its pipes are
+      // referenced handles), so the exit path never drained and every such
+      // quit ended in the 5 s backstop with a false "a plugin hook, pty or LSP
+      // child is stuck" message.
+      try {
+        proc.unref();
+      } catch {}
       const kill: { cancel: (() => void) | null } = { cancel: null };
       const timer = setTimeout(() => {
         kill.cancel = killTree(proc.pid);
       }, 120_000);
+      // same reason: a 120 s timer is a referenced handle of its own
+      timer.unref?.();
       const [out, err] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),
