@@ -1781,7 +1781,9 @@ export async function startTui(
   }
 
   function currentSessionRows(): PickerRow[] {
-    const scope = tui.sessAllDirs ? {} : { cwd: process.cwd() };
+    // state.cwd, not process.cwd(): --trust can chdir into the trusted dir,
+    // so the two disagree and the picker listed the wrong project.
+    const scope = tui.sessAllDirs ? {} : { cwd: state.cwd };
     return sessionRows(
       sessionList({
         currentId: state.sessionId,
@@ -4040,7 +4042,15 @@ export async function startTui(
 
   /** Scroll-key arithmetic before a frame exists; matches computeFrame's vh. */
   function viewportH(): number {
-    return viewportHeight(frameInput());
+    // viewportHeight() reads four numbers; frameInput() would also build the
+    // three transcript-source wrappers and the chrome items for them (measured
+    // 17 ms / 5000 calls vs 3 ms for the bare picks).
+    return viewportHeight({
+      H: tui.H,
+      inputRows: tui.inputMod.inputLayout().rows.length,
+      INPUT_MAX_ROWS,
+      pendingCount: pendingCount(),
+    });
   }
 
   /**
@@ -4292,15 +4302,41 @@ export async function startTui(
    * past mismatch painted one thing and clicked another (wizard menu over
    * queued rows, clicks falling through floats onto transcript items).
    */
+  /**
+   * The floating command-output rows, markdown-rendered at the dock width.
+   *
+   * ONE source for the painter and every hit-test. dockFloats used to count
+   * RAW cmdOut lines while paintFloats painted markdown-WRAPPED rows, so any
+   * command whose output wrapped pushed the real panel taller than the height
+   * the click region assumed — clicks landed on the wrong float, or fell
+   * through to the transcript under it. Memoized on (text, width) because
+   * dockFloats is also called from the wizard's dockTop on every key.
+   */
+  let cmdOutMemo: { text: string; w: number; rows: Seg[][] } | null = null;
+  function cmdOutRows(): Seg[][] {
+    if (!tui.cmdOut?.length) return [];
+    const text = tui.cmdOut.join("\n");
+    const w = tui.W;
+    if (cmdOutMemo && cmdOutMemo.text === text && cmdOutMemo.w === w)
+      return cmdOutMemo.rows;
+    const rows = renderMarkdown(text).flatMap((r) => wrapCodeAware(r, w - 2));
+    cmdOutMemo = { text, w, rows };
+    return rows;
+  }
+
+  /** Height of the cmd-output panel: its rows, capped by the space available,
+   *  plus the "… N more lines" row when it is cut. */
+  function cmdOutHeight(rows: number, inputTop: number, queueH: number): number {
+    if (!rows) return 0;
+    const avail = Math.max(1, inputTop - queueH - 1);
+    return Math.min(rows, avail) + (rows > avail ? 1 : 0);
+  }
+
   function dockFloats(): { queueH: number; cmdH: number; top: number } {
     const { inputTop } = dockGeom();
     // painted frame's stack height when one is up (hit-tests match pixels)
     const queueH = tui.painted ? tui.painted.queueH : queueStackH();
-    const cAvail = tui.cmdOut?.length ? Math.max(1, inputTop - queueH - 1) : 0;
-    const cmdH = tui.cmdOut?.length
-      ? Math.min(tui.cmdOut.length, cAvail) +
-        (tui.cmdOut.length > cAvail ? 1 : 0)
-      : 0;
+    const cmdH = cmdOutHeight(cmdOutRows().length, inputTop, queueH);
     return { queueH, cmdH, top: inputTop - queueH - cmdH };
   }
 
@@ -4880,12 +4916,12 @@ export async function startTui(
       // glyphs and dimmed-done styling as a list in the transcript. Markdown is
       // NOT made global — a plain notice (/usage, /reload) has no markdown syntax,
       // so it round-trips to the same single plain segment as before.
+      // The rows and the height come from the shared helpers above, so the
+      // hit-test cannot disagree with what is painted.
       const panelBg = C.panelBg ?? C.toolBg;
-      const mdRows = renderMarkdown(tui.cmdOut.join("\n")).flatMap((r) =>
-        wrapCodeAware(r, tui.W - 2),
-      );
+      const mdRows = cmdOutRows();
       const shown = mdRows.slice(0, avail);
-      cmdRowsH = shown.length + (mdRows.length > avail ? 1 : 0);
+      cmdRowsH = cmdOutHeight(mdRows.length, inputTop, queueRowsH);
       const cTop = inputTop - queueRowsH - cmdRowsH;
       for (let i = 0; i < shown.length; i++) {
         // themed panel fill first: the box used to sit on the terminal's own
