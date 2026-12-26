@@ -3859,7 +3859,8 @@ export async function startTui(
     );
     keys.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const lines = keys.map(([ci, cr]) => {
-      let t = rowsOf(ci)[cr].segs.map((sg) => sg.t).join("");
+      const row = rowsOf(ci)[cr];
+      let t = row.segs.map((sg) => sg.t).join("");
       if (t.startsWith("\u2502")) t = t.slice(1).replace(/^ /, ""); // gutter bar + padding
       return t;
     });

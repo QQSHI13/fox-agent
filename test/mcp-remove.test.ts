@@ -25,7 +25,11 @@ const CAN_RUN = existsSync(SDK_SERVER);
 
 let home: string;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The pool cache is module-level, so a slot another test file left behind
+  // (plugins.test.ts dials a "packed" server) would be counted by mcpStatus()
+  // here. Start from a clean pool rather than trusting file order.
+  await (await import("../src/mcp/client.ts")).closeMcp();
   home = mkdtempSync(join(tmpdir(), "fox-mcp-remove-"));
   process.env.FOX_AGENT_HOME = home;
   // BOTH (see test/mcp.test.ts): loadConfig falls back to ~/.config otherwise

@@ -57,6 +57,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // The MCP client's pool cache is module-level and outlives this FILE: a slot
+  // dialled by a plugin-pack test ("packed") stayed in it and showed up in the
+  // next file's `mcpStatus()`. Clear it here, exactly as mcp.test.ts does.
+  await (await import("../src/mcp/client.ts")).closeMcp();
   (await import("../src/store/db.ts")).closeAll();
   delete process.env.FOX_AGENT_PLUGIN_LOG;
   delete process.env.FOX_AGENT_CONFIG;
