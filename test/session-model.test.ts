@@ -126,4 +126,62 @@ describe("per-session model", () => {
     expect(state.provider.model).toBe("m1");
     expect(state.provider.baseUrl).toBe("http://base");
   });
+
+  test("a row without a provider is routed to the profile that serves its model", async () => {
+    // Regression: rows written before the provider column existed carry only a
+    // model id. Falling back to the configured provider produced incoherent
+    // pairs like `opencode-go · k3.2-flash` — a model only Kimi serves.
+    const t = await setup();
+    const config = {
+      provider: "opencode-go",
+      model: "deepseek-v4.1-flash",
+      baseUrl: "https://opencode.ai/zen/go/v1",
+      apiKey: "k-oc",
+      providers: {
+        "opencode-go": {
+          format: "openai-compatible",
+          baseUrl: "https://opencode.ai/zen/go/v1",
+          apiKey: "k-oc",
+          defaultModel: "deepseek-v4.1-flash",
+          models: [],
+        },
+        "kimi-code-plan-cn": {
+          format: "openai-compatible",
+          baseUrl: "https://api.kimi.com/coding/v1",
+          apiKey: "k-kimi",
+          defaultModel: "kimi-for-coding",
+          models: [{ id: "k3.2-flash" }],
+        },
+      },
+    };
+    // the configured provider is opencode-go, but only kimi declares k3.2-flash
+    expect(t.providerForModel("k3.2-flash", config as never)).toBe(
+      "kimi-code-plan-cn",
+    );
+    expect(t.providerForModel("deepseek-v4.1-flash", config as never)).toBe(
+      "opencode-go",
+    );
+    // nothing declares it -> no guess, the caller keeps what it had
+    expect(t.providerForModel("mystery-model", config as never)).toBeNull();
+
+    const state = {
+      sessionId: "s1",
+      cwd: "/w",
+      provider: {
+        baseUrl: "https://opencode.ai/zen/go/v1",
+        apiKey: "k-oc",
+        model: "deepseek-v4.1-flash",
+        label: "opencode-go",
+      },
+      config,
+      configPath: join(dir, "config.toml"),
+    };
+    t.applySessionModel(
+      { model: "k3.2-flash", provider: null },
+      state as never,
+    );
+    expect(state.provider.model).toBe("k3.2-flash");
+    expect(state.provider.label).toBe("kimi-code-plan-cn");
+    expect(state.provider.baseUrl).toBe("https://api.kimi.com/coding/v1");
+  });
 });

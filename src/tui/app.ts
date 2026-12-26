@@ -79,6 +79,7 @@ import {
 } from "../context/display.ts";
 import { sessionContextTokens } from "../context/budget.ts";
 import { lookupModel } from "../providers/models.ts";
+import { onCatalogReady } from "../providers/modelsdev.ts";
 import { bundledDisabled } from "../plugins/bundled.ts";
 import { costSegment } from "../plugins/bundled/cost.ts";
 import {
@@ -4014,6 +4015,26 @@ export async function startTui(
   onTuiCapsChange(() => {
     lineCache.clear();
     bumpItems();
+  });
+  // The model catalog is parsed in the background, so the FIRST frame often
+  // renders the placeholder context window (131k) for a model the catalog
+  // knows is 1M. Re-render when the parse lands instead of waiting for some
+  // unrelated event — that was the "131k until you send a turn" bug.
+  //
+  // The same lag decides the provider: a session row written before the
+  // `provider` column existed gets its endpoint inferred from the model, and
+  // the catalog is the last piece of evidence for that. Applied before the
+  // parse, the guess fell through to the configured provider and the bar read
+  // `opencode-go · k3.2-flash`. Re-resolve now that the evidence is in — but
+  // only for a row that has no provider of its own, so a deliberate choice is
+  // never overwritten.
+  onCatalogReady(() => {
+    const row = state.sessionId ? getSession(state.sessionId) : null;
+    if (row && !row.provider) applySessionModel(row, state);
+    tui.statsCacheRev = -1; // drop the cached segment list
+    for (const k of chromeKeys()) touch(k);
+    bumpItems();
+    bumpStats();
   });
 
 

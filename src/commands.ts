@@ -967,20 +967,72 @@ function applyModelSwitch(
 }
 
 /**
+ * Which configured profile/preset actually serves a bare model id.
+ *
+ * A session written before the `provider` column existed carries the model but
+ * no endpoint. Falling back to the CONFIGURED provider produced incoherent
+ * pairs — `opencode-go · k3.2-flash`, a model only the Kimi profile serves —
+ * because the two halves came from different sources. Ask the evidence
+ * instead: what a profile declares, what the endpoint last advertised, then
+ * what the catalog says (restricted to configured profiles).
+ */
+export function providerForModel(
+  model: string,
+  cfg: Config | undefined,
+): string | null {
+  if (!cfg || !model) return null;
+  const names = Object.keys(cfg.providers);
+  // One candidate is the answer. Several only help if the configured provider
+  // is among them — picking arbitrarily would be the same guess that made the
+  // pair incoherent in the first place.
+  const unique = (xs: string[]): string | null => {
+    if (xs.length === 1) return xs[0] ?? null;
+    if (xs.includes(cfg.provider)) return cfg.provider;
+    return null;
+  };
+  // 1. a profile that lists the model, or names it as its default
+  const declared = unique(
+    names.filter((n) => {
+      const p = cfg.providers[n]!;
+      return (
+        p.defaultModel === model ||
+        p.models.some((m) => m.id === model && !m.disabled)
+      );
+    }),
+  );
+  if (declared) return declared;
+  // 2. what the endpoint's own /models listing last said it serves
+  const advertised = unique(
+    names.filter((n) => {
+      const baseUrl = cfg.providers[n]!.baseUrl ?? cfg.baseUrl;
+      return endpointModels(baseUrl)?.some((m) => m.id === model) ?? false;
+    }),
+  );
+  if (advertised) return advertised;
+  // 3. the catalog, but only a provider the user has actually configured
+  const inCatalog = providerPresets()
+    .filter((p) => p.models.some((m) => m.id === model))
+    .map((p) => p.id)
+    .filter((id) => names.includes(id));
+  return unique(inCatalog);
+}
+
+/**
  * Point the live provider state at a session's recorded model.
  *
- * `provider` names the profile/preset the model lives on; an old row (or one
- * whose profile has since been removed) keeps whatever endpoint is configured.
+ * `provider` names the profile/preset the model lives on; a row without one
+ * (written before that column existed) has its provider inferred from the
+ * model, and only failing that does it keep the configured endpoint.
  */
 export function applySessionModel(
   s: { model: string; provider?: string | null },
   state: HarnessState,
 ): void {
   const cfg = state.config;
-  // A row with no provider (written before this column existed) routes through
-  // the CONFIGURED provider rather than whichever session was open before —
-  // so switching back to it must not inherit the previous session's endpoint.
-  const name = s.provider ?? cfg?.provider;
+  // A row with no provider routes to the profile that actually serves the
+  // model, not to whichever provider happens to be configured — that produced
+  // displays like `opencode-go · k3.2-flash`.
+  const name = s.provider ?? providerForModel(s.model, cfg) ?? cfg?.provider;
   if (cfg && name) {
     const r = resolveProfile({ ...cfg, provider: name, model: s.model });
     state.provider = {

@@ -175,6 +175,18 @@ function cachePath(): string {
 type Catalog = { at: number; providers: CatalogProvider[] };
 let memo: { path: string; data: Catalog | null } | undefined;
 
+/**
+ * Fired once the background parse (or a refresh) lands. Callers that rendered a
+ * figure from the cheap default (the status bar's `ctx 12% (…/131k)` and the
+ * welcome block's `model X (131k ctx)`) register here, so the real context
+ * window replaces the placeholder on the next paint instead of waiting for an
+ * unrelated event — the "131k until you send a turn" bug.
+ */
+let catalogReadyHook: (() => void) | null = null;
+export function onCatalogReady(cb: (() => void) | null): void {
+  catalogReadyHook = cb;
+}
+
 /** Cached catalog, or null when nothing has ever been fetched. Memoized per path.
  * F2: the first parse is kicked off ASYNC (startCatalogParse) so it never
  * blocks startup — loadCatalog returns null until the background parse lands,
@@ -204,6 +216,7 @@ function startCatalogParse(path: string): void {
       });
       if (cachePath() !== path) return; // home changed mid-read
       memo = { path, data: JSON.parse(text) as Catalog };
+      catalogReadyHook?.();
     } catch {
       memo = { path, data: null };
     }
@@ -272,6 +285,7 @@ export async function refreshCatalog(): Promise<boolean> {
     mkdirSync(dirname(cachePath()), { recursive: true });
     writeFileSync(cachePath(), JSON.stringify(data));
     memo = { path: cachePath(), data };
+    catalogReadyHook?.();
     return true;
   } catch {
     return false;
