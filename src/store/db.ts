@@ -13,6 +13,14 @@ export interface SessionRow {
   id: string;
   cwd: string;
   model: string;
+  /**
+   * Which profile/preset that model belongs to (the provider identity, not the
+   * wire format). A session's model is per-session, so resuming one must route
+   * to the endpoint the model lives on — the bare model id cannot say that.
+   * NULL for sessions written before this column existed: they keep using
+   * whatever endpoint the config names.
+   */
+  provider: string | null;
   title: string | null;
   created_at: number;
   /**
@@ -129,6 +137,7 @@ const INDEX_SCHEMA = `
     id TEXT PRIMARY KEY,
     cwd TEXT NOT NULL,
     model TEXT NOT NULL,
+    provider TEXT,
     title TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -142,7 +151,7 @@ const INDEX_SCHEMA = `
 
 /** Every listing/lookup projects the same columns, in SessionRow order. */
 const SESSION_COLS =
-  "id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview";
+  "id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview";
 
 /**
  * One database per session. `session_id` columns are kept even though the file
@@ -330,6 +339,9 @@ export function indexDb(): Database {
   );
   ensureColumn(_index, "sessions", "cached_tokens", "cached_tokens INTEGER");
   ensureColumn(_index, "sessions", "preview", "preview TEXT");
+  // a session's model is per-session; the provider column remembers which
+  // endpoint it lives on, so resuming one routes back to the right profile
+  ensureColumn(_index, "sessions", "provider", "provider TEXT");
   return _index;
 }
 
@@ -461,7 +473,11 @@ function touch(): number {
   return _lastTouch;
 }
 
-export function createSession(cwd: string, model: string): SessionRow {
+export function createSession(
+  cwd: string,
+  model: string,
+  provider?: string | null,
+): SessionRow {
   // created_at and updated_at are the same stamp at birth (a test and the
   // picker both rely on it), so one touch() serves both — two calls could tick.
   const now = touch();
@@ -469,6 +485,7 @@ export function createSession(cwd: string, model: string): SessionRow {
     id: rid(),
     cwd,
     model,
+    provider: provider ?? null,
     title: null,
     created_at: now,
     updated_at: now,
@@ -479,11 +496,22 @@ export function createSession(cwd: string, model: string): SessionRow {
   };
   prep(
     indexDb(),
-    "INSERT INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
     // explicit columns: a migrated index has `preview` as its LAST column, so a
     // positional VALUES would write completion_tokens into it
-    .run(s.id, s.cwd, s.model, s.title, s.created_at, s.updated_at, 0, 0, 0);
+    .run(
+      s.id,
+      s.cwd,
+      s.model,
+      s.provider,
+      s.title,
+      s.created_at,
+      s.updated_at,
+      0,
+      0,
+      0,
+    );
   prep(
     sessionDb(s.id),
     "INSERT OR IGNORE INTO refs VALUES (?, 'main', NULL, ?)",
@@ -630,6 +658,7 @@ export function forkSession(
     id: rid(),
     cwd: src.cwd,
     model: src.model,
+    provider: src.provider,
     title: null,
     created_at: now,
     updated_at: now,
@@ -681,11 +710,12 @@ export function forkSession(
 
   prep(
     indexDb(),
-    "INSERT INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     fork.id,
     fork.cwd,
     fork.model,
+    fork.provider,
     null,
     fork.created_at,
     fork.updated_at,
@@ -697,12 +727,40 @@ export function forkSession(
   return { ...fork, title: `fork of ${src.title ?? src.id}`.slice(0, 80) };
 }
 
-export function setSessionModel(sessionId: string, model: string): void {
-  indexDb().run("UPDATE sessions SET model = ?, updated_at = ? WHERE id = ?", [
-    model,
-    touch(),
-    sessionId,
-  ]);
+export function setSessionModel(
+  sessionId: string,
+  model: string,
+  provider?: string | null,
+): void {
+  // The provider rides along: a session's model is per-session, and the model
+  // id alone cannot say which endpoint serves it.
+  if (provider === undefined)
+    indexDb().run("UPDATE sessions SET model = ?, updated_at = ? WHERE id = ?", [
+      model,
+      touch(),
+      sessionId,
+    ]);
+  else
+    indexDb().run(
+      "UPDATE sessions SET model = ?, provider = ?, updated_at = ? WHERE id = ?",
+      [model, provider, touch(), sessionId],
+    );
+}
+
+/**
+ * The model + provider most recently used in ANY session.
+ *
+ * New sessions start here instead of the config default, so switching model in
+ * one session carries over to the next one you open. Returns null when no
+ * session has ever recorded a model.
+ */
+export function lastUsedModel(): { model: string; provider: string | null } | null {
+  const row = prep(
+    indexDb(),
+    "SELECT model, provider FROM sessions ORDER BY updated_at DESC, id DESC LIMIT 1",
+  ).get() as { model: string; provider: string | null } | undefined;
+  if (!row?.model) return null;
+  return { model: row.model, provider: row.provider ?? null };
 }
 
 export function appendMessage(

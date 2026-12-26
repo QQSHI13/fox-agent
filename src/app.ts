@@ -35,9 +35,11 @@ import {
 import { resolveChat } from "./providers/index.ts";
 import { setActiveEndpoint } from "./providers/models.ts";
 import {
+  applySessionModel,
   cliColor,
   completeSlashCommand,
   helpText,
+  newSessionSeed,
   providerDisplayName,
   relTime,
   resolveSessionArg,
@@ -518,8 +520,9 @@ export async function run(parsed: Parsed): Promise<void> {
     // Headless (`-p`, piped stdin) is NOT deferred: runTurnCore writes to the
     // row immediately, and there is no interactive loop to defer to. Deferring
     // here would hand an empty id straight to the turn.
-    sessionId = createSession(cwd, provider.model).id;
-    note(`new session ${sessionId} (${provider.model})`);
+    const seed = newSessionSeed(provider.model);
+    sessionId = createSession(cwd, seed.model, seed.provider).id;
+    note(`new session ${sessionId} (${seed.model})`);
   } else {
     // mini (`--no-tui` on a real terminal) gets the same treatment as the TUI:
     // opening the REPL and closing it again must not leave an empty session
@@ -586,9 +589,13 @@ export async function run(parsed: Parsed): Promise<void> {
         applyLoadedConfig(loadConfig(configOverrides));
         state.provider = provider;
         state.config = config;
-        const s = getSession(state.sessionId);
-        if (s && s.model !== provider.model)
-          setSessionModel(state.sessionId, provider.model);
+        // The model is per-session: opening one restores ITS model (and the
+        // endpoint it lives on) instead of overwriting it with the configured
+        // default. The config only seeds a brand-new session.
+        if (state.sessionId) {
+          const s = getSession(state.sessionId);
+          if (s) applySessionModel(s, state);
+        }
         return { warnings: config?.warnings ?? [] };
       });
     } finally {
@@ -783,8 +790,9 @@ async function pickSession(
       return fork.id;
     }
     case "new": {
-      const id = createSession(cwd, opts.model).id;
-      note(`new session ${id} (${opts.model})`);
+      const seed = newSessionSeed(opts.model);
+      const id = createSession(cwd, seed.model, seed.provider).id;
+      note(`new session ${id} (${seed.model})`);
       return id;
     }
     default:
@@ -898,11 +906,15 @@ async function plainLoop(state: HarnessState) {
    */
   const ensureSession = (): string => {
     if (state.sessionId) return state.sessionId;
-    const id = createSession(state.cwd, state.provider.model).id;
+    const seed = newSessionSeed(state.provider.model);
+    const s = createSession(state.cwd, seed.model, seed.provider);
+    // the seed may name a different endpoint than the live provider
+    applySessionModel(s, state);
+    const id = s.id;
     state.sessionId = id;
     state.pendingSession = false;
     void attachMiniHost(id).catch(() => {});
-    console.log(st.dim(`new session ${id} (${state.provider.model})`));
+    console.log(st.dim(`new session ${id} (${seed.model})`));
     return id;
   };
 
@@ -1075,6 +1087,9 @@ async function plainLoop(state: HarnessState) {
           }
           void detachRemote(state.sessionId).catch(() => {});
           state.sessionId = res.newSessionId;
+          // the model is per-session: switching sessions restores ITS model
+          const row = getSession(state.sessionId);
+          if (row) applySessionModel(row, state);
           await attachMiniHost(state.sessionId);
         }
         if (res?.exit) return true;

@@ -7,6 +7,7 @@ import {
   forkSession,
   getMessage,
   getSession,
+  lastUsedModel,
   listSessions,
   setSessionModel,
   undoOp,
@@ -924,9 +925,12 @@ function parseModelArg(arg: string, state: HarnessState): ModelTarget {
 }
 
 /**
- * Apply a model switch: live provider state, the session record, and the
- * global config — so neither reopening the session nor starting a new one
- * snaps back to the old model.
+ * Apply a model switch to THIS session.
+ *
+ * The model is per-session: nothing is written to the global config, so a
+ * switch here cannot change any other session. The profile/preset name is
+ * recorded alongside it, because a bare model id does not say which endpoint
+ * serves it — resuming the session has to route back to the same one.
  */
 function applyModelSwitch(
   t: ModelTarget,
@@ -953,40 +957,63 @@ function applyModelSwitch(
     sampling: t.sampling,
   };
   setActiveEndpoint(baseUrl);
-  setSessionModel(state.sessionId, t.model);
-  if (state.config) {
-    state.config.provider = t.profileName ?? format;
-    state.config.model = t.model;
-    if (!t.profileName) state.config.baseUrl = baseUrl;
-  }
-  // persist: a profile-backed switch stores the profile NAME (the endpoint and
-  // key live in its table); a preset/flat switch stores the resolved endpoint.
-  // The top-level apiKey is the fallback a keyless profile resolves against, so
-  // it is written back rather than dropped when it exists.
-  const fallbackKey = state.config?.apiKey || (sameEndpoint ? apiKey : "");
-  const saved = saveGlobalConfig(
-    t.profileName
-      ? {
-          provider: t.profileName,
-          model: t.model,
-          ...(keyOverride
-            ? { apiKey: keyOverride }
-            : fallbackKey
-              ? { apiKey: fallbackKey }
-              : {}),
-        }
-      : {
-          provider: format,
-          model: t.model,
-          baseUrl,
-          ...(apiKey ? { apiKey } : {}),
-        },
-    state.configPath,
-  );
+  const providerName =
+    t.profileName ?? state.provider.label ?? state.config?.provider ?? null;
+  setSessionModel(state.sessionId, t.model, providerName);
   return {
     handled: true,
-    output: `model: ${t.model}${t.profileName ? ` · profile ${t.profileName}` : ""} (${format}) — saved to session + ${saved} (/reload re-reads it)`,
+    output: `model: ${t.model}${t.profileName ? ` · profile ${t.profileName}` : ""} (${format}) — this session only (new sessions start from the last model used)`,
   };
+}
+
+/**
+ * Point the live provider state at a session's recorded model.
+ *
+ * `provider` names the profile/preset the model lives on; an old row (or one
+ * whose profile has since been removed) keeps whatever endpoint is configured.
+ */
+export function applySessionModel(
+  s: { model: string; provider?: string | null },
+  state: HarnessState,
+): void {
+  const cfg = state.config;
+  // A row with no provider (written before this column existed) routes through
+  // the CONFIGURED provider rather than whichever session was open before —
+  // so switching back to it must not inherit the previous session's endpoint.
+  const name = s.provider ?? cfg?.provider;
+  if (cfg && name) {
+    const r = resolveProfile({ ...cfg, provider: name, model: s.model });
+    state.provider = {
+      ...state.provider,
+      provider: r.format,
+      label: r.label,
+      baseUrl: r.baseUrl,
+      apiKey: r.apiKey,
+      model: s.model,
+      headers: r.headers,
+      sampling: {
+        ...r.sampling,
+        ...(cfg.reasoningEffort
+          ? { reasoningEffort: cfg.reasoningEffort }
+          : {}),
+      },
+    };
+    setActiveEndpoint(r.baseUrl);
+    return;
+  }
+  state.provider = { ...state.provider, model: s.model };
+}
+
+/**
+ * The model + provider a brand-new session starts on: the last model used in
+ * ANY session, else the caller's fallback (the configured default).
+ */
+export function newSessionSeed(fallbackModel: string): {
+  model: string;
+  provider: string | null;
+} {
+  const last = lastUsedModel();
+  return last ?? { model: fallbackModel, provider: null };
 }
 
 /** True when the wizard must ask for a key: the target has none anywhere else. */
@@ -1215,7 +1242,7 @@ function modelPrompt(state: HarnessState): PromptRequest {
   };
 
   return {
-    title: "switch model (persists to session + global config)",
+    title: "switch model (this session only)",
     steps: [
       {
         key: "provider",
@@ -1302,7 +1329,7 @@ function applyLogin(fields: LoginFields, state: HarnessState): CommandResult {
     setActiveEndpoint(state.provider.baseUrl);
   if (fields.model) {
     state.provider.model = fields.model;
-    setSessionModel(state.sessionId, fields.model);
+    setSessionModel(state.sessionId, fields.model, id ?? null);
   }
   if (state.config) {
     if (fields.apiKey) state.config.apiKey = fields.apiKey;
@@ -1750,7 +1777,7 @@ function applyProfileLogin(
   state.provider.headers = resolved.headers;
   state.provider.sampling = resolved.sampling;
   setActiveEndpoint(resolved.baseUrl);
-  setSessionModel(state.sessionId, model);
+  setSessionModel(state.sessionId, model, name);
   state.config.provider = name;
   state.config.model = model;
   const saved = saveGlobalConfig({ provider: name, model }, state.configPath);
@@ -2100,11 +2127,14 @@ export function runSlashCommand(
       return { handled: true, output: helpText() };
 
     case "/new": {
-      const s = createSession(state.cwd, state.provider.model);
+      // The model is per-session: a new session starts from the last model
+      // used in ANY session, not from the config default.
+      const seed = newSessionSeed(state.provider.model);
+      const s = createSession(state.cwd, seed.model, seed.provider);
       return {
         handled: true,
         newSessionId: s.id,
-        output: `new session ${s.id}`,
+        output: `new session ${s.id} (${seed.model})`,
         welcome: true,
       };
     }

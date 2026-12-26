@@ -101,6 +101,8 @@ import {
   sessionList,
   relTime,
   shortResumeArg,
+  applySessionModel,
+  newSessionSeed,
   type CommandSpec,
   type HarnessState,
   type PickerRequest,
@@ -1731,6 +1733,10 @@ export async function startTui(
     state.sessionId = id;
     sessionV(id);
     pinSession(id);
+    // Restore THIS session's model (and the endpoint it lives on) — the model
+    // is per-session, so switching sessions switches the model with it.
+    const row = getSession(id);
+    if (row) applySessionModel(row, state);
     attachTuiHost(id);
     expandedRefs.clear(); // refs are per-session seqs; carrying them over expands unrelated nodes
     tui.expandMode = null; // likewise the ctrl+t fold direction — the new session starts on defaults
@@ -2363,7 +2369,12 @@ export async function startTui(
    */
   function ensureSession(): string {
     if (state.sessionId) return state.sessionId;
-    const s = createSession(state.cwd, state.provider.model);
+    // The model is per-session: a brand-new session starts on the last model
+    // used anywhere, not the config default, so a switch carries over.
+    const seed = newSessionSeed(state.provider.model);
+    const s = createSession(state.cwd, seed.model, seed.provider);
+    // the seed may name a different endpoint than the live provider
+    applySessionModel(s, state);
     state.sessionId = s.id;
     sessionV(s.id);
     state.pendingSession = false;
