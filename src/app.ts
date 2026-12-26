@@ -591,10 +591,15 @@ export async function run(parsed: Parsed): Promise<void> {
         state.config = config;
         // The model is per-session: opening one restores ITS model (and the
         // endpoint it lives on) instead of overwriting it with the configured
-        // default. The config only seeds a brand-new session.
+        // default. The config only seeds a brand-new session — and a fresh
+        // launch shows that seed so the status bar matches what the first
+        // message will actually use.
         if (state.sessionId) {
           const s = getSession(state.sessionId);
           if (s) applySessionModel(s, state);
+        } else if (state.pendingSession) {
+          const seed = newSessionSeed(provider.model);
+          applySessionModel({ model: seed.model, provider: seed.provider }, state);
         }
         return { warnings: config?.warnings ?? [] };
       });
