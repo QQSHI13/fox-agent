@@ -152,7 +152,6 @@ export function parseArgv(argv: string[]): Parsed {
     "--request-timeout-ms",
     "--config",
     "--port",
-    "--mcp-pool",
     "--owner-daemon",
   ]);
   for (let i = 0; i < argv.length; i++) {

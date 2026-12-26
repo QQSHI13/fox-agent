@@ -22,21 +22,12 @@
 import { selfCommand } from "./selfexec.ts";
 
 /**
- * The internal argv flag that starts the shared MCP pool daemon.
- *
- * Defined HERE rather than in `mcp/pool.ts` because the daemon argv is built
- * here and `pool.ts` imports this module; the other direction would be a
- * cycle (restart -> pool -> restart). `pool.ts` re-exports it so its existing
- * importers are unaffected.
- */
-export const POOL_FLAG = "--mcp-pool";
-
-/**
  * The internal argv flag that starts the session OWNER daemon.
  *
- * Same reasoning as POOL_FLAG: defined here because `ownerDaemonArgv` below
- * builds the reload argv, and `owner/daemon.ts` re-exports it so the spawner
- * and the reload cannot disagree about the flag.
+ * Defined HERE because `ownerDaemonArgv` below builds the reload argv, and
+ * `owner/daemon.ts` re-exports it so the spawner and the reload cannot
+ * disagree about the flag. The daemon owns the turns AND the MCP children, so
+ * there is no separate pool flag any more.
  */
 export const OWNER_FLAG = "--owner-daemon";
 
@@ -69,27 +60,10 @@ export function restartArgv(sessionId: string): {
 }
 
 /**
- * The argv that relaunches this fox-agent as the shared MCP pool daemon.
- *
- * Daemon-shaped, not session-shaped: NO `-c <id>` — the daemon owns no session,
- * and a session selector would make it resume one (or fail outright). The
- * socket path is the only argument it takes. Built from `selfCommand()` so both
- * run modes (compiled binary, from-source bun + cli.ts) work.
- */
-export function daemonArgv(sockPath: string): {
-  command: string;
-  args: string[];
-} {
-  const self = selfCommand();
-  return { command: self.command, args: [...self.args, POOL_FLAG, sockPath] };
-}
-
-/**
  * The argv that relaunches this fox-agent as the session OWNER daemon.
  *
- * The same shape as {@link daemonArgv} with the owner's flag: daemon-shaped
- * (no `-c <id>`), socket path only. Used by the owner's in-place reload
- * (`owner/daemon.ts` scheduleReload), which execve's itself with this argv.
+ * Daemon-shaped (no `-c <id>`), socket path only. Used by the owner's in-place
+ * reload (`owner/daemon.ts` swapNow), which execve's itself with this argv.
  */
 export function ownerDaemonArgv(sockPath: string): {
   command: string;

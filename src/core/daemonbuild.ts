@@ -1,23 +1,22 @@
 /**
- * Identity of the code a daemon is running, plus the on-disk reload marker the
- * two daemons (MCP pool, session owner) agree on.
+ * Identity of the code the daemon is running, plus the on-disk reload marker.
  *
- * Both daemons are long-lived and both reload by `execve`-ing their own
- * executable in place (`core/restart.ts`). Two questions follow, and both have
- * exactly one right answer shared by every daemon, so they live here rather
- * than being copy-pasted into each daemon and drifting:
+ * There is one daemon now (the session owner, which also owns the MCP children)
+ * and it reloads by `execve`-ing its own executable in place
+ * (`core/restart.ts`). Two questions follow, with exactly one right answer, so
+ * they live here rather than being inlined at each call site:
  *
  *  - "is the code on disk different from the code I booted with?" —
  *    `daemonBuildId()`. A reload with an unchanged build id is a no-op
- *    (unless forced): exec'ing onto identical code costs a reconnect and, for
- *    the pool, a full MCP re-handshake, for nothing.
+ *    (unless forced): exec'ing onto identical code costs a reconnect and a
+ *    full MCP re-handshake, for nothing.
  *  - "is a daemon mid-swap?" — the marker. A client that finds the socket gone
  *    reads it and WAITS for the same daemon to come back instead of spawning a
  *    second one (whose bind would fail, and whose spawn races the reload).
  *
- * The marker file is per daemon (`mcp-pool.reload`, `owner.reload`) because the
- * two reload independently: the pool can swap while the owner stays, and a
- * single marker would make one daemon's client wait on the other's exit.
+ * The marker is `<agentHome>/owner.reload`. (It used to be per daemon —
+ * `mcp-pool.reload` and `owner.reload` — because the two reloaded
+ * independently; the pool now lives inside the owner.)
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

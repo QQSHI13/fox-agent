@@ -1445,31 +1445,13 @@ export async function startTui(
           // failed). Retry now that every theme is registered.
           const wantTheme = state.config?.theme ?? "default";
           if (wantTheme !== themeName()) setTheme(wantTheme);
-          // And MCP: ask the shared pool daemon to reload itself when a NEW
-          // binary is on disk (it no-ops on an unchanged build id, so this is
-          // cheap) and warm it for the new config. Without the reload a pool
-          // daemon started before a rebuild keeps executing the old code until
-          // it idle-exits, which is the stale-daemon bug this exists to fix.
-          void import("../mcp/pool.ts")
-            .then(async (m) => {
-              await m.poolReload().catch(() => false);
-              // poolTools, not warmPool: it SENDS the declaration, so a server
-              // removed from config is pruned now instead of at the next turn
-              // (which may be hours later), and it warms what remains.
-              if (state.config?.mcpSharedPool !== false) {
-                await m
-                  .poolTools(state.config?.mcpServers ?? {})
-                  .catch(() => null);
-              }
-            })
-            .catch(() => {});
-          // And the session owner: same story — a long-lived daemon that would
-          // otherwise keep executing the old code until someone pkills it. It
-          // no-ops on an unchanged build id, so this costs nothing when there
-          // is nothing new. After a real swap this window's subscription sits
-          // on the dead link, so re-subscribe (and re-attach the host) on the
-          // new process; the TurnOwner's steer queue is lost with the exec and
-          // the next peekRefresh repopulates the dock from the fresh daemon.
+          // And the session owner — which now also owns the MCP children, so a
+          // single reload covers both. It no-ops on an unchanged build id, so
+          // this costs nothing when there is nothing new. After a real swap this
+          // window's subscription sits on the dead link, so re-subscribe (and
+          // re-attach the host) on the new process; the TurnOwner's steer queue
+          // is lost with the exec and the next peekRefresh repopulates the dock
+          // from the fresh daemon.
           void import("../owner/client.ts")
             .then(async () => {
               const started = await ownerReload().catch(() => false);
@@ -1479,6 +1461,19 @@ export async function startTui(
                 await resubscribeRemote(state.sessionId).catch(() => {});
             })
             .catch(() => {});
+          // Declare the new [mcpServers.*] to the daemon: a server removed from
+          // config is pruned now instead of at the next turn (which may be hours
+          // later), and what remains is warmed.
+          if (state.config?.mcpSharedPool !== false) {
+            void import("../mcp/pool.ts")
+              .then(async (m) => {
+                await m.declareMcp(state.config?.mcpServers ?? {});
+                await m
+                  .poolTools(state.config?.mcpServers ?? {})
+                  .catch(() => null);
+              })
+              .catch(() => {});
+          }
           for (const w of loaded.warnings) push("info", `! ${w}`);
         } catch (e) {
           // A broken plugin file must not take /reload down with it — the rest

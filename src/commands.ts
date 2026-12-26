@@ -2581,15 +2581,15 @@ Verify what you write: run the commands you document (at least the build/test en
           let via = "local";
           try {
             const { existsSync } = await import("node:fs");
-            const { poolSocketPath, poolMcpStatus } =
-              await import("./mcp/pool.ts");
+            const { ownerSocketPath } = await import("./owner/daemon.ts");
+            const { poolMcpStatus } = await import("./mcp/pool.ts");
             // only ask the daemon when its socket exists — a status print must
             // never SPAWN one (that first dial can take 30-45 s)
-            if (existsSync(poolSocketPath())) {
+            if (existsSync(ownerSocketPath())) {
               live = (await poolMcpStatus(
                 state.config?.mcpServers ?? {},
               )) as Record<string, Slot> | null;
-              if (live) via = "pool";
+              if (live) via = "daemon";
             }
           } catch {}
           if (!live) {

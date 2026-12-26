@@ -2,9 +2,8 @@
  * Client end of the session owner daemon (Phase 2).
  *
  * `connectOrSpawnOwner()` finds the owner for this FOX_AGENT_HOME or starts
- * one, using the same spawn pattern the MCP pool does: probe for an answering
- * socket first (a live owner is never displaced), and replace a socket file
- * left behind by a SIGKILL.
+ * one: probe for an answering socket first (a live owner is never displaced),
+ * and replace a socket file left behind by a SIGKILL.
  *
  * `runTurnRemote()` is the transport substitution PLAN-single-owner describes:
  * it asks the owner to run a turn and re-yields the streamed events as the same
@@ -94,6 +93,23 @@ async function handleOwnerRequest(
   throw new Error(`unknown ui operation ${op}`);
 }
 
+/**
+ * The live owner link if one answers right now — never spawns a daemon and
+ * never asks it to reload. Used by the MCP tools (a status print or a config
+ * declaration must not start a daemon, and a cold dial can take 30-45 s).
+ */
+export async function liveOwnerLink(
+  sockPath = ownerSocketPath(),
+): Promise<Link | null> {
+  const cached = links.get(sockPath);
+  if (cached && !cached.closed) return cached;
+  if (cached) links.delete(sockPath);
+  const once = await connectOnce(sockPath);
+  if (!once) return null;
+  links.set(sockPath, once.link);
+  return once.link;
+}
+
 /** Close the cached owner link (process teardown, tests). */
 export function closeOwner(): void {
   for (const link of links.values()) {
@@ -105,10 +121,10 @@ export function closeOwner(): void {
 }
 
 /**
- * The owner's reload marker (`<agentHome>/owner.reload`) — the same protocol the
- * MCP pool speaks, on its own file. Read here so a client that finds the socket
- * gone WAITS for the daemon that is swapping itself instead of spawning a second
- * one (whose bind would fail, and whose spawn races the reload).
+ * The owner's reload marker (`<agentHome>/owner.reload`). Read here so a client
+ * that finds the socket gone WAITS for the daemon that is swapping itself
+ * instead of spawning a second one (whose bind would fail, and whose spawn
+ * races the reload).
  */
 function ownerReloadMarker() {
   return readReloadMarker("owner");
@@ -224,8 +240,8 @@ export async function connectOrSpawnOwner(
   // A daemon may be mid-reload (drain → unlink → execve). Its marker goes down
   // before the socket disappears, so a client that finds no socket checks the
   // marker FIRST: waiting for the same daemon to come back beats spawning a
-  // second one (whose bind would fail) — the same wait the MCP pool does. This
-  // runs BEFORE the canSelfExec check so a client that cannot spawn (tests, an
+  // second one (whose bind would fail). This runs BEFORE the canSelfExec check
+  // so a client that cannot spawn (tests, an
   // embedder) still rides out a reload instead of concluding there is no owner.
   const marker = ownerReloadMarker();
   if (marker && marker.phase === "starting" && pidAlive(marker.pid)) {

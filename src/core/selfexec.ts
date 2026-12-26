@@ -7,9 +7,9 @@
  * source it is the other way around — `execPath` is bun and `Bun.main` is
  * `src/cli.ts`. Probed both, rather than assumed.
  *
- * Was `selfAgent()` in tools/task.ts, which needed it for ACP subagents; the MCP
- * pool daemon (`mcp/pool.ts`) needs the same answer, so it lives here instead of
- * being duplicated with a second set of probes that could drift.
+ * Was `selfAgent()` in tools/task.ts, which needed it for ACP subagents; the
+ * owner daemon (`owner/daemon.ts`) needs the same answer, so it lives here
+ * instead of being duplicated with a second set of probes that could drift.
  */
 import { existsSync } from "node:fs";
 
@@ -23,7 +23,7 @@ export function selfCommand(): { command: string; args: string[] } {
  * Whether `selfCommand()` would relaunch fox-agent itself.
  *
  * False under `bun test` (Bun.main is the test file) and inside any embedder
- * that imported the SDK: passing --mcp-pool to THOSE would start the wrong
+ * that imported the SDK: passing --owner-daemon to THOSE would start the wrong
  * program. Callers that spawn a copy of themselves check this first and fall
  * back instead of guessing.
  */

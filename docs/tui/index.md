@@ -77,7 +77,7 @@ never disagree.
 | `/theme [name]`                                                     | Color theme                                                                                                           |
 | `/plugin`                                                           | Manage plugins                                                                                                        |
 | `/settings [key[=value]]`                                           | Scalar config knobs                                                                                                   |
-| `/reload`                                                           | Re-read config, re-apply model, theme, caps and plugins; also reloads the MCP pool and session owner daemons in place |
+| `/reload`                                                           | Re-read config, re-apply model, theme, caps and plugins; also reloads the session owner daemon (which owns the MCP children) in place |
 | `/todo`, `/usage`, `/cost`                                          | Task list, token totals, spend                                                                                        |
 | `/export`, `/import`, `/share`                                      | Move a session as a `.zip`, or render it as one offline HTML file                                                     |
 | `/upgrade`, `/exit`                                                 | Self-update, quit                                                                                                     |

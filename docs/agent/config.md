@@ -48,7 +48,7 @@ toolPresentationCap = 60000            # chars of a result the VIEW shows (0 = n
 searchLimit = 500                      # default glob/grep result cap (a call's own limit wins)
 searchHidden = false                   # include dotfiles in glob/grep
 sessionListLimit = 0                   # rows `fox ls` / the picker list (0 = all)
-mcpSharedPool = true                   # one long-lived MCP pool instead of per-turn spawns
+mcpSharedPool = true                   # share MCP children via the daemon instead of per-turn spawns
 acpHistory = "full"                    # session/load replay: "full" | "last" | <trailing node count>
 diagnostics = true                     # post-edit LSP diagnostics
 

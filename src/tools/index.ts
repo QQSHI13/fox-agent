@@ -13,7 +13,7 @@ import { cleanupPty, ptySessionName } from "../plugins/bundled/pty.ts";
 
 import { ctxDef, ctxRun } from "./ctx.ts";
 import { mcpTools, closeMcp } from "../mcp/client.ts";
-import { poolTools, closePool } from "../mcp/pool.ts";
+import { poolTools } from "../mcp/pool.ts";
 import { loadPlugins, setActivePlugins } from "../plugins/load.ts";
 import { bundledPlugins, bundledDisabled } from "../plugins/bundled.ts";
 import {
@@ -208,10 +208,10 @@ export async function buildRegistry(
   if (bundledDisabled("mcp", disabled)) {
     closeMcp(); // an earlier config may have connected; detached reap, don't leak the children
   } else {
-    // One pool per config, shared with every other fox instance: this runs per
-    // TURN, so without it each window/subagent dials its own children (~58 MiB
-    // and a 30-45s handshake each). A null answer means the daemon could not be
-    // reached, and we dial locally exactly as before.
+    // The daemon owns the MCP children (folded into the session owner): this
+    // runs per TURN, so without it each window/subagent dials its own children
+    // (~58 MiB and a 30-45s handshake each). A null answer means no daemon
+    // could be reached, and we dial locally exactly as before.
     const pooled =
       cfg.mcpSharedPool === false ? null : await poolTools(servers);
     const mc = pooled ?? (await mcpTools(servers));
@@ -303,11 +303,11 @@ export function beginShutdown(sessionId: string): Promise<void> {
  * a client closing must NOT run the session teardown: that would kill a tmux a
  * live turn is still using, which is exactly what exiting mid-turn used to do.
  *
- * What is left here is what this PROCESS holds: the shared MCP pool sockets and
- * the language servers, which no other process owns on our behalf.
+ * What is left here is what this PROCESS holds: its link to the owner daemon
+ * (which owns the MCP children) and the language servers, which no other
+ * process owns on our behalf.
  */
 export async function shutdownClient(): Promise<void> {
-  closePool();
   closeMcp();
   await shutdownLsp();
 }
@@ -356,8 +356,9 @@ export async function sessionTeardown(sessionId: string): Promise<void> {
 export async function shutdownTools(sessionId: string): Promise<void> {
   if (shutdownInFlight) return shutdownInFlight;
   await sessionTeardown(sessionId);
-  closePool(); // drop cached pool sockets: they hold the event loop open, and closing
-  // them is what lets the daemon's own idle timer start counting
+  // the MCP children belong to the owner daemon: a window exiting must not
+  // close what other windows are using, and the daemon's own idle timer reaps
+  // them when nothing is left connected
   closeMcp(); // detached: hands the terminal back while children reap in the background
   // an idle tsserver holds a project's worth of memory; leaving one per fox-agent run
   // behind would accumulate across a day of sessions in the same shell

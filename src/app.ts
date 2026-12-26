@@ -366,10 +366,10 @@ export async function run(parsed: Parsed): Promise<void> {
       .catch(() => {
         /* the API is a convenience; a failure must not stop the TUI opening */
       });
-    // Every startup mode (TUI, --acp, -p) lands here, so this is the one
-    // place that can start the shared MCP pool before the first turn needs it.
-    // Fire-and-forget: the first turn falls back to a local dial if it is not
-    // ready, exactly as before this existed.
+    // Every startup mode (TUI, --acp, -p) lands here, so this is the one place
+    // that can start the owner daemon (which owns the MCP children) before the
+    // first turn needs it. Fire-and-forget: the first turn falls back to a local
+    // dial if it is not ready, exactly as before this existed.
     void import("./mcp/pool.ts")
       .then((m) => m.warmPool(c.mcpServers, c.mcpSharedPool))
       .catch(() => {});
