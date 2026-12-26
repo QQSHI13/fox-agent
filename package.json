@@ -37,7 +37,7 @@
     "@ai-sdk/openai-compatible": "3.0.80",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@speed-highlight/core": "2.2.3",
-    "ai": "7.0.156"
+    "ai": "7.1.18"
   },
   "license": "Apache-2.0",
   "repository": {
