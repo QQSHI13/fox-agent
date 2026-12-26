@@ -192,6 +192,11 @@ async function spawnSession(sessionId: string, cwd: string): Promise<PtyState> {
     "220",
     "-y",
     "50",
+    // Marks the shell as agent-owned so user rc files can skip shared history
+    // and background daemons (see ~/.zshrc's FOX_AGENT_PTY guard). Without this,
+    // every readiness probe and test marker lands in the user's shell history.
+    "-e",
+    "FOX_AGENT_PTY=1",
   );
   if (code !== 0) throw new Error(`tmux new-session failed: ${out}`);
   // pty owns this directory. It used to rely on the store having created it as a
