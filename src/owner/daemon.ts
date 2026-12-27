@@ -45,7 +45,7 @@ import type { UiBridge, UiStep } from "../core/ui.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
 import type { Config } from "../core/config.ts";
-import type { ProviderConfig } from "../providers/types.ts";
+import type { MediaPart, ProviderConfig } from "../providers/types.ts";
 
 /** argv flag that starts the owner daemon. Defined in core/restart.ts (where
  * `ownerDaemonArgv` builds the reload argv; defining it here would be a cycle)
@@ -247,6 +247,11 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
               : undefined,
           ...(typeof msg.continuationParentId === "string"
             ? { continuationParentId: msg.continuationParentId }
+            : {}),
+          // `@path` media mentions ride the turn request; base64 in JSON on a
+          // local unix socket, which has no practical frame cap
+          ...(Array.isArray(msg.media) && msg.media.length
+            ? { media: msg.media as MediaPart[] }
             : {}),
         },
       )) {

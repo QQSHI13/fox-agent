@@ -114,6 +114,7 @@ import { childEnv } from "../core/childenv.ts";
 import { shellPath } from "../core/shell.ts";
 import { killTree } from "../tools/exec.ts";
 import { droppedPath, expandMentions } from "../core/mentions.ts";
+import type { MediaPart } from "../providers/types.ts";
 import { diagnoseProviderError } from "../core/errors.ts";
 import { liveTheme, setTheme, theme, themeName, type Theme } from "./themes.ts";
 import { highlightVersion } from "./highlight.ts";
@@ -2308,7 +2309,7 @@ export async function startTui(
     raw: string,
     signal: AbortSignal,
     ctl: AbortController,
-    extra?: { continuationParentId?: string },
+    extra?: { continuationParentId?: string; media?: MediaPart[] },
   ): AsyncGenerator<AgentEvent> {
     // Hand core the SAME controller this turn runs under. The abort key paths
     // (esc, ctrl+c, graceful exit) all call abortTurn(sessionId), which reads
@@ -2341,6 +2342,7 @@ export async function startTui(
         "tui",
         extra?.continuationParentId,
         turnId,
+        extra?.media,
       )) {
         renderEvent(ev);
         yield ev; // painted; the consumer (typed turn or core's steer dispatch) decides what next
@@ -2399,12 +2401,12 @@ export async function startTui(
    * controller so esc interrupts it. A steered message takes the same renderer
    * through `attachHost`'s `turn`, so both look identical in the transcript.
    */
-  async function sendToAgent(text: string) {
+  async function sendToAgent(text: string, media?: MediaPart[]) {
     ensureSession();
     const ctl = new AbortController();
     tui.ac = ctl;
     try {
-      for await (const _ev of turnStream(text, ctl.signal, ctl)) {
+      for await (const _ev of turnStream(text, ctl.signal, ctl, { media })) {
         // rendering happens inside turnStream; nothing to do with the events here
       }
     } finally {
@@ -2591,8 +2593,11 @@ export async function startTui(
     // old code trimmed first, so an indented line silently executed.
     if (!lit && raw.startsWith("!")) return void runShell(t.slice(1).trim());
     if (!lit && raw.startsWith("/")) return runSlash(t);
-    // @path mentions inline the file's text so the model reads it directly
-    await sendToAgent(expandMentions(raw, state.cwd).text);
+    // @path mentions inline text files and attach media, gated on the model's
+    // capabilities (same answer the read tool gives)
+    const men = expandMentions(raw, state.cwd, state.provider.model);
+    if (men.error) return void push("error", men.error);
+    await sendToAgent(men.text, men.media);
   }
 
   const display = () => tui.buf.map((c) => c.c).join("");

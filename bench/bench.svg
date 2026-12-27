@@ -60,12 +60,12 @@
 <rect x="190" y="407.0" width="37.8" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">271 ms</text>
 <text x="47" y="446.0" text-anchor="end" fill="#8a8578" font-size="11.5">11</text>
-<text x="56" y="446.0" fill="#8a8578" font-size="14">codebuff</text>
+<text x="56" y="446.0" fill="#8a8578" font-size="14">pi</text>
 <rect x="190" y="435.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="435.0" width="39.3" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="446.0" text-anchor="end" fill="#8a8578" font-size="13">293 ms</text>
 <text x="47" y="474.0" text-anchor="end" fill="#8a8578" font-size="11.5">12</text>
-<text x="56" y="474.0" fill="#8a8578" font-size="14">pi</text>
+<text x="56" y="474.0" fill="#8a8578" font-size="14">codebuff</text>
 <rect x="190" y="463.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="463.0" width="41.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="474.0" text-anchor="end" fill="#8a8578" font-size="13">328 ms</text>

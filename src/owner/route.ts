@@ -24,7 +24,7 @@
  */
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
-import type { ProviderConfig } from "../providers/types.ts";
+import type { MediaPart, ProviderConfig } from "../providers/types.ts";
 import { resolveChat } from "../providers/index.ts";
 import { canSelfExec } from "../core/selfexec.ts";
 import { runTurnCore, type TurnOptions } from "../loop/turn.ts";
@@ -33,6 +33,8 @@ import { ownerSocketPath } from "./daemon.ts";
 
 export interface RoutedTurnOptions extends TurnOptions {
   config?: Config;
+  /** `@path` media attachments for the user message (forwarded on the wire). */
+  media?: MediaPart[];
   /**
    * The caller's own turn id (the TUI generates one so its broadcast
    * subscription can recognise — and skip — the duplicate copy of a turn it is
@@ -86,6 +88,7 @@ export async function* runTurnRouted(
         ...(opts.continuationParentId
           ? { continuationParentId: opts.continuationParentId }
           : {}),
+        ...(opts.media?.length ? { media: opts.media } : {}),
         ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
         ...(opts.ui ? { ui: true } : {}),
       },

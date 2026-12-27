@@ -1,6 +1,6 @@
 // Back-compat facade over runTurnCore. The TUI and CLI call runTurn();
 // tests and the SDK use runTurnCore directly for injection.
-import type { ProviderConfig } from "../providers/types.ts";
+import type { MediaPart, ProviderConfig } from "../providers/types.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
 import type { UiBridge } from "../core/ui.ts";
@@ -17,6 +17,7 @@ export async function* runTurn(
   lockKind?: string,
   continuationParentId?: string,
   turnId?: string,
+  media?: MediaPart[],
 ): AsyncGenerator<AgentEvent> {
   yield* runTurnRouted(sessionId, cfg, userText, signal, {
     maxSteps: config?.maxSteps,
@@ -38,5 +39,7 @@ export async function* runTurn(
     // the caller's own turn id, so its broadcast subscription can recognise and
     // skip the duplicate copy of a turn it is rendering from the reply stream
     ...(turnId ? { turnId } : {}),
+    // `@path` media mentions attach to the user message this turn appends
+    ...(media?.length ? { media } : {}),
   });
 }

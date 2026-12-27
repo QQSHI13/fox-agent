@@ -19,7 +19,7 @@ import { daemonBuildId, readReloadMarker } from "../core/daemonbuild.ts";
 import { pidAlive } from "../core/proc.ts";
 import type { AgentEvent } from "../core/events.ts";
 import type { Config } from "../core/config.ts";
-import type { ProviderConfig } from "../providers/types.ts";
+import type { MediaPart, ProviderConfig } from "../providers/types.ts";
 import { OWNER_FLAG, OWNER_PROTO, ownerSocketPath } from "./daemon.ts";
 
 const CONNECT_DEADLINE_MS = 5_000;
@@ -488,6 +488,8 @@ export interface RemoteTurnOptions {
   source?: string;
   lockKind?: string;
   continuationParentId?: string;
+  /** `@path` media attachments for the user message, sent on the wire. */
+  media?: MediaPart[];
   /** Tool names to withhold for this turn (ACP read-only mode), sent on the wire. */
   excludeTools?: string[];
   /**
@@ -654,6 +656,7 @@ export async function* runTurnRemote(
         ...(opts.continuationParentId
           ? { continuationParentId: opts.continuationParentId }
           : {}),
+        ...(opts.media?.length ? { media: opts.media } : {}),
         ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
         ...(opts.ui ? { ui: true } : {}),
       },

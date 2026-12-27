@@ -30,7 +30,7 @@ export interface ChatMessage {
   content: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
-  /** binary attachments (images/audio/video from `read`); tool messages only */
+  /** binary attachments (images/audio/video from `read`, or `@path` media mentions) */
   media?: MediaPart[];
 }
 
