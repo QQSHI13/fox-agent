@@ -50,12 +50,12 @@
 <rect x="190" y="351.0" width="33.7" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="362.0" text-anchor="end" fill="#8a8578" font-size="13">137 ms</text>
 <text x="47" y="390.0" text-anchor="end" fill="#8a8578" font-size="11.5">9</text>
-<text x="56" y="390.0" fill="#8a8578" font-size="14">amp</text>
+<text x="56" y="390.0" fill="#8a8578" font-size="14">droid</text>
 <rect x="190" y="379.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="379.0" width="38.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">180 ms</text>
 <text x="47" y="418.0" text-anchor="end" fill="#8a8578" font-size="11.5">10</text>
-<text x="56" y="418.0" fill="#8a8578" font-size="14">droid</text>
+<text x="56" y="418.0" fill="#8a8578" font-size="14">amp</text>
 <rect x="190" y="407.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="407.0" width="38.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">180 ms</text>
@@ -105,12 +105,12 @@
 <rect x="190" y="659.0" width="92.4" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">1,032 ms</text>
 <text x="47" y="698.0" text-anchor="end" fill="#8a8578" font-size="11.5">20</text>
-<text x="56" y="698.0" fill="#8a8578" font-size="14">gemini cli</text>
+<text x="56" y="698.0" fill="#8a8578" font-size="14">kimi code</text>
 <rect x="190" y="687.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="687.0" width="94.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">1,081 ms</text>
 <text x="47" y="726.0" text-anchor="end" fill="#8a8578" font-size="11.5">21</text>
-<text x="56" y="726.0" fill="#8a8578" font-size="14">kimi code</text>
+<text x="56" y="726.0" fill="#8a8578" font-size="14">gemini cli</text>
 <rect x="190" y="715.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="715.0" width="99.4" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">1,194 ms</text>
@@ -152,16 +152,16 @@
 <text x="444" y="306.0" fill="#8a8578" font-size="14">devin</text>
 <rect x="578" y="295.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="295.0" width="35.8" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="306.0" text-anchor="end" fill="#8a8578" font-size="13">81 MB</text>
+<text x="782" y="306.0" text-anchor="end" fill="#8a8578" font-size="13">80 MB</text>
 <text x="435" y="334.0" text-anchor="end" fill="#8a8578" font-size="11.5">7</text>
 <text x="444" y="334.0" fill="#8a8578" font-size="14">opencode v2</text>
 <rect x="578" y="323.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="323.0" width="39.3" height="14" rx="3" fill="#5b7fa6"/>
+<rect x="578" y="323.0" width="39.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">98 MB</text>
 <text x="435" y="362.0" text-anchor="end" fill="#8a8578" font-size="11.5">8</text>
 <text x="444" y="362.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="578" y="351.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="351.0" width="43.5" height="14" rx="3" fill="#5b7fa6"/>
+<rect x="578" y="351.0" width="43.7" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="362.0" text-anchor="end" fill="#8a8578" font-size="13">120 MB</text>
 <text x="435" y="390.0" text-anchor="end" fill="#8a8578" font-size="11.5">9</text>
 <text x="444" y="390.0" fill="#8a8578" font-size="14">claude code</text>

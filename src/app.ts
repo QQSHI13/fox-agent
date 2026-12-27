@@ -997,8 +997,14 @@ async function plainLoop(state: HarnessState) {
     adoptTurnController(sid, ac);
     // state.provider is read live — /model and /login REPLACE it, and a
     // captured copy would keep calling the old model/endpoint/key forever.
-    // @path mentions inline file text, as in the TUI.
-    const text = expandMentions(raw, state.cwd).text;
+    // @path mentions inline file text, as in the TUI — and attach media,
+    // gated on the active model just like the read tool.
+    const men = expandMentions(raw, state.cwd, state.provider.model);
+    if (men.error) {
+      printErr(men.error);
+      return;
+    }
+    const text = men.text;
     // This prompt renders from its own reply stream; the broadcast subscription
     // skips events carrying this id so the same turn is never printed twice.
     const turnId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -1020,6 +1026,7 @@ async function plainLoop(state: HarnessState) {
           config,
           chat: resolveChat,
           turnId,
+          ...(men.media.length ? { media: men.media } : {}),
         },
       )) {
         renderMiniEvent(ev);

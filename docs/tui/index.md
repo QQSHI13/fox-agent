@@ -29,7 +29,7 @@ fox mini       # plain streaming REPL — everything but markdown and live rewri
 | `ctrl+c`        | Cancel a picker or box; with nothing open, interrupt — twice to exit |
 | `!cmd`          | Shell mode (first character of the input)                            |
 | `/cmd`          | Slash command (first character)                                      |
-| `@path`         | Mention: inline the file's contents at dispatch                      |
+| `@path`         | Mention: inline a text file, or attach media the model accepts       |
 
 Ctrl+C copies a live selection instead of interrupting. Press it again with
 nothing selected to abort the turn.

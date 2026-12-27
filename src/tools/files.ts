@@ -15,6 +15,7 @@ import { lookupModel } from "../providers/models.ts";
 import type { ToolContext, ToolResult } from "../core/tool.ts";
 import { fail, ok } from "../core/tool.ts";
 import { sniffBinary } from "../core/fs.ts";
+import { mediaTypeOf, modelAcceptsMediaKind } from "../core/media.ts";
 import { applyEdits, syntaxWarning, type EditOp } from "./patch.ts";
 import { diagnose } from "../lsp/client.ts";
 
@@ -48,55 +49,18 @@ async function afterWrite(
   return warn ? `\n${warn}` : "";
 }
 
-/** Media files `read` can attach for a capable model, by extension -> [kind, IANA type]. */
-type MediaKind = "image" | "video" | "audio" | "pdf";
-const MEDIA_TYPES: Record<string, [MediaKind, string]> = {
-  png: ["image", "image/png"],
-  jpg: ["image", "image/jpeg"],
-  jpeg: ["image", "image/jpeg"],
-  gif: ["image", "image/gif"],
-  webp: ["image", "image/webp"],
-  bmp: ["image", "image/bmp"],
-  ico: ["image", "image/x-icon"],
-  avif: ["image", "image/avif"],
-  mp4: ["video", "video/mp4"],
-  webm: ["video", "video/webm"],
-  mov: ["video", "video/quicktime"],
-  mkv: ["video", "video/x-matroska"],
-  avi: ["video", "video/x-msvideo"],
-  mp3: ["audio", "audio/mpeg"],
-  wav: ["audio", "audio/wav"],
-  ogg: ["audio", "audio/ogg"],
-  flac: ["audio", "audio/flac"],
-  m4a: ["audio", "audio/mp4"],
-  aac: ["audio", "audio/aac"],
-  // documents: `pdf` is its own catalog modality (see models.ts ModelInfo.pdf),
-  // NOT a flavour of `vision` — plenty of vision models take an image and
-  // refuse a pdf, so gating this on vision would attach a file the endpoint
-  // then rejects with an opaque 400.
-  pdf: ["pdf", "application/pdf"],
-};
-
-function mediaTypeOf(p: string): [MediaKind, string] | null {
-  const ext = p.split(".").pop()?.toLowerCase() ?? "";
-  return MEDIA_TYPES[ext] ?? null;
-}
-
 /**
  * Does the active model accept this kind of media input? Fails safe (false)
  * with no provider config: an attachment a text-only model cannot parse would
- * be dropped silently or fail the whole request. Shared by `read` and `fetch`.
+ * be dropped silently or fail the whole request. Shared by `read` and `fetch`;
+ * the table and the capability check live in core/media.ts so `@path` mentions
+ * gate on the same answer.
  */
-export function modelAcceptsMedia(kind: MediaKind, ctx: ToolContext): boolean {
-  if (!ctx.providerCfg?.model) return false;
-  const info = lookupModel(ctx.providerCfg.model);
-  return kind === "image"
-    ? !!info.vision
-    : kind === "video"
-      ? !!info.video
-      : kind === "audio"
-        ? !!info.audio
-        : !!info.pdf;
+export function modelAcceptsMedia(
+  kind: import("../core/media.ts").MediaKind,
+  ctx: ToolContext,
+): boolean {
+  return modelAcceptsMediaKind(kind, ctx.providerCfg?.model);
 }
 
 // ---------- read ----------
