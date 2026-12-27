@@ -282,29 +282,47 @@ export function createDaemonConfig(opts: {
   let closed = false;
   let watcher: FSWatcher | undefined;
   const base = basename(path);
+  /** One debounced reload; the hash check inside `reload` makes a repeat free. */
+  const scheduleReload = () => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (closed) return;
+      void reload("watch").catch((e) =>
+        process.stderr.write(
+          `fox-agent: daemon config watch reload failed: ${(e as Error)?.message ?? e}\n`,
+        ),
+      );
+    }, 150);
+    timer.unref?.();
+  };
   try {
     watcher = watch(dirname(path), { persistent: false }, (_ev, name) => {
       if (closed) return;
-      const n = name === null ? null : String(name);
-      if (n !== null && n !== base) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (closed) return;
-        void reload("watch").catch((e) =>
-          process.stderr.write(
-            `fox-agent: daemon config watch reload failed: ${(e as Error)?.message ?? e}\n`,
-          ),
-        );
-      }, 150);
-      timer.unref?.();
+      // `name` is null on some platforms and an ABSOLUTE path on others
+      // (FSEvents on darwin reports the full path), so compare basenames —
+      // `n !== base` silently dropped every event on macOS, where the whole
+      // hot-apply never fired.
+      if (name !== null && basename(String(name)) !== base) return;
+      scheduleReload();
     });
     watcher.on("error", () => {});
     watcher.unref();
   } catch {
     // A filesystem without inotify (some network mounts): explicit config.reload
-    // and config.set still work; only external-edit auto-detection is absent.
+    // and config.set still work, and the fallback poll below still notices
+    // an external edit — just later.
   }
+  // Belt and braces, the same shape the rest of the tree uses: `fs.watch` is
+  // not reliable on every filesystem (macOS FSEvents can coalesce or drop an
+  // event for a file written moments after the watch began). The reload is
+  // deduped by content hash, so a poll that finds nothing costs one small read.
+  const poll = setInterval(() => {
+    if (closed) return;
+    void reload("poll").catch(() => {});
+  }, 2_500);
+  poll.unref?.();
 
   return {
     current: () => snap,
@@ -348,6 +366,7 @@ export function createDaemonConfig(opts: {
     close: () => {
       closed = true;
       if (timer) clearTimeout(timer);
+      clearInterval(poll);
       try {
         watcher?.close();
       } catch {}

@@ -131,7 +131,8 @@ export async function workspaceDiff(cwd: string, filePath?: string): Promise<{ d
     // Also show untracked file contents as additions (like Codex does)
     try {
       const p = filePath;
-      diff += (await git(cwd, ["diff", "--no-color", "--no-index", "/dev/null", p], 4000)).replace(/^/gm, "") || "";
+      diff +=
+        (await git(cwd, ["diff", "--no-color", "--no-index", "/dev/null", p], 4000)) || "";
     } catch (e) {
       const out = (e as { stdout?: string })?.stdout;
       if (out) diff += out;
