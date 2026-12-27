@@ -48,6 +48,7 @@ import type {
 import { createGatewayController } from "../gateway/server.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
+import { shutdownLsp } from "../lsp/client.ts";
 import { getSession, lastMessage } from "../store/db.ts";
 import type { Config } from "../core/config.ts";
 import type { MediaPart, ProviderConfig } from "../providers/types.ts";
@@ -538,8 +539,11 @@ export async function runOwnerDaemon(
    *
    * The MCP children are closed and awaited first: they are this process's
    * children, and an execve would otherwise orphan a child that ignores the
-   * polite close. LSP is still deliberately NOT touched — each window owns its
-   * own language servers.
+   * polite close. The language servers are this process's children too: turns
+   * run HERE, so the edit tool's `diagnose` call spawns them in this process,
+   * not in the window that typed the message. An execve would leave them to
+   * notice their stdio closed on their own, which a server that never finished
+   * its handshake does not do — hence the same polite close as MCP.
    *
    * execve keeps the PID, so the marker's pid stays valid across the swap and
    * the new process (same runOwnerDaemon) rewrites the phase to `ready`.
@@ -569,6 +573,10 @@ export async function runOwnerDaemon(
       // ignores the polite close (chrome-devtools) outlived the swap. Bounded
       // per server by MCP_CLOSE_TIMEOUT_MS, which still fits in RELOAD_WAIT_MS.
       await mcp.close().catch(() => {});
+      // Turns run in this process, so its language servers do too. Closing them
+      // here is what keeps an execve from orphaning an idle tsserver whose
+      // stdin it would otherwise just inherit.
+      await shutdownLsp().catch(() => {});
       // A reload that could not happen leaves this process with no listen
       // socket at all, so there is nothing left for it to serve: write the
       // marker clients poll on and exit, and the next client spawns a fresh
@@ -1131,7 +1139,9 @@ export async function runOwnerDaemon(
     process.on(sig, () => {
       void gwCtl?.close().catch(() => {});
       cfg.close();
-      process.exit(0);
+      // The language servers are our children: leaving them behind lets an
+      // idle tsserver hold a project's worth of memory with no owner to reap it.
+      void shutdownLsp().finally(() => process.exit(0));
     });
   }
   // Keep the process alive (the server does that) and let callers await run.
