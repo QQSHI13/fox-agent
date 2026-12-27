@@ -356,15 +356,15 @@ function evalInContext(
     try {
       // Evaluating source is what a repl IS: `body` is the code the caller
       // asked to run, not data spliced into a template, and the vm context is
-      // the boundary. There is nothing here to escape.
-      //
-      // The `lgtm[...]` form is required here, not `codeql[...]`: this alert
-      // carries column information, and CodeQL's suppressions only cover a
-      // whole-line alert for the `codeql[...]` form (AlertSuppression.covers
-      // needs startcolumn/endcolumn = 0). The lgtm form covers the same line
-      // up to the comment, so it must trail the line it suppresses.
+      // the boundary. There is nothing here to escape — which is why the
+      // js/bad-code-sanitization alert on this line is dismissed in the
+      // Security tab rather than suppressed inline: CodeQL's suppression
+      // comments cannot match a column-precise alert like this one
+      // (AlertSuppression.covers needs whole-line locations for `codeql[...]`,
+      // and its `lgtm[...]` branch requires the comment to end at the alert's
+      // end column). Tried both; the alert stayed open each time.
       ran = vm.runInContext(
-        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`, // lgtm[js/bad-code-sanitization]
+        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`,
         state.context,
         runOptions,
       );
