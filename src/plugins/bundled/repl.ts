@@ -357,13 +357,12 @@ function evalInContext(
       // Evaluating source is what a repl IS: `body` is the code the caller
       // asked to run, not data spliced into a template, and the vm context is
       // the boundary. There is nothing here to escape.
-      //
-      // The suppression comment must be the ONLY thing on its line and covers
-      // the line after it (CodeQL's AlertSuppression.covers: comment endline =
-      // alert line - 1). Inline after the template does NOT suppress — that
-      // left the alert open. Verified both ways.
-      // codeql[js/bad-code-sanitization]
       ran = vm.runInContext(
+        // The suppression must be the ONLY thing on its line, immediately
+        // before the alert's line — `covers` requires comment endline = alert
+        // line - 1. On the `ran = ...` line, or inline after the template, it
+        // does not apply (both tried; the alert stayed open).
+        // codeql[js/bad-code-sanitization]
         `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`,
         state.context,
         runOptions,
