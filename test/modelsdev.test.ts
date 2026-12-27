@@ -1,7 +1,7 @@
 // models.dev catalog: cache parsing, merged lookup (a sparse reseller record
 // must not beat the source provider's), and the login presets.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -98,6 +98,61 @@ describe("models.dev catalog", () => {
   test("refreshCatalog honors the offline switch", async () => {
     const { refreshCatalog } = await import("../src/providers/modelsdev.ts");
     expect(await refreshCatalog()).toBe(false);
+  });
+
+  // Regression: /login in commands.test.ts calls ensureFreshCatalog(), which
+  // starts a REAL refresh when the cache is missing. That fetch outlived the
+  // test: it landed while cost.test.ts was running and wrote the real
+  // models.dev catalog over cost.test.ts's fixture file, so
+  // rateFor("priced-1") returned null and CI flaked (PR 91, PR 93, PR 94). A
+  // refresh must write only to the path it started for, and drop the result if
+  // the home moved on while it was in flight.
+  test("a refresh that lands after the cache path moved does not overwrite the new home", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const other = mkdtempSync(join(tmpdir(), "fox-mdev-other-"));
+    const realFetch = globalThis.fetch;
+    let land: (() => void) | null = null;
+    globalThis.fetch = (() =>
+      new Promise<Response>((resolve) => {
+        land = () =>
+          resolve(
+            new Response(
+              JSON.stringify({
+                realprov: { name: "R", env: [], models: {} },
+              }),
+              { status: 200 },
+            ),
+          );
+      })) as unknown as typeof fetch;
+    try {
+      delete process.env.FOX_AGENT_MODELS_OFFLINE;
+      cache([
+        {
+          id: "testprov",
+          name: "T",
+          env: [],
+          format: "openai-compatible",
+          models: [{ id: "priced-1", name: "P", cost: { input: 1, output: 2 } }],
+        },
+      ]);
+      const { loadCatalog, refreshCatalog } =
+        await import("../src/providers/modelsdev.ts");
+      for (let i = 0; i < 200 && loadCatalog() === null; i++) await Bun.sleep(10);
+
+      const refresh = refreshCatalog(); // pins this home's path
+      await Bun.sleep(10);
+      // the next test points the catalog somewhere else
+      process.env.FOX_AGENT_MODELS_CACHE = join(other, "models.dev.json");
+      land!();
+      expect(await refresh).toBe(false); // dropped, not written into `other`
+      expect(existsSync(join(other, "models.dev.json"))).toBe(false);
+      // and the home it was started for still has its own fixture
+      process.env.FOX_AGENT_MODELS_CACHE = join(dir, "models.dev.json");
+      expect(loadCatalog()?.providers[0].id).toBe("testprov");
+    } finally {
+      globalThis.fetch = realFetch;
+      rmSync(other, { recursive: true, force: true });
+    }
   });
 });
 

@@ -218,6 +218,11 @@ function startCatalogParse(path: string): void {
       memo = { path, data: JSON.parse(text) as Catalog };
       catalogReadyHook?.();
     } catch {
+      // A parse armed for a path that is no longer current must not clobber the
+      // memo: it would either report the current home as empty or, if its
+      // readFile failed after the home moved on, wedge loadCatalog() forever
+      // (parseStartedPath has moved on, so nothing re-arms).
+      if (cachePath() !== path) return;
       memo = { path, data: null };
     }
   })();
@@ -230,6 +235,14 @@ function startCatalogParse(path: string): void {
 export async function refreshCatalog(): Promise<boolean> {
   if (/^(1|true|yes)$/i.test(process.env.FOX_AGENT_MODELS_OFFLINE ?? ""))
     return false;
+  // Pin the destination BEFORE the network round trip. Reading cachePath()
+  // again after the fetch wrote the catalog into WHATEVER home happened to be
+  // current by then — and a slow fetch started in one home landed in the next
+  // one's file, poisoning both the file and the memo. That is what made
+  // test/cost.test.ts flake in CI: a /login refresh in commands.test.ts
+  // completed while cost.test.ts was running and overwrote its fixture with
+  // the real catalog, so rateFor("priced-1") returned null.
+  const path = cachePath();
   try {
     const res = await fetch(API_URL, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return false;
@@ -281,10 +294,11 @@ export async function refreshCatalog(): Promise<boolean> {
       });
     }
     providers.sort((a, b) => a.id.localeCompare(b.id));
+    if (cachePath() !== path) return false; // home changed mid-fetch: drop it
     const data = { at: Date.now(), providers };
-    mkdirSync(dirname(cachePath()), { recursive: true });
-    writeFileSync(cachePath(), JSON.stringify(data));
-    memo = { path: cachePath(), data };
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(data));
+    memo = { path, data };
     catalogReadyHook?.();
     return true;
   } catch {
