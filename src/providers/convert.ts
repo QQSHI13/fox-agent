@@ -105,9 +105,27 @@ export function toModelMessages(
   };
 
   for (const m of messages) {
-    if (m.role === "system" || m.role === "user") {
+    if (m.role === "system") {
       flushMedia();
-      out.push({ role: m.role, content: m.content });
+      out.push({ role: "system", content: m.content });
+      continue;
+    }
+    if (m.role === "user") {
+      flushMedia();
+      // a user message may carry media (`@path` mentions): user content takes
+      // file parts directly, so no user-fallback dance is needed here
+      const userMedia = withData(m.media);
+      if (userMedia.length) {
+        out.push({
+          role: "user",
+          content: [
+            { type: "text", text: m.content },
+            ...userMedia.map((p) => mediaFilePart(p)),
+          ],
+        });
+      } else {
+        out.push({ role: "user", content: m.content });
+      }
       continue;
     }
     if (m.role === "assistant") {

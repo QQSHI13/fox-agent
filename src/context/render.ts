@@ -130,7 +130,18 @@ function renderNode(
     };
   }
   if (m.role === "user") {
-    return { ...base, msg: { role: "user", content: `${tag}${n.content}` } };
+    const msg: ChatMessage = {
+      role: "user",
+      content: `${tag}${n.content}`,
+    };
+    // an `@path` media mention attaches to the user message exactly as a
+    // tool's media attaches to its result row
+    if (m.media) {
+      try {
+        msg.media = JSON.parse(m.media);
+      } catch {} // a corrupt media blob degrades to the text, never a failed turn
+    }
+    return { ...base, msg };
   }
   if (m.role === "assistant") {
     let calls: { id: string; name: string; arguments: string }[] | undefined;

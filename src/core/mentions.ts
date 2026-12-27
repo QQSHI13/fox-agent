@@ -7,12 +7,21 @@
  * the model reads the contents rather than a path it then has to `read`.
  *
  * Text files only, and small ones: a binary or a megabyte log belongs to the
- * `read` tool, which can slice it.
+ * `read` tool, which can slice it. The one exception is media (`image`, `video`,
+ * `audio`, `pdf` by extension): those are attached as media parts, gated on the
+ * active model's capabilities exactly like `read` — an audio file on an
+ * image-only model is a failure the user is told about, not a silent drop.
  */
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { sniffBinary } from "./fs.ts";
+import {
+  MAX_ATTACH_BYTES,
+  mediaTypeOf,
+  modelAcceptsMediaKind,
+} from "./media.ts";
+import type { MediaPart } from "../providers/types.ts";
 
 const MAX_FILE_BYTES = 64_000;
 const MAX_TOTAL_BYTES = 200_000;
@@ -42,20 +51,70 @@ export function droppedPath(tok: string, cwd: string): string | null {
   }
 }
 
+export interface MentionResult {
+  /** the message text with text mentions inlined; media tokens stay as typed */
+  text: string;
+  /** text files whose contents were inlined */
+  files: string[];
+  /** media files to attach to the user message */
+  media: MediaPart[];
+  /**
+   * Set when a media mention cannot be attached — the model does not accept
+   * that kind of input, or the file is over the attach cap. The caller must
+   * refuse the send and show this (the wording matches the `read` tool's).
+   */
+  error?: string;
+}
+
 /**
  * Replace every `@path` that names a real text file with a fenced block of its
  * contents. Unknown or oversized tokens stay literal — a tweet handle is not a
- * file mention.
+ * file mention. Media files become attachments, gated on `model`; a media file
+ * the model cannot take sets `error` instead of being silently dropped.
  */
 export function expandMentions(
   text: string,
   cwd: string,
-): { text: string; files: string[] } {
+  model?: string,
+): MentionResult {
   const files: string[] = [];
+  const media: MediaPart[] = [];
   let total = 0;
+  let error: string | undefined;
   const out = text.replace(/@(\S+)/g, (m, tok: string) => {
     const p = droppedPath(tok, cwd);
-    if (!p || total >= MAX_TOTAL_BYTES) return m;
+    if (!p) return m;
+    const mt = mediaTypeOf(p);
+    if (mt) {
+      if (error) return m;
+      const [kind, mimeType] = mt;
+      if (!modelAcceptsMediaKind(kind, model))
+        return (
+          (error = `error: ${p} is ${kind} (${mimeType}) and the current model (${model ?? "unknown"}) does not accept ${kind} input`),
+          m
+        );
+      let buf: Buffer;
+      try {
+        const st = statSync(p);
+        if (st.size > MAX_ATTACH_BYTES)
+          return (
+            (error = `error: ${p} is ${kind} (${mimeType}, ${(st.size / 1e6).toFixed(1)}MB) — too large to attach (cap ${MAX_ATTACH_BYTES / 1e6}MB)`),
+            m
+          );
+        buf = readFileSync(p);
+      } catch (e) {
+        return (
+          (error = `error: cannot read ${p}: ${(e as Error).message}`), m
+        );
+      }
+      media.push({
+        mimeType,
+        data: buf.toString("base64"),
+        filename: basename(p),
+      });
+      return m;
+    }
+    if (total >= MAX_TOTAL_BYTES) return m;
     let buf: Buffer;
     try {
       buf = readFileSync(p);
@@ -67,5 +126,5 @@ export function expandMentions(
     files.push(p);
     return `\n\n--- ${p} ---\n\`\`\`\n${buf.toString("utf8")}\n\`\`\`\n`;
   });
-  return { text: out, files };
+  return { text: out, files, media, error };
 }

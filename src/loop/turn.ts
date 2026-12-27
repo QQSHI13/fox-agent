@@ -17,6 +17,7 @@ import type {
   ToolDef,
   ToolCall,
   ChatFn,
+  MediaPart,
 } from "../providers/types.ts";
 import { resolveChat, routeConfig } from "../providers/index.ts";
 import {
@@ -124,6 +125,12 @@ export interface TurnOptions {
    * starts from this message id so lineage shows the reply answering it.
    */
   continuationParentId?: string;
+  /**
+   * Binary attachments for the user message — `@path` media mentions. Stored
+   * on the user row (externalized to `media_blobs` like tool media) and sent
+   * to the provider as file parts on the user turn.
+   */
+  media?: MediaPart[];
 }
 
 interface StepOutcome {
@@ -760,11 +767,17 @@ async function* turnBody(
   if (opts.continuationParentId !== undefined) {
     stepParentId = opts.continuationParentId;
   } else {
+    const userMedia = opts.media?.length ? opts.media : undefined;
     const userNode = appendMessage(sessionId, {
       parent_id: null,
       role: "user",
       content: userText,
-      tokens: estTok(userText),
+      // rows store REFS, not base64: externalizeMedia moves the bytes into
+      // media_blobs (same contract as tool media), so caches stay small
+      media: userMedia
+        ? JSON.stringify(externalizeMedia(sessionId, userMedia))
+        : undefined,
+      tokens: estTok(userText) + (userMedia?.length ?? 0) * 1500,
     });
     userNodeSeq = userNode.seq;
     stepParentId = userNode.id;
