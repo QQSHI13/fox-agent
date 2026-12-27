@@ -36,8 +36,8 @@ export interface CliCommand {
 
 /**
  * The built-in commands. Plugin commands are appended to this table at dispatch
- * time (see `registerCommand`), so a plugin's `fox gateway` is a first-class
- * command: listed in `fox --help`, documented by `fox help gateway`, and
+ * time (see `registerCommand`), so a plugin subcommand is a first-class
+ * command: listed in `fox --help`, documented by `fox help <name>`, and
  * dispatched by the same lookup.
  */
 export const CLI_COMMANDS: CliCommand[] = [];

@@ -8,7 +8,7 @@
  * each answered it separately:
  *
  *   src/tui/app.ts:960        `nodeToItems`      (terminal)
- *   plugins/gateway/replay.js `if (m.role === "tool")` (web)
+ *   src/gateway/transcript.ts (web gateway)
  *   src/acp/updates.ts        session/update    (editor)
  *
  * The TUI's and the gateway's copies both pair `tool_call_id` against the

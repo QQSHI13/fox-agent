@@ -18,7 +18,7 @@ src/
   lsp/        language server pool, frame codec, diagnostic formatting
   tools/      builtins + MCP bridge + registry
   plugins/    plugin loader + the public FoxPlugin/PluginHooks types + bundled plugins
-  gateway/    `fox gateway` web chat host
+  gateway/    web gateway hosted INSIDE the owner daemon (server.ts, engine.ts, transcript.ts, wizard.ts, assets/)
   tui/        ANSI renderer + app
   sdk.ts      library entry (createAgent)
 test/         bun test suites (projection, turn manager, patch engine, acp, lsp, plugins, ...)

@@ -1,4 +1,4 @@
-// The gateway UI's markdown renderer (plugins/gateway/md.js).
+// The gateway UI's markdown renderer (src/gateway/assets/md.js.txt).
 //
 // It is a classic script, not a module, so it is loaded here the same way the
 // browser loads it - by evaluating the file - rather than by importing a copy
@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const src = readFileSync(
-  join(import.meta.dir, "..", "plugins", "gateway", "md.js"),
+  join(import.meta.dir, "..", "src", "gateway", "assets", "md.js.txt"),
   "utf8",
 );
 const sandbox: {

@@ -88,6 +88,7 @@ export async function run(parsed: Parsed): Promise<void> {
     "share",
     "export",
     "import",
+    "gateway",
   ]);
   const firstArg = parsed.rest[0];
   if (firstArg && !BUILTIN_SUBS.has(firstArg)) {
@@ -173,10 +174,6 @@ export async function run(parsed: Parsed): Promise<void> {
               headers: p.headers,
               requestTimeoutMs: pcfg.requestTimeoutMs,
             };
-            // publish the host API so an ON-DISK plugin can reach the engine without
-            // importing the harness's internals (a compiled binary has no src/ beside it)
-            const { installHostApi } = await import("./gateway/host.ts");
-            installHostApi(pcfg, provider);
             // A plugin that THROWS must say so: the bare catch used to swallow its
             // failure and report "unknown command", which sent the reader hunting for
             // a command that plainly existed. The plugin's own error is the truth.
@@ -353,20 +350,6 @@ export async function run(parsed: Parsed): Promise<void> {
       requestTimeoutMs: c.requestTimeoutMs,
     };
     setActiveEndpoint(p.baseUrl);
-    // Publish (or refresh) the host API from the ONE place every startup mode
-    // and every /reload passes through. The old code installed it behind
-    // `if (config)` in the TUI branch, where the config is loaded LAZILY inside
-    // startTui — so a normal `fox` never published `foxHost` at all, and the
-    // live-config push below was a no-op. Installing here means the API exists
-    // the moment config does, and a reload swaps the values in place.
-    void import("./gateway/host.ts")
-      .then((m) => {
-        if (globalThis.foxHost) m.updateHostApiConfig(c, provider);
-        else m.installHostApi(c, provider);
-      })
-      .catch(() => {
-        /* the API is a convenience; a failure must not stop the TUI opening */
-      });
     // Every startup mode (TUI, --acp, -p) lands here, so this is the one place
     // that can start the owner daemon (which owns the MCP children) before the
     // first turn needs it. Fire-and-forget: the first turn falls back to a local

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>fox-agent</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 8' shape-rendering='crispEdges'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='20' y2='3.2' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%23FFC24A'/%3E%3Cstop offset='1' stop-color='%23A8330C'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg fill='url(%23g)'%3E%3Crect x='0' y='0' width='6' height='1'/%3E%3Crect x='8' y='0' width='4' height='1'/%3E%3Crect x='14' y='0' width='2' height='1'/%3E%3Crect x='18' y='0' width='2' height='1'/%3E%3Crect x='0' y='1' width='2' height='1'/%3E%3Crect x='7' y='1' width='2' height='1'/%3E%3Crect x='11' y='1' width='2' height='1'/%3E%3Crect x='14' y='1' width='2' height='1'/%3E%3Crect x='18' y='1' width='2' height='1'/%3E%3Crect x='0' y='2' width='2' height='1'/%3E%3Crect x='7' y='2' width='2' height='1'/%3E%3Crect x='11' y='2' width='2' height='1'/%3E%3Crect x='15' y='2' width='4' height='1'/%3E%3Crect x='0' y='3' width='5' height='1'/%3E%3Crect x='7' y='3' width='2' height='1'/%3E%3Crect x='11' y='3' width='2' height='1'/%3E%3Crect x='16' y='3' width='2' height='1'/%3E%3Crect x='0' y='4' width='2' height='1'/%3E%3Crect x='7' y='4' width='2' height='1'/%3E%3Crect x='11' y='4' width='2' height='1'/%3E%3Crect x='15' y='4' width='4' height='1'/%3E%3Crect x='0' y='5' width='2' height='1'/%3E%3Crect x='7' y='5' width='2' height='1'/%3E%3Crect x='11' y='5' width='2' height='1'/%3E%3Crect x='14' y='5' width='2' height='1'/%3E%3Crect x='18' y='5' width='2' height='1'/%3E%3Crect x='0' y='6' width='2' height='1'/%3E%3Crect x='8' y='6' width='4' height='1'/%3E%3Crect x='14' y='6' width='2' height='1'/%3E%3Crect x='18' y='6' width='2' height='1'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+<div id="app">
+  <!-- Left sidebar: Codex-style navigation + projects -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sb-head">
+      <span id="brandLogo" class="sb-logo"></span>
+      <button id="btnToggleSb" class="icon-btn" title="Toggle sidebar (Ctrl+B)">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      </button>
+    </div>
+    <nav class="sb-nav">
+      <button id="btnNewChat" class="nav-item">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>New chat</span>
+      </button>
+      <button id="btnSearch" class="nav-item">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Search chats</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+      <button id="btnAppearance" class="nav-item">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>
+        <span>Appearance</span>
+      </button>
+    </nav>
+
+    <div class="sb-section-hdr">
+      <span>Projects</span>
+      <div>
+        <button id="btnFilterSb" class="mini-icon" title="Filter chats">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+        </button>
+        <button id="btnNewInDir" class="mini-icon" title="New chat in directory…">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v5M9.5 13.5h5"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="sbFilterWrap" class="sb-filter hidden">
+      <input id="sessionFilter" type="search" placeholder="Filter…" autocomplete="off">
+    </div>
+    <div id="sessionList" class="sb-list"></div>
+
+    <div class="sb-foot">
+      <button id="btnAllSessions" class="foot-link">All sessions</button>
+      <span id="daemonBadge" class="daemon-badge">daemon</span>
+    </div>
+  </aside>
+
+  <!-- Main area -->
+  <main class="main">
+    <header class="topbar">
+      <button id="btnShowSb" class="icon-btn hidden" title="Show sidebar">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      </button>
+      <div class="tb-title">
+        <div class="tb-name" id="sessionTitle">fox-agent</div>
+        <div class="tb-proj" id="sessionProj"></div>
+      </div>
+      <div class="tb-right">
+        <button id="btnGitCommit" class="pill-chip hidden" title="Review changes in this workspace">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v4a3 3 0 0 0 3 3h6"/></svg>
+          Review
+        </button>
+        <button id="btnDiffPill" class="diff-pill hidden" title="Open workspace changes">+0 -0</button>
+        <button id="btnPanelToggle" class="icon-btn" title="Toggle side panel (Changes / Files / Tasks)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="connBanner" class="conn-banner hidden">Reconnecting to owner daemon…</div>
+
+    <div class="workspace-split">
+      <div class="chat-pane">
+        <div id="scrollArea" class="chat-scroll">
+          <div class="chat-col">
+            <!-- Welcome view (Codex style: centered greeting + composer + suggestions) -->
+            <section id="welcome" class="welcome">
+              <h1 id="welcomeTitle">What should we build?</h1>
+              <div id="welcomeComposerMount"></div>
+              <div class="sug-list">
+                <button class="sug-row" data-prompt="Add a new feature or capability — ask me what you'd like built">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h13a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H8l-4 4Z"/></svg>
+                  <span>Build a new feature, app, or tool</span>
+                </button>
+                <button class="sug-row" id="sugReview">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  <span>Review uncommitted code changes</span>
+                </button>
+                <button class="sug-row" data-prompt="Investigate and fix a failing test or build error in this repository">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                  <span>Fix issues and failures</span>
+                </button>
+              </div>
+            </section>
+
+            <div id="olderWrap" class="older-wrap hidden"><button id="btnOlder" class="pill-link">↑ Show earlier messages</button></div>
+            <div id="messages" class="messages"></div>
+
+            <div id="workingRow" class="working-row hidden">
+              <span class="orb"></span>
+              <span id="workingText">Working…</span>
+              <div id="steerChips" class="steer-chips"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating composer -->
+        <div id="composerDock" class="composer-dock">
+          <div id="slashMenu" class="popup hidden"></div>
+          <div id="mentionMenu" class="popup hidden"></div>
+          <div class="composer-box">
+            <div id="attRow" class="att-row"></div>
+            <textarea id="input" rows="2" placeholder="Ask fox anything. @ for files, / for commands, ! for shell" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+            <div class="composer-controls">
+              <div class="cc-left">
+                <button id="btnPlus" class="cc-plus" title="Attach images">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <input id="fileInput" type="file" accept="image/*" multiple class="hidden">
+                <button id="btnPermChip" class="cc-chip" title="How sends behave while a turn is running">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z"/></svg>
+                  <span id="permChipLabel">Queue</span>
+                </button>
+              </div>
+              <div class="cc-right">
+                <button id="btnModelChip" class="cc-model" title="Choose model">model</button>
+                <button id="btnEffortChip" class="cc-effort" title="Reasoning effort">Default</button>
+                <button id="btnStop" class="send-btn stop hidden" title="Stop">
+                  <span class="stop-sq"></span>
+                </button>
+                <button id="btnSend" class="send-btn" title="Send">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <!-- Project / environment / branch context row under composer (Codex signature detail) -->
+          <div class="context-chips">
+            <button id="chipProject" class="ctx-chip" title="Change working directory for new chats">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              <span id="chipProjectLabel">project</span>
+            </button>
+            <button id="chipBranch" class="ctx-chip hidden" title="Current git branch — click to see git status">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v4a3 3 0 0 0 3 3h6"/></svg>
+              <span id="chipBranchLabel">main</span>
+            </button>
+            <span class="ctx-spacer"></span>
+            <span id="ctxUsageText" class="ctx-usage-text"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right panel: Codex-style Review (Changes diff view), Files, Todos/Tasks, Context ops -->
+      <aside id="sidePanel" class="side-panel hidden">
+        <div class="panel-tabs" id="panelTabs"></div>
+        <div id="panelContent" class="panel-content"></div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<!-- Context surgery pill (when [N] badges selected) -->
+<div id="selPill" class="sel-pill hidden">
+  <span id="selCount">0 selected</span>
+  <button id="selHide">Hide from model</button>
+  <button id="selRestore">Restore</button>
+  <button id="selUndo">Undo</button>
+  <button id="selClear">Done</button>
+</div>
+
+<!-- Modal root for interactive pickers & wizards -->
+<div id="modalRoot" class="modal-root hidden">
+  <div id="modalCard" class="modal-card"></div>
+</div>
+
+<div id="lightbox" class="lightbox hidden"><img id="lightboxImg" alt=""></div>
+<div id="toasts" class="toasts"></div>
+
+<script src="/markdown.js"></script>
+<script src="/transport.js"></script>
+<script src="/ui.js"></script>
+<script>if ("serviceWorker" in navigator && !window.FoxEnv?.isDesktop) navigator.serviceWorker.register("/sw.js").catch(()=>{});</script>
+</body>
+</html>

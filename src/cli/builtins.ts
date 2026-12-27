@@ -316,6 +316,91 @@ GitHub API rate limits apply — set GITHUB_TOKEN (or GH_TOKEN) to raise them.`,
   },
 };
 
+const gatewayCmd: CliCommand = {
+  name: "gateway",
+  summary: "run the web UI inside the owner daemon",
+  help: `usage: fox gateway [--port N] [--hostname HOST] [--open]
+       fox gateway --status | --stop
+
+Starts the web gateway INSIDE the owner daemon process (spawning the daemon if
+needed) and prints its URL. The server stays running in the daemon after this
+command exits — turns, sessions and config are shared with TUI windows.
+
+--port N        override [gateway].port from global config (0 = random free port)
+--hostname H    override bind address (default 127.0.0.1)
+--open          open the URL in the default browser after starting
+--status        print whether the gateway is running, and its URL
+--stop          stop the gateway HTTP/WS listener inside the daemon
+
+Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
+  async run({ args }) {
+    if (wantsHelp(args)) {
+      console.log(commandHelp("gateway", stdoutColor()));
+      return;
+    }
+    const flagVal = (name: string): string | undefined => {
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === `--${name}`) return args[i + 1];
+        if (args[i]!.startsWith(`--${name}=`)) return args[i]!.slice(name.length + 3);
+      }
+      return undefined;
+    };
+    const hasFlag = (name: string) => args.includes(`--${name}`);
+    const portRaw = flagVal("port");
+    const hostRaw = flagVal("hostname");
+    const port = portRaw !== undefined ? Number(portRaw) : undefined;
+    if (port !== undefined && (!Number.isFinite(port) || port < 0 || port > 65535)) {
+      printErr(`invalid --port ${portRaw}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const { connectOrSpawnOwner, closeOwner } = await import("../owner/client.ts");
+    const link = await connectOrSpawnOwner();
+    if (!link) {
+      printErr("could not reach or start the owner daemon");
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      const method = hasFlag("stop")
+        ? "gateway.stop"
+        : hasFlag("status")
+          ? "gateway.status"
+          : "gateway.start";
+      const res = (await link.request(
+        {
+          method,
+          ...(port !== undefined ? { port } : {}),
+          ...(hostRaw ? { hostname: hostRaw } : {}),
+        },
+        10_000,
+      )) as { running?: boolean; url?: string; clients?: number; ok?: boolean };
+      if (hasFlag("status") || hasFlag("stop")) {
+        console.log(
+          res.running
+            ? `gateway running at ${res.url} (${res.clients ?? 0} client(s))`
+            : "gateway is not running",
+        );
+      } else if (res.running && res.url) {
+        console.log(res.url);
+        if (hasFlag("open")) {
+          const { spawn } = await import("node:child_process");
+          const opener = process.platform === "darwin" ? "open" : "xdg-open";
+          try {
+            spawn(opener, [res.url], { stdio: "ignore", detached: true }).unref();
+          } catch {}
+        }
+      }
+    } catch (e) {
+      printErr(`gateway command failed: ${errMsg(e)}`);
+      process.exitCode = 1;
+    } finally {
+      closeOwner();
+    }
+  },
+};
+
 /** Register the built-in commands. Called once at startup. */
 export function registerBuiltins(): void {
   for (const c of [
@@ -325,6 +410,7 @@ export function registerBuiltins(): void {
     exportCmd,
     importCmd,
     upgradeCmd,
+    gatewayCmd,
   ])
     registerCommand(c);
 }

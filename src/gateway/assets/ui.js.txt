@@ -1,0 +1,1855 @@
+/* fox-agent web client — Codex / Claude Code desktop-inspired interface.
+   Talks to the gateway running INSIDE the owner daemon via FoxTransport
+   (WebSocket for browser/PWA, native bridge hook for Tauri/Electron shells). */
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  };
+  const md = (s) => (window.FoxMD ? FoxMD.render(String(s || "")) : String(s || ""));
+  const escHtml = (s) => (window.FoxMD ? FoxMD.escape(String(s || "")) : String(s || ""));
+
+  const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 8" shape-rendering="crispEdges"><defs><linearGradient id="foxlg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="3.2"><stop offset="0" stop-color="#FFC24A"/><stop offset="0.5" stop-color="#E8792A"/><stop offset="1" stop-color="#A8330C"/></linearGradient></defs><g fill="url(#foxlg)"><rect x="0" y="0" width="6" height="1"/><rect x="8" y="0" width="4" height="1"/><rect x="14" y="0" width="2" height="1"/><rect x="18" y="0" width="2" height="1"/><rect x="0" y="1" width="2" height="1"/><rect x="7" y="1" width="2" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="14" y="1" width="2" height="1"/><rect x="18" y="1" width="2" height="1"/><rect x="0" y="2" width="2" height="1"/><rect x="7" y="2" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="15" y="2" width="4" height="1"/><rect x="0" y="3" width="5" height="1"/><rect x="7" y="3" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="7" y="4" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="15" y="4" width="4" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="7" y="5" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="14" y="5" width="2" height="1"/><rect x="18" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="8" y="6" width="4" height="1"/><rect x="14" y="6" width="2" height="1"/><rect x="18" y="6" width="2" height="1"/></g></svg>`;
+  $("brandLogo").innerHTML = LOGO_SVG + "<span>agent</span>";
+
+  const S = {
+    t: null,
+    sid: null,
+    sessions: [],
+    info: null,
+    wsInfo: null,
+    running: false,
+    steers: [],
+    queueMode: true, // true = queue plain text, false = steer into running turn
+    liveText: "",
+    liveBubble: null,
+    liveThink: null,
+    liveThinkText: "",
+    raf: 0,
+    dirty: false,
+    stick: true,
+    nodes: new Map(), // seq -> { el, key, row }
+    cards: new Map(), // tool call id -> activity row refs
+    oldestSeq: 0,
+    hasMore: false,
+    commands: [],
+    slashSel: 0,
+    slashItems: [],
+    mentionItems: [],
+    mentionRange: null,
+    mentionSel: 0,
+    attachments: [],
+    panelOpen: false,
+    panelTab: "changes", // changes | files | activity
+    selected: new Set(),
+    themeCatalog: {},
+    currentTheme: localStorage.getItem("fox.gw.theme") || "default",
+    modal: null,
+    picker: null,
+    composerInWelcome: false,
+    completedNotified: false,
+  };
+
+  const transport = window.FoxTransport.create();
+  S.t = transport;
+  const rpc = (method, params, timeout) => transport.request(method, params, timeout);
+  transport.onMessage(handlePush);
+  transport.onOpen(() => {
+    $("connBanner").classList.add("hidden");
+    $("daemonBadge").textContent = "daemon · online";
+    refreshAllOnConnect();
+  });
+  transport.onClose(() => {
+    $("connBanner").classList.remove("hidden");
+    $("daemonBadge").textContent = "reconnecting…";
+  });
+
+  async function refreshAllOnConnect() {
+    await Promise.allSettled([loadSessions(), loadCommands(), loadThemes()]);
+    if (S.sid) {
+      subscribe([S.sid]);
+      refreshTranscript();
+      refreshStatus();
+      refreshWorkspace();
+    }
+  }
+
+  // ---- Theme palettes (mapped from TUI presets or clean ChatGPT/Codex palettes) ----
+  const BUILTIN_UI_THEMES = {
+    dark: { label: "Dark", bg: "#141414", side: "#0d0d0e", elev: "#1b1b1d", hover: "#232325", active: "#2a2a2d", input: "#1e1e20", bubble: "#2b2b2e", border: "#29292c", text: "#ececee", text2: "#b2b2b8", text3: "#7e7e86", accent: "#e58162", ok: "#5fb87a", bad: "#e36767" },
+    light: { label: "Light", bg: "#ffffff", side: "#f7f7f8", elev: "#f4f4f5", hover: "#eaeaeb", active: "#e3e3e6", input: "#ffffff", bubble: "#f0f0f2", border: "#e3e3e6", text: "#18181b", text2: "#4b4b52", text3: "#76767e", accent: "#cc5b3a", ok: "#228845", bad: "#cc3d3d" },
+    charcoal: { label: "Midnight Blue", bg: "#0f141c", side: "#090d13", elev: "#161e29", hover: "#1e2937", active: "#253244", input: "#17202c", bubble: "#1f2c3d", border: "#253244", text: "#e8eef6", text2: "#b5c4d6", text3: "#7d90a8", accent: "#6cb6ff", ok: "#4ec98a", bad: "#f07272" },
+    warm: { label: "Warm Paper", bg: "#f7f4ee", side: "#efebe2", elev: "#f0ece3", hover: "#e5e0d4", active: "#ddd6c7", input: "#faf8f4", bubble: "#eae4d8", border: "#e0dace", text: "#27241f", text2: "#5a554c", text3: "#857f73", accent: "#c25934", ok: "#2e8b57", bad: "#c94444" },
+  };
+
+  function setUITheme(name) {
+    const th = BUILTIN_UI_THEMES[name] || BUILTIN_UI_THEMES.dark;
+    S.currentTheme = name;
+    localStorage.setItem("fox.gw.theme", name);
+    const dark = luminance(th.bg) < 0.5;
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    const s = document.documentElement.style;
+    s.setProperty("--bg", th.bg);
+    s.setProperty("--bg-side", th.side);
+    s.setProperty("--bg-elev", th.elev);
+    s.setProperty("--bg-hover", th.hover);
+    s.setProperty("--bg-active", th.active);
+    s.setProperty("--user-bubble", th.bubble);
+    s.setProperty("--row-bg", th.elev);
+    s.setProperty("--input-bg", th.input);
+    s.setProperty("--code-bg", dark ? "#0e0e10" : "#f5f5f7");
+    s.setProperty("--border", th.border);
+    s.setProperty("--border-soft", th.border);
+    s.setProperty("--text", th.text);
+    s.setProperty("--text-2", th.text2);
+    s.setProperty("--text-3", th.text3);
+    s.setProperty("--accent", th.accent);
+    s.setProperty("--accent-soft", hexA(th.accent, 0.13));
+    s.setProperty("--ok", th.ok);
+    s.setProperty("--bad", th.bad);
+  }
+
+  function luminance(hex) {
+    const h = hex.replace("#", "");
+    return (0.299 * parseInt(h.slice(0, 2), 16) + 0.587 * parseInt(h.slice(2, 4), 16) + 0.114 * parseInt(h.slice(4, 6), 16)) / 255;
+  }
+  function hexA(hex, a) {
+    const h = hex.replace("#", "");
+    return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`;
+  }
+  setUITheme(S.currentTheme);
+  async function loadThemes() {
+    // Load thinking/theme names from daemon for the /theme command list
+    try { S.themeCatalog = (await rpc("themes.catalog")).themes || {}; } catch {}
+  }
+
+  // ---- Sessions ----------------------------------------------------------------
+
+  async function loadSessions() {
+    try {
+      S.sessions = await rpc("sessions.list", { limit: 150 });
+      renderSidebar();
+      if (!S.sid) {
+        // Start on welcome/new-chat screen like Codex/ChatGPT if nothing selected yet,
+        // unless there is a running session we should show immediately.
+        const active = S.sessions.find((s) => s.running);
+        if (active) openSession(active.id);
+        else showWelcome();
+      }
+    } catch (e) { console.error(e); }
+  }
+
+  function renderSidebar() {
+    const q = $("sessionFilter").value.trim().toLowerCase();
+    const box = $("sessionList");
+    box.innerHTML = "";
+    const items = S.sessions.filter((s) => !q ||
+      (s.title || "").toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q) || (s.model || "").toLowerCase().includes(q));
+
+    // Group by project (cwd), like Codex's Projects section
+    const groups = new Map();
+    for (const s of items) {
+      if (!groups.has(s.cwd)) groups.set(s.cwd, []);
+      groups.get(s.cwd).push(s);
+    }
+    if (!groups.size) {
+      const e = el("div", "empty-note", "No chats yet. Start a new chat below.");
+      e.style.padding = "16px 12px";
+      e.style.fontSize = "12.5px";
+      box.appendChild(e);
+      return;
+    }
+    for (const [cwd, rows] of groups) {
+      const g = el("div", "proj-group");
+      const hdr = el("div", "proj-hdr");
+      hdr.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--text-3);flex-shrink:0"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>`;
+      const shortDir = cwd.split("/").filter(Boolean).pop() || cwd;
+      hdr.appendChild(el("span", "proj-name", shortDir));
+      hdr.lastChild.title = cwd;
+      hdr.appendChild(el("span", "proj-count", String(rows.length)));
+      hdr.onclick = () => { S.sid && 0; createNewChat(cwd); };
+      g.appendChild(hdr);
+
+      for (const s of rows.slice(0, 30)) {
+        const r = el("div", "pitem" + (s.id === S.sid ? " active" : ""));
+        if (s.running) r.appendChild(el("span", "pitem-run"));
+        r.appendChild(el("span", "pitem-label", s.title || "New chat"));
+        r.appendChild(el("span", "pitem-age", relTime(s.updatedAt)));
+        const acts = el("div", "pitem-acts");
+        const mk = (lbl, title, fn) => {
+          const b = el("button", "", lbl);
+          b.title = title;
+          b.onclick = (e) => { e.stopPropagation(); fn(); };
+          return b;
+        };
+        acts.appendChild(mk("fork", "Fork chat", async () => { const f = await rpc("sessions.fork", { id: s.id }); openSession(f.id); }));
+        acts.appendChild(mk("✎", "Rename", () => openTextModal("Rename chat", s.title || "", async (v) => {
+          if (v.trim()) await rpc("sessions.rename", { id: s.id, title: v.trim() });
+        })));
+        acts.appendChild(mk("✕", "Delete chat", () => confirmAction(`Delete "${s.title || s.id}" permanently?`, async () => {
+          await rpc("sessions.delete", { id: s.id });
+          if (s.id === S.sid) showWelcome();
+          loadSessions();
+        })));
+        r.appendChild(acts);
+        r.onclick = () => openSession(s.id);
+        g.appendChild(r);
+      }
+      box.appendChild(g);
+    }
+  }
+
+  function relTime(ts) {
+    if (!ts) return "";
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return "now";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 86400) return Math.floor(s / 3600) + "h";
+    return Math.floor(s / 86400) + "d";
+  }
+
+  function showWelcome() {
+    if (S.sid) rpc("sessions.unsubscribe", { id: S.sid }).catch(() => {});
+    S.sid = null;
+    S.info = null;
+    S.running = false;
+    clearTranscript();
+    $("welcome").classList.remove("hidden");
+    if (!S.composerInWelcome) moveComposerIntoWelcome();
+    $("welcomeTitle").textContent = "What should we build?";
+    $("sessionTitle").textContent = "New chat";
+    $("sessionProj").textContent = "";
+    $("btnModelChip").textContent = "model";
+    $("ctxUsageText").textContent = "";
+    renderSidebar();
+    updateRunningUI();
+  }
+
+  function moveComposerIntoWelcome() {
+    const mount = $("welcomeComposerMount");
+    const dock = $("composerDock");
+    mount.appendChild(dock);
+    S.composerInWelcome = true;
+  }
+  function moveComposerToDock() {
+    if (!S.composerInWelcome) return;
+    $("chat-scroll") || document.querySelector(".chat-scroll");
+    document.querySelector(".chat-pane").appendChild($("composerDock"));
+    S.composerInWelcome = false;
+  }
+
+  function createNewChat(cwd) {
+    // Start on the new-chat screen with cwd preselected (lazy session create on first send)
+    if (S.sid) rpc("sessions.unsubscribe", { id: S.sid }).catch(() => {});
+    S.sid = null;
+    S.info = cwd ? { cwd, model: "", title: "New chat", provider: "" } : { cwd: lastCwd() || "", model: "", title: "New chat", provider: "" };
+    clearTranscript();
+    $("welcome").classList.remove("hidden");
+    moveComposerIntoWelcome();
+    const dirName = (S.info.cwd || "workspace").split("/").filter(Boolean).pop() || "workspace";
+    $("welcomeTitle").textContent = `What should we build in ${dirName}?`;
+    $("sessionTitle").textContent = "New chat";
+    $("sessionProj").textContent = S.info.cwd || "";
+    $("chipProjectLabel").textContent = dirName;
+    $("chipBranch").classList.add("hidden");
+    $("ctxUsageText").textContent = "";
+    renderSidebar();
+    updateRunningUI();
+    refreshWorkspace().catch(() => {});
+    setTimeout(() => $("input").focus(), 40);
+  }
+
+  function lastCwd() { return S.sessions.find((s) => s.cwd)?.cwd || ""; }
+
+  async function openSession(id) {
+    if (S.sid && S.sid !== id) rpc("sessions.unsubscribe", { id: S.sid }).catch(() => {});
+    S.sid = id;
+    clearTranscript();
+    moveComposerToDock();
+    $("welcome").classList.add("hidden");
+    subscribe([id]);
+    renderSidebar();
+    try {
+      const data = await rpc("sessions.get", { id, limit: 120 });
+      if (S.sid !== id) return;
+      S.info = data.info;
+      S.running = !!data.info.running;
+      S.steers = data.info.steers || [];
+      const p = data.page;
+      S.oldestSeq = p.oldestSeq;
+      S.hasMore = p.hasMore;
+      $("olderWrap").classList.toggle("hidden", !p.hasMore);
+      renderRows(p.messages || [], false);
+      renderSessionHeader();
+      updateRunningUI();
+      renderSteers();
+      scrollBottom(true);
+      refreshWorkspace();
+      $("sidebar").classList.add("hidden");
+      if (window.innerWidth > 980) $("sidebar").classList.remove("hidden");
+      else $("btnShowSb").classList.remove("hidden");
+    } catch (e) { toast(e.message); }
+  }
+
+  function renderSessionHeader() {
+    if (!S.info) return;
+    $("sessionTitle").textContent = S.info.title || "New chat";
+    const projName = (S.info.cwd || "").split("/").filter(Boolean).pop() || S.info.cwd;
+    $("sessionProj").textContent = projName || S.info.cwd || "";
+    $("sessionProj").title = S.info.cwd || "";
+    $("btnModelChip").textContent = S.info.model || "model";
+    $("chipProjectLabel").textContent = projName || "project";
+    $("ctxUsageText").textContent = "";
+  }
+
+  function subscribe(ids) { return rpc("sessions.subscribe", { ids }).catch(() => {}); }
+
+  // ---- Workspace git info (Codex Review panel + branch chip) -------------------
+
+  async function refreshWorkspace() {
+    const cwd = S.info?.cwd || lastCwd();
+    if (!cwd) return;
+    try {
+      S.wsInfo = await rpc("workspace.info", { cwd });
+      if (S.wsInfo.git && S.wsInfo.branch) {
+        $("chipBranch").classList.remove("hidden");
+        $("chipBranchLabel").textContent = S.wsInfo.branch;
+      } else {
+        $("chipBranch").classList.add("hidden");
+      }
+      const diffBtn = $("btnDiffPill");
+      if (S.wsInfo.git && S.wsInfo.files.length > 0) {
+        diffBtn.classList.remove("hidden");
+        diffBtn.innerHTML = `<span class="plus">+${S.wsInfo.additions}</span> <span class="minus">-${S.wsInfo.deletions}</span>`;
+        $("btnGitCommit").classList.remove("hidden");
+      } else {
+        diffBtn.classList.add("hidden");
+        $("btnGitCommit").classList.add("hidden");
+      }
+      if (S.panelOpen && S.panelTab === "changes") renderPanel();
+    } catch {}
+  }
+
+  // ---- Push & streaming events --------------------------------------------------
+
+  function handlePush(m) {
+    switch (m.event) {
+      case "sessions.changed":
+        loadSessions();
+        break;
+      case "agent":
+        if (m.sessionId === S.sid) onAgentEvent(m.data || {});
+        break;
+      case "agent.turn_end":
+        if (m.sessionId === S.sid) {
+          setTimeout(() => { refreshTranscript().then(refreshWorkspace); refreshStatus(); }, 150);
+          window.FoxEnv?.notify("fox-agent finished a turn", S.info?.title || "");
+        }
+        break;
+      case "session.running":
+        if (m.sessionId === S.sid) {
+          S.running = !!m.running;
+          updateRunningUI();
+          if (!m.running) scheduleRefresh();
+        }
+        break;
+      case "session.steers":
+        if (m.sessionId === S.sid) { S.steers = m.steers || []; renderSteers(); }
+        break;
+      case "session.storeChanged":
+        if (m.sessionId === S.sid) { refreshTranscript(); refreshStatus(); }
+        break;
+      case "command.result":
+        if (m.async && m.result) showCommandResult(m.result);
+        break;
+      case "ui.prompt":
+        if (!m.sessionId || m.sessionId === S.sid) openWizard(m.prompt);
+        break;
+      case "shell.start":
+        if (m.sessionId === S.sid) addNotice("$ " + m.cmd, "shell");
+        break;
+      case "shell.end":
+        if (m.sessionId === S.sid) addNotice(m.output, `$ ${m.cmd} · exit ${m.code}`, m.code !== 0);
+        break;
+      case "notice":
+        if (!m.sessionId || m.sessionId === S.sid) {
+          if (m.kind === "error") toast(m.text);
+          else if (m.text) addNotice(m.text, "info");
+        }
+        break;
+    }
+  }
+
+  function nearBottom() {
+    const sc = $("scrollArea");
+    return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 180;
+  }
+
+  function flushLive() {
+    S.dirty = true;
+    if (S.raf) return;
+    S.raf = requestAnimationFrame(() => {
+      S.raf = 0;
+      if (!S.dirty) return;
+      S.dirty = false;
+      if (S.liveBubble) S.liveBubble.innerHTML = md(S.liveText) + '<span class="caret"></span>';
+      if (S.liveThink) S.liveThink.textContent = S.liveThinkText;
+      if (S.stick) scrollBottom();
+    });
+  }
+
+  function ensureBubble() {
+    if (S.liveBubble) return S.liveBubble;
+    leaveWelcome();
+    const wrap = el("div", "mrow assistant");
+    wrap.dataset.live = "1";
+    const b = el("div", "md");
+    wrap.appendChild(b);
+    $("messages").appendChild(wrap);
+    S.liveBubble = b;
+    S.liveText = "";
+    return b;
+  }
+
+  function ensureThink() {
+    if (S.liveThink) return S.liveThink;
+    leaveWelcome();
+    const acc = el("div", "think-acc");
+    const btn = el("button", "think-btn", "Thought for a moment ▾");
+    const txt = el("div", "think-txt");
+    btn.onclick = () => {
+      const hidden = txt.classList.toggle("hidden");
+      btn.textContent = hidden ? "Thinking ▸" : "Thinking ▾";
+    };
+    acc.append(btn, txt);
+    $("messages").appendChild(acc);
+    S.liveThink = txt;
+    S.liveThinkText = "";
+    return txt;
+  }
+
+  function leaveWelcome() {
+    if (!$("welcome").classList.contains("hidden")) {
+      $("welcome").classList.add("hidden");
+      moveComposerToDock();
+    }
+  }
+
+  function onAgentEvent(ev) {
+    if (!ev || !ev.type) return;
+    S.stick = nearBottom();
+    switch (ev.type) {
+      case "user":
+        leaveWelcome();
+        if (!S.nodes.has(ev.seq)) insertPersisted({ seq: ev.seq, role: "user", text: ev.text || "" });
+        break;
+      case "reasoning":
+        ensureThink();
+        S.liveThinkText += ev.delta || "";
+        flushLive();
+        break;
+      case "text":
+        ensureBubble();
+        S.liveText += ev.delta || "";
+        flushLive();
+        break;
+      case "assistant":
+        if (S.liveBubble && S.liveText) {
+          const row = S.liveBubble.closest(".mrow");
+          if (row) {
+            row.dataset.live = "";
+            if (ev.seq) row.dataset.seq = String(ev.seq);
+            S.liveBubble.innerHTML = md(S.liveText);
+            if (ev.seq && !S.nodes.has(ev.seq)) {
+              S.nodes.set(ev.seq, { el: row, key: "live-" + ev.seq, row: { seq: ev.seq, role: "assistant", text: S.liveText } });
+              addHoverBar(row, ev.seq, "assistant", S.liveText);
+            }
+          }
+        }
+        if (S.liveThink) {
+          S.liveThink.classList.add("hidden");
+          S.liveThink.previousSibling.textContent = "Thought process ▸";
+        }
+        S.liveBubble = null; S.liveText = "";
+        S.liveThink = null; S.liveThinkText = "";
+        break;
+      case "tool_start":
+        upsertActRow({ id: String(ev.id), name: ev.name, args: ev.args, running: true });
+        if (S.stick) scrollBottom();
+        break;
+      case "tool_output": {
+        const c = S.cards.get(String(ev.id));
+        if (c) {
+          c.outText = (c.outText || "") + (ev.delta || "");
+          if (!c.open) setActOpen(c, true);
+          c.outPre.textContent = c.outText;
+        }
+        break;
+      }
+      case "tool_end":
+        upsertActRow({ id: String(ev.id), name: ev.name, args: ev.args, output: ev.output ?? "", ok: ev.ok !== false, running: false });
+        scheduleRefreshWorkspace();
+        if (S.stick) scrollBottom();
+        break;
+      case "steered":
+        addNotice(ev.text || "", "Steered into turn");
+        break;
+      case "warn":
+        addNotice(ev.message || "", "warning", true);
+        break;
+      case "retry":
+        addNotice(`${ev.error || ""} (attempt ${ev.attempt}, retry in ${Math.round((ev.delay_ms || 0)/1000)}s)`, "retry");
+        break;
+      case "done":
+        S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
+        S.running = false;
+        updateRunningUI();
+        scheduleRefresh();
+        break;
+    }
+  }
+
+  // Codex-style compact activity row: "Edited hero.tsx ✓", expandable for diff/output
+  function activitySummary(name, args, out) {
+    const a = safeParse(args);
+    const fname = a?.path || a?.file || a?.file_path || "";
+    const base = fname ? String(fname).split("/").pop() : "";
+    let verb = name || "tool";
+    if (name === "edit" || name === "write" || name === "patch") verb = name === "write" ? "Edited" : "Edited";
+    else if (name === "read") verb = "Read";
+    else if (name === "exec" || name === "bash" || name === "shell" || name === "pty") verb = "Ran";
+    else if (name === "grep" || name === "glob" || name === "search") verb = "Explored";
+    const rest = base || (a?.command || a?.cmd || a?.pattern || "").slice(0, 60);
+    return { verb, detail: rest, fullPath: fname };
+  }
+  function safeParse(s) { try { return JSON.parse(s || "{}"); } catch { return null; } }
+
+  function upsertActRow(info) {
+    leaveWelcome();
+    let c = S.cards.get(info.id);
+    if (!c) {
+      const root = el("div", "act-row run");
+      const head = el("div", "act-head");
+      const box = el("span", "act-box");
+      const lbl = el("span", "act-label");
+      const det = el("span", "act-detail-inline");
+      const check = el("span", "act-check", "✓");
+      head.append(box, lbl, det, check);
+      const body = el("div", "act-body hidden");
+      root.append(head, body);
+      $("messages").appendChild(root);
+      c = { root, head, box, lbl, det, check, body, open: false, id: info.id, name: info.name, args: info.args || "", outText: "", outPre: null };
+      S.cards.set(info.id, c);
+      head.onclick = () => setActOpen(c, !c.open);
+    }
+    c.name = info.name;
+    c.args = info.args ?? c.args;
+    const a = safeParse(c.args) || {};
+    const sum = activitySummary(info.name, c.args, info.output || "");
+    c.box.textContent = toolGlyph(info.name);
+    c.lbl.textContent = sum.verb;
+    c.det.textContent = sum.detail || shortStr(info.args || c.outText, 90);
+
+    const isEdit = info.name === "edit" || info.name === "write" || info.name === "patch";
+    c.root.className = "act-row" + (info.running ? " run" : info.ok === false ? " err" : "");
+    c.check.textContent = info.running ? "…" : info.ok === false ? "✕" : "✓";
+
+    // Render body: inline diff preview for edit tools when diff/patch is in args, else args + output
+    renderActBody(c, a, info.output);
+    void isEdit;
+  }
+
+  function renderActBody(c, a, output) {
+    c.body.innerHTML = "";
+    const oldStr = a.oldString ?? a.old_str ?? (Array.isArray(a.edits) && a.edits[0]?.oldString);
+    const newStr = a.newString ?? a.new_str ?? (Array.isArray(a.edits) && a.edits[0]?.newString);
+    if (typeof oldStr === "string" && typeof newStr === "string") {
+      c.body.appendChild(makeDiffFromStrings(oldStr, newStr));
+    } else if (typeof a.patch === "string" || typeof a.diff === "string") {
+      c.body.appendChild(makeUnifiedDiffLines(a.patch || a.diff));
+    } else {
+      if (c.args) {
+        const pre = el("pre", "", prettyArgs(c.args));
+        c.body.appendChild(pre);
+      }
+    }
+    if (output !== undefined) c.outText = output;
+    c.outPre = el("pre", "", c.outText || (c.args ? "" : ""));
+    if (c.outText) c.body.appendChild(c.outPre);
+  }
+
+  function toolGlyph(n) {
+    const map = { read: "R", write: "W", edit: "E", exec: "›", bash: "›", shell: "›", grep: "/", glob: "/", fetch: "↗", todo: "☑", question: "?" };
+    return map[n] || "›";
+  }
+
+  function setActOpen(c, open) {
+    c.open = open;
+    c.body.classList.toggle("hidden", !open);
+  }
+
+  function makeUnifiedDiffLines(text) {
+    const box = el("div", "diff-block");
+    for (const line of String(text).split("\n").slice(0, 500)) {
+      const d = el("div", "diff-line");
+      if (line.startsWith("+") && !line.startsWith("+++")) d.classList.add("add");
+      else if (line.startsWith("-") && !line.startsWith("---")) d.classList.add("del");
+      else if (line.startsWith("@@") || line.startsWith("+++") || line.startsWith("---")) d.classList.add("meta");
+      d.textContent = line || " ";
+      box.appendChild(d);
+    }
+    return box;
+  }
+
+  function makeDiffFromStrings(oldStr, newStr) {
+    const oldLines = oldStr.split("\n");
+    const newLines = newStr.split("\n");
+    const out = [];
+    // simple LCS-free display: show removed block then added block
+    oldLines.forEach((l) => out.push({ cls: "del", text: "-" + l }));
+    newLines.forEach((l) => out.push({ cls: "add", text: "+" + l }));
+    const box = el("div", "diff-block");
+    for (const l of out.slice(0, 300)) {
+      const d = el("div", "diff-line " + l.cls);
+      d.textContent = l.text || " ";
+      box.appendChild(d);
+    }
+    return box;
+  }
+
+  function shortStr(s, n) {
+    const t = String(s || "").replace(/\s+/g, " ");
+    return t.length > n ? t.slice(0, n) + "…" : t;
+  }
+  function prettyArgs(s) {
+    try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return String(s || ""); }
+  }
+
+  // ---- Transcript loading --------------------------------------------------------
+
+  let refTimer = null;
+  function scheduleRefresh() {
+    if (refTimer) return;
+    refTimer = setTimeout(() => { refTimer = null; refreshTranscript(); loadSessions(); refreshStatus(); }, 250);
+  }
+  let wsRefTimer = null;
+  function scheduleRefreshWorkspace() {
+    if (wsRefTimer) return;
+    wsRefTimer = setTimeout(() => { wsRefTimer = null; refreshWorkspace(); }, 1500);
+  }
+
+  function clearTranscript() {
+    $("messages").innerHTML = "";
+    S.nodes.clear();
+    S.cards.clear();
+    S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
+    S.selected.clear();
+    updateSelPill();
+  }
+
+  async function refreshTranscript() {
+    if (!S.sid) return;
+    const sid = S.sid;
+    try {
+      const data = await rpc("sessions.transcript", { id: sid, limit: 200 });
+      if (sid !== S.sid) return;
+      S.oldestSeq = data.oldestSeq;
+      S.hasMore = data.hasMore;
+      $("olderWrap").classList.toggle("hidden", !data.hasMore);
+      renderRows(data.messages || [], false);
+    } catch (e) { console.error(e); }
+  }
+
+  function renderRows(list, prepend) {
+    const msgs = $("messages");
+    if (!prepend) {
+      for (const ch of [...msgs.children]) {
+        if (ch.dataset?.live === "1" || ch.classList.contains("act-row") || ch.classList.contains("think-acc")) ch.remove();
+      }
+      S.cards.clear();
+      S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
+      const keep = new Set(list.map((m) => m.seq));
+      for (const [seq, rec] of S.nodes) {
+        if (!keep.has(seq)) { rec.el.remove(); S.nodes.delete(seq); }
+      }
+    }
+
+    for (const m of list) {
+      const key = JSON.stringify(m);
+      let rec = S.nodes.get(m.seq);
+      if (rec && rec.key !== key) {
+        const next = buildMsgRow(m);
+        rec.el.replaceWith(next);
+        S.nodes.set(m.seq, { el: next, key, row: m });
+        rec = S.nodes.get(m.seq);
+      } else if (!rec) {
+        const node = buildMsgRow(m);
+        rec = { el: node, key, row: m };
+        S.nodes.set(m.seq, rec);
+        if (!prepend) {
+          const after = [...msgs.children].find((ch) =>
+            (ch.dataset?.seq && Number(ch.dataset.seq) > m.seq) || ch.classList.contains("act-row") || ch.dataset?.live === "1"
+          );
+          if (after) msgs.insertBefore(node, after);
+          else msgs.appendChild(node);
+        }
+      }
+    }
+    if (prepend) {
+      const first = [...msgs.children].find((ch) => ch.dataset?.seq && Number(ch.dataset.seq) > 0);
+      for (const m of list) {
+        const r = S.nodes.get(m.seq);
+        if (r) msgs.insertBefore(r.el, first);
+      }
+    }
+    if (list.length && S.sid) {
+      // Only hide welcome if this session actually has messages
+      $("welcome").classList.add("hidden");
+      moveComposerToDock();
+    }
+  }
+
+  function insertPersisted(m) {
+    if (S.nodes.has(m.seq)) return;
+    const node = buildMsgRow(m);
+    S.nodes.set(m.seq, { el: node, key: JSON.stringify(m), row: m });
+    const before = [...$("messages").children].find((ch) => ch.classList.contains("act-row") || (ch.dataset?.seq && Number(ch.dataset.seq) > m.seq) || ch.dataset?.live === "1");
+    if (before) $("messages").insertBefore(node, before);
+    else $("messages").appendChild(node);
+    leaveWelcome();
+    if (S.stick) scrollBottom();
+  }
+
+  function buildMsgRow(m) {
+    const wrap = el("div", "mrow " + (m.role === "user" ? "user" : m.role === "tool" ? "toolrow" : "assistant"));
+    wrap.dataset.seq = String(m.seq);
+
+    if (m.deleted) {
+      const row = el("div", "deleted-row");
+      row.appendChild(el("span", "", `[${m.seq}] hidden from context`));
+      const b = el("button", "", "restore");
+      b.onclick = () => rpc("context.apply", { sessionId: S.sid, ops: [{ op: "restore", ids: [m.seq] }] });
+      row.appendChild(b);
+      wrap.appendChild(row);
+      return wrap;
+    }
+
+    if (m.role === "tool") {
+      wrap.className = "mrow toolrow";
+      const a = safeParse(m.toolArgs || "{}") || {};
+      const sum = activitySummary(m.toolName || "tool", m.toolArgs || "", m.text);
+      const root = el("div", "act-row");
+      const head = el("div", "act-head");
+      head.append(el("span", "act-box", toolGlyph(m.toolName)), el("span", "act-label", sum.verb), el("span", "act-detail-inline", sum.detail || toolNameAndFile(m)), el("span", "act-check", "✓"));
+      const body = el("div", "act-body hidden");
+      const oldStr = a.oldString ?? a.old_str;
+      const newStr = a.newString ?? a.new_str;
+      if (oldStr !== undefined && newStr !== undefined) body.appendChild(makeDiffFromStrings(String(oldStr), String(newStr)));
+      else if (m.toolArgs) body.appendChild(el("pre", "", prettyArgs(m.toolArgs)));
+      body.appendChild(el("pre", "", m.text || "(empty)"));
+      head.onclick = () => body.classList.toggle("hidden");
+      root.append(head, body);
+      wrap.appendChild(root);
+      wrap.dataset.mseq = String(m.seq);
+      return wrap;
+    }
+
+    if (m.role === "user") {
+      const b = el("div", "ububble", m.text || "");
+      wrap.appendChild(b);
+      addMedia(wrap, m.media);
+      addHoverBar(wrap, m.seq, "user", m.text);
+      return wrap;
+    }
+
+    // Assistant: thinking? (stored think nodes appear as assistant text or separate; keep clean markdown)
+    const body = el("div", "md");
+    body.innerHTML = md(m.text || "");
+    wrap.appendChild(body);
+    if (m.calls?.length && !m.text) {
+      // Tool-call marker on assistant row is rendered by the following tool rows
+    }
+    addMedia(wrap, m.media);
+    addHoverBar(wrap, m.seq, "assistant", m.text || "");
+    return wrap;
+  }
+
+  function toolNameAndFile(m) { return m.toolName || ""; }
+
+  function addMedia(wrap, media) {
+    if (!media?.length) return;
+    const grid = el("div", "media-row");
+    for (const mdia of media) {
+      if (mdia.ref && mdia.mimeType?.startsWith("image/")) {
+        const img = el("img");
+        const base = window.FoxTransport?.daemonHttpBase?.() || "";
+        const tok = window.FoxTransport?.token?.() || "";
+        img.src = `${base}/api/media/${S.sid}/${mdia.ref}${tok ? "?token=" + encodeURIComponent(tok) : ""}`;
+        img.loading = "lazy";
+        img.onclick = () => { $("lightboxImg").src = img.src; $("lightbox").classList.remove("hidden"); };
+        grid.appendChild(img);
+      }
+    }
+    if (grid.children.length) wrap.appendChild(grid);
+  }
+
+  function addHoverBar(wrap, seq, role, text) {
+    const bar = el("div", "hover-bar");
+    const chip = el("span", "seq-chip", `[${seq}]`);
+    chip.title = "Click to select for context edits";
+    chip.onclick = () => {
+      if (S.selected.has(seq)) S.selected.delete(seq); else S.selected.add(seq);
+      wrap.classList.toggle("selected", S.selected.has(seq));
+      updateSelPill();
+    };
+    bar.appendChild(chip);
+    const mk = (label, fn) => {
+      const b = el("button", "", label);
+      b.onclick = (e) => { e.stopPropagation(); fn(); };
+      bar.appendChild(b);
+    };
+    mk("Copy", () => { navigator.clipboard?.writeText(text || ""); toast("Copied"); });
+    mk("Hide", () => rpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [seq] }] }));
+    if (role === "user" || role === "assistant") {
+      mk("Edit", () => inlineEdit(wrap, seq, text));
+      mk("Fork", async () => { const f = await rpc("sessions.fork", { id: S.sid, uptoSeq: seq }); openSession(f.id); });
+    }
+    wrap.appendChild(bar);
+  }
+
+  function inlineEdit(wrap, seq, text) {
+    if (wrap.querySelector(".notice-card")) return;
+    const c = el("div", "notice-card");
+    c.style.cssText = "margin-top:8px;width:100%";
+    const ta = el("textarea", "mcard-search");
+    ta.style.cssText = "margin:0 0 8px;width:100%;min-height:110px;font-family:var(--font-mono)";
+    ta.value = text || "";
+    const row = el("div", "mbtn-row");
+    const save = el("button", "mbtn primary", "Save edit");
+    save.onclick = () => rpc("context.apply", { sessionId: S.sid, ops: [{ op: "replace", id: seq, content: ta.value }] });
+    const cancel = el("button", "mbtn", "Cancel");
+    cancel.onclick = () => c.remove();
+    row.append(save, cancel);
+    c.append(ta, row);
+    wrap.appendChild(c);
+  }
+
+  function updateSelPill() {
+    $("selPill").classList.toggle("hidden", S.selected.size === 0);
+    $("selCount").textContent = `${S.selected.size} selected`;
+  }
+  $("selClear").onclick = () => {
+    S.selected.clear();
+    document.querySelectorAll(".mrow.selected").forEach((n) => n.classList.remove("selected"));
+    updateSelPill();
+  };
+  $("selHide").onclick = async () => {
+    await rpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [...S.selected] }] });
+    $("selClear").onclick();
+  };
+  $("selRestore").onclick = async () => {
+    await rpc("context.apply", { sessionId: S.sid, ops: [{ op: "restore", ids: [...S.selected] }] });
+    $("selClear").onclick();
+  };
+  $("selUndo").onclick = async () => { await rpc("context.undo", { sessionId: S.sid }); };
+
+  $("btnOlder").onclick = async () => {
+    if (!S.sid || !S.oldestSeq) return;
+    const sc = $("scrollArea");
+    const h = sc.scrollHeight;
+    const data = await rpc("sessions.transcript", { id: S.sid, before: S.oldestSeq, limit: 100 });
+    S.oldestSeq = data.oldestSeq;
+    S.hasMore = data.hasMore;
+    $("olderWrap").classList.toggle("hidden", !data.hasMore);
+    renderRows(data.messages || [], true);
+    sc.scrollTop = sc.scrollHeight - h;
+  };
+
+  $("scrollArea").addEventListener("scroll", () => {
+    S.stick = nearBottom();
+  });
+  function scrollBottom(force) {
+    if (!force && !S.stick) return;
+    const sc = $("scrollArea");
+    sc.scrollTop = sc.scrollHeight;
+    S.stick = true;
+  }
+
+  // ---- Status & running indicator ----------------------------------------------
+
+  async function refreshStatus() {
+    if (!S.sid) return;
+    try {
+      const st = await rpc("status.get", { sessionId: S.sid });
+      S.running = st.running;
+      S.steers = st.steers || [];
+      updateRunningUI();
+      renderSteers();
+      const u = st.usage;
+      if (u) {
+        if (S.info && S.info.model !== u.model) S.info.model = u.model;
+        $("btnModelChip").textContent = u.model || "model";
+        const pct = Math.round((u.ratio || 0) * 100);
+        $("ctxUsageText").textContent = `${pct}% context`;
+        const eff = u.reasoningEffort || "";
+        $("btnEffortChip").textContent = effortLabel(eff);
+      }
+      if (S.panelOpen && S.panelTab === "activity") renderPanel();
+    } catch {}
+  }
+
+  function effortLabel(eff) {
+    if (!eff || eff === "default") return "Default";
+    const map = { off: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra High" };
+    return map[eff] || eff;
+  }
+
+  function updateRunningUI() {
+    $("btnStop").classList.toggle("hidden", !S.running);
+    $("btnSend").classList.toggle("hidden", S.running && false);
+    $("workingRow").classList.toggle("hidden", !S.running);
+    $("btnSend").title = S.running && !S.queueMode ? "Steer into running turn" : "Send";
+    $("permChipLabel").textContent = S.queueMode ? "Queue" : "Steer";
+    $("btnPermChip").classList.toggle("active", !S.queueMode);
+  }
+
+  function renderSteers() {
+    const box = $("steerChips");
+    box.innerHTML = "";
+    S.steers.forEach((s) => {
+      const c = el("span", "steer-chip", "Steer: " + shortStr(s, 38));
+      c.title = "Click to withdraw";
+      c.onclick = async () => {
+        const r = await rpc("turn.withdraw", { sessionId: S.sid });
+        if (r?.text) { $("input").value = r.text; autoGrow(); }
+      };
+      box.appendChild(c);
+    });
+  }
+
+  // ---- Sending -------------------------------------------------------------------
+
+  const input = $("input");
+  function autoGrow() {
+    input.style.height = "auto";
+    input.style.height = Math.min(200, input.scrollHeight || 50) + "px";
+  }
+
+  async function submitInput() {
+    const text = input.value;
+    const hasAtt = S.attachments.length > 0;
+    if (!text.trim() && !hasAtt) return;
+    if (!$("slashMenu").classList.contains("hidden") && S.slashItems.length) {
+      const sel = S.slashItems[S.slashSel];
+      if (sel && sel.usage && sel.name === text.trim() ) {
+        completeSlash(sel);
+        return;
+      }
+    }
+    hidePopups();
+
+    if (text.trim().startsWith("/") && !hasAtt) {
+      const cmdText = text.trim();
+      input.value = "";
+      autoGrow();
+      if (!S.sid) await ensureSession();
+      if (!S.sid) return;
+      await executeSlash(cmdText);
+      return;
+    }
+
+    const sendText = text.trim();
+    const atts = [...S.attachments];
+    input.value = "";
+    autoGrow();
+    S.attachments = [];
+    renderAttachments();
+
+    if (S.running && !S.queueMode && !hasAtt && S.sid) {
+      const r = await rpc("turn.steer", { sessionId: S.sid, text: sendText });
+      if (!r.ok) await rpc("turn.send", { sessionId: S.sid, text: sendText });
+      return;
+    }
+
+    if (!S.sid) {
+      // Show user message immediately on the welcome->chat transition
+      await ensureSession();
+      if (!S.sid) return;
+      leaveWelcome();
+      insertPersisted({ seq: nextTempSeq(), role: "user", text: sendText });
+    } else {
+      leaveWelcome();
+      // Optimistic user bubble so there is zero perceived lag; replaced on server sync
+      if (!S.running) insertPersisted({ seq: nextTempSeq(), role: "user", text: sendText });
+    }
+    try {
+      const r = await rpc("turn.send", { sessionId: S.sid, text: sendText, attachments: atts });
+      if (r.queued > 0) toast("Queued behind running turn");
+    } catch (e) {
+      toast(e.message);
+      input.value = sendText;
+      autoGrow();
+    }
+    scrollBottom(true);
+  }
+
+  // Temp seq for optimistic user bubbles (negative so they never collide with real [N])
+  let tempSeq = 1;
+  function nextTempSeq() { return -tempSeq--; }
+
+  async function ensureSession() {
+    const cwd = S.info?.cwd || undefined;
+    const r = await rpc("sessions.create", cwd ? { cwd } : {});
+    S.sid = r.id;
+    await loadSessions();
+    subscribe([r.id]);
+    try {
+      const d = await rpc("sessions.get", { id: r.id, limit: 20 });
+      S.info = d.info;
+      renderSessionHeader();
+    } catch {}
+  }
+
+  async function executeSlash(cmdText) {
+    try {
+      const res = await rpc("command.run", { sessionId: S.sid, input: cmdText });
+      showCommandResult(res);
+    } catch (e) { toast(e.message); }
+  }
+
+  function showCommandResult(res) {
+    if (!res) return;
+    if (res.picker === "models") return openModelPicker();
+    if (res.picker === "themes") return openAppearanceModal();
+    if (res.picker === "sessions") return openSearchModal();
+    if (res.theme) {
+      // Map built-in or TUI theme name onto UI palette
+      const map = { light: "light", default: "dark", mono: "dark", dracula: "charcoal", nord: "charcoal", everforest: "dark" };
+      setUITheme(map[res.theme] || "dark");
+      toast(`Theme: ${res.theme}`);
+      return;
+    }
+    if (res.output) addNotice(res.output, "command");
+    if (res.newSessionId) {
+      loadSessions();
+      openSession(res.newSessionId);
+    }
+    if (res.prompt) openWizard(res.prompt);
+    refreshStatus();
+  }
+
+  function addNotice(text, label, isError) {
+    leaveWelcome();
+    const c = el("div", "notice-card" + (isError ? " error" : ""));
+    c.appendChild(el("div", "notice-title", label || "command"));
+    const pre = el("pre", "notice-pre", text);
+    c.appendChild(pre);
+    $("messages").appendChild(c);
+    if (S.stick) scrollBottom();
+  }
+
+  $("btnSend").onclick = submitInput;
+  $("btnStop").onclick = () => { if (S.sid) rpc("turn.abort", { sessionId: S.sid }); };
+  $("btnPermChip").onclick = () => { S.queueMode = !S.queueMode; updateRunningUI(); };
+
+  $("btnEffortChip").onclick = async () => {
+    const efforts = ["default", "off", "minimal", "low", "medium", "high", "xhigh"];
+    if (!S.sid) await ensureSession();
+    openPickerModal({
+      title: "Reasoning effort",
+      subtitle: "Sets how much the model thinks before answering",
+      placeholder: "Search effort…",
+      items: efforts.map((e) => ({ id: e, label: effortLabel(e), sub: e === "default" ? "Provider default" : e, badge: effortLabel(e) === $("btnEffortChip").textContent ? "current" : undefined })),
+      onPick: async (item) => {
+        const r = await rpc("command.run", { sessionId: S.sid, input: `/thinking ${item.id}` });
+        $("btnEffortChip").textContent = effortLabel(item.id);
+        toast(r.output || `Reasoning effort: ${item.label}`);
+      },
+    });
+  };
+
+  // Attachments
+  $("btnPlus").onclick = () => $("fileInput").click();
+  $("fileInput").addEventListener("change", (e) => {
+    for (const f of e.target.files || []) addFile(f);
+    e.target.value = "";
+  });
+  function addFile(f) {
+    if (!f || !f.type.startsWith("image/")) return;
+    const r = new FileReader();
+    r.onload = () => { S.attachments.push({ mimeType: f.type, data: String(r.result).split(",")[1] || "", filename: f.name }); renderAttachments(); };
+    r.readAsDataURL(f);
+  }
+  function renderAttachments() {
+    const b = $("attRow");
+    b.innerHTML = "";
+    S.attachments.forEach((a, i) => {
+      const d = el("div", "att-item");
+      const im = el("img"); im.src = `data:${a.mimeType};base64,${a.data}`;
+      const x = el("button", "", "×");
+      x.onclick = () => { S.attachments.splice(i, 1); renderAttachments(); };
+      d.append(im, x);
+      b.appendChild(d);
+    });
+  }
+
+  input.addEventListener("input", () => { autoGrow(); updateComposerPopups(); });
+  input.addEventListener("keydown", (e) => {
+    if (!$("slashMenu").classList.contains("hidden")) {
+      if (e.key === "ArrowDown") { e.preventDefault(); S.slashSel = (S.slashSel + 1) % S.slashItems.length; renderSlashMenu(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); S.slashSel = (S.slashSel - 1 + S.slashItems.length) % S.slashItems.length; renderSlashMenu(); return; }
+      if (e.key === "Tab") { e.preventDefault(); if (S.slashItems[S.slashSel]) completeSlash(S.slashItems[S.slashSel]); return; }
+      if (e.key === "Escape") { e.preventDefault(); hidePopups(); return; }
+    }
+    if (!$("mentionMenu").classList.contains("hidden")) {
+      if (e.key === "ArrowDown") { e.preventDefault(); S.mentionItems.length && (S.mentionSel = (S.mentionSel + 1) % S.mentionItems.length); renderMentionMenu(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); S.mentionItems.length && (S.mentionSel = (S.mentionSel - 1 + S.mentionItems.length) % S.mentionItems.length); renderMentionMenu(); return; }
+      if (e.key === "Enter" && S.mentionItems.length) { e.preventDefault(); chooseMention(S.mentionItems[S.mentionSel]); return; }
+      if (e.key === "Escape") { e.preventDefault(); $("mentionMenu").classList.add("hidden"); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitInput(); }
+    else if (e.key === "Escape" && S.running) { e.preventDefault(); rpc("turn.abort", { sessionId: S.sid }); }
+  });
+  input.addEventListener("paste", (e) => {
+    for (const it of e.clipboardData?.items || []) {
+      if (it.type.startsWith("image/")) { e.preventDefault(); addFile(it.getAsFile()); }
+    }
+  });
+
+  function hidePopups() { $("slashMenu").classList.add("hidden"); $("mentionMenu").classList.add("hidden"); }
+
+  async function updateComposerPopups() {
+    const v = input.value;
+    const caret = input.selectionStart;
+    const m = /(?:^|\s)@([^\s]*)$/.exec(v.slice(0, caret));
+    if (m && !v.startsWith("/")) {
+      S.mentionRange = { start: caret - m[1].length - 1, end: caret };
+      try {
+        S.mentionItems = await rpc("files.at", { cwd: S.info?.cwd || lastCwd() || "", query: m[1] });
+        S.mentionSel = 0;
+        renderMentionMenu();
+      } catch { $("mentionMenu").classList.add("hidden"); }
+    } else $("mentionMenu").classList.add("hidden");
+
+    if (!v.startsWith("/") || /\n/.test(v)) { $("slashMenu").classList.add("hidden"); return; }
+    try {
+      S.slashItems = (await rpc("command.complete", { line: v })).slice(0, 40);
+      S.slashSel = 0;
+      renderSlashMenu();
+    } catch { $("slashMenu").classList.add("hidden"); }
+  }
+
+  function renderSlashMenu() {
+    const box = $("slashMenu");
+    box.innerHTML = "";
+    if (!S.slashItems.length) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    S.slashItems.forEach((c, i) => {
+      const r = el("div", "pop-item" + (i === S.slashSel ? " active" : ""));
+      r.appendChild(el("span", "pop-cmd", c.name));
+      r.appendChild(el("span", "pop-desc", c.desc || ""));
+      r.onclick = () => completeSlash(c);
+      box.appendChild(r);
+    });
+  }
+
+  function completeSlash(c) {
+    hidePopups();
+    if (c.name === "/model" || c.name === "/theme" || c.name === "/sessions") {
+      input.value = "";
+      autoGrow();
+      if (c.name === "/model") openModelPicker();
+      else if (c.name === "/theme") openAppearanceModal();
+      else openSearchModal();
+      return;
+    }
+    input.value = c.name + (c.usage ? " " : "");
+    input.focus();
+    autoGrow();
+    if (!c.usage) submitInput();
+  }
+
+  function renderMentionMenu() {
+    const box = $("mentionMenu");
+    box.innerHTML = "";
+    if (!S.mentionItems.length) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    S.mentionItems.slice(0, 25).forEach((f, i) => {
+      const r = el("div", "pop-item" + (i === S.mentionSel ? " active" : ""));
+      r.appendChild(el("span", "pop-cmd", "@" + f.path));
+      r.onclick = () => chooseMention(f);
+      box.appendChild(r);
+    });
+  }
+  function chooseMention(f) {
+    if (!S.mentionRange || !f) return;
+    const insert = "@" + f.path + " ";
+    input.value = input.value.slice(0, S.mentionRange.start) + insert + input.value.slice(S.mentionRange.end);
+    const p = S.mentionRange.start + insert.length;
+    input.setSelectionRange(p, p);
+    $("mentionMenu").classList.add("hidden");
+    input.focus();
+  }
+
+  // ---- Model picker (interactive grouped modal) ----------------------------------
+
+  async function openModelPicker() {
+    const res = await rpc("models.list", {
+      current: S.info?.model ? { model: S.info.model, label: S.info.provider, baseUrl: S.info.usage?.baseUrl || "" } : undefined,
+    });
+    const items = [];
+    for (const g of res.groups || []) {
+      for (const o of g.options || []) {
+        items.push({
+          id: o.value,
+          label: o.label,
+          group: g.label,
+          sub: o.value !== o.label ? o.value : undefined,
+          badge: o.current ? "Current" : undefined,
+          accentBadge: o.current ? true : false,
+          tags: [
+            ...(o.reasoning ? ["reasoning"] : []),
+            ...(o.vision ? ["vision"] : []),
+            ...(o.contextWindow ? [Math.round(o.contextWindow / 1000) + "k"] : []),
+          ],
+        });
+      }
+    }
+    openPickerModal({
+      title: "Select model",
+      subtitle: "Applies to this chat session",
+      placeholder: "Search models and providers… or type any model id",
+      items,
+      groupBy: true,
+      footerLeft: "Enter select · Esc close",
+      footerButtons: [{ label: "Enter custom model…", onClick: () => openTextModal("Custom model id (or profile/model)", "", applyModelPick) }],
+      onPick: (it) => applyModelPick(it.id),
+      onCustom: (q) => applyModelPick(q),
+    });
+  }
+
+  async function applyModelPick(value) {
+    if (!value.trim()) return;
+    if (!S.sid) await ensureSession();
+    try {
+      const r = await rpc("command.run", { sessionId: S.sid, input: `/model ${value}` });
+      toast(r.output || "Model updated");
+      refreshStatus();
+      loadSessions();
+    } catch (e) { toast(e.message); }
+  }
+
+  // ---- Appearance modal (visual theme cards, ChatGPT / Claude Code style) -------
+
+  function openAppearanceModal() {
+    S.modal = { kind: "appearance" };
+    const card = $("modalCard");
+    card.innerHTML = "";
+    const h = el("div", "mcard-head");
+    h.appendChild(el("div", "mcard-title", "Appearance"));
+    h.appendChild(el("div", "mcard-sub", "Click to apply"));
+    card.appendChild(h);
+    const grid = el("div", "theme-grid");
+    for (const [key, th] of Object.entries(BUILTIN_UI_THEMES)) {
+      const t = el("div", "tcard" + (S.currentTheme === key ? " sel" : ""));
+      const prev = el("div", "tpreview");
+      prev.style.background = th.bg;
+      const b1 = el("i"); b1.style.cssText = `height:12px;width:42%;align-self:flex-end;background:${th.bubble};margin-bottom:3px`;
+      const b2 = el("i"); b2.style.cssText = `height:7px;width:80%;background:${th.text3}`;
+      const b3 = el("i"); b3.style.cssText = `height:7px;width:58%;background:${th.accent}`;
+      prev.append(b1, b2, b3);
+      t.append(prev, el("div", "tname", th.label));
+      t.onclick = () => {
+        setUITheme(key);
+        closeModal();
+        // Also persist TUI theme mapping best-effort
+        if (S.sid) {
+          const tuiName = key === "light" ? "light" : "default";
+          rpc("command.run", { sessionId: S.sid, input: `/theme ${tuiName}` }).catch(() => {});
+        }
+      };
+      grid.appendChild(t);
+    }
+    card.appendChild(grid);
+    $("modalRoot").classList.remove("hidden");
+  }
+
+  // ---- Search / all sessions modal ----------------------------------------------
+
+  async function openSearchModal() {
+    await loadSessions();
+    const items = S.sessions.map((s) => ({
+      id: s.id,
+      label: s.title || "Untitled chat",
+      group: s.cwd,
+      sub: `${s.model} · ${relTime(s.updatedAt)} ago`,
+      badge: s.id === S.sid ? "Open" : undefined,
+    }));
+    openPickerModal({
+      title: "Search chats",
+      subtitle: `${S.sessions.length} chats`,
+      placeholder: "Search by title, project, or model…",
+      items,
+      groupBy: true,
+      footerLeft: "Enter open · Esc close",
+      footerButtons: [{ label: "+ New chat", onClick: () => { closeModal(); createNewChat(); } }],
+      onPick: (it) => openSession(it.id),
+    });
+  }
+
+  // ---- Generic interactive picker modal ------------------------------------------
+
+  function openPickerModal(opts) {
+    S.modal = { kind: "picker" };
+    const st = { q: "", sel: 0, shown: [], opts };
+    S.picker = st;
+    const card = $("modalCard");
+    card.innerHTML = "";
+
+    const head = el("div", "mcard-head");
+    head.appendChild(el("div", "mcard-title", opts.title));
+    if (opts.subtitle) head.appendChild(el("div", "mcard-sub", opts.subtitle));
+    card.appendChild(head);
+
+    const search = el("input", "mcard-search");
+    search.placeholder = opts.placeholder || "Search…";
+    search.autocomplete = "off";
+    card.appendChild(search);
+
+    const confirmBox = el("div", "confirm-strip hidden");
+    card.appendChild(confirmBox);
+
+    const list = el("div", "mcard-list");
+    card.appendChild(list);
+
+    const foot = el("div", "mcard-foot");
+    foot.appendChild(el("span", "", opts.footerLeft || "Enter select · Esc close"));
+    const rowB = el("div", "mbtn-row");
+    for (const b of opts.footerButtons || []) {
+      const btn = el("button", "mbtn", b.label);
+      btn.onclick = b.onClick;
+      rowB.appendChild(btn);
+    }
+    foot.appendChild(rowB);
+    card.appendChild(foot);
+    $("modalRoot").classList.remove("hidden");
+
+    function filter() {
+      const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
+      st.shown = (opts.items || []).filter((it) => {
+        const hay = `${it.label} ${it.sub || ""} ${it.group || ""}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      });
+      if (st.sel >= st.shown.length) st.sel = Math.max(0, st.shown.length - 1);
+    }
+
+    function redraw() {
+      filter();
+      list.innerHTML = "";
+      let lastG = null;
+      st.shown.forEach((it, i) => {
+        if (opts.groupBy && it.group && it.group !== lastG) {
+          lastG = it.group;
+          list.appendChild(el("div", "mcard-group", it.group.split("/").filter(Boolean).pop() || it.group));
+        }
+        const r = el("div", "mopt" + (i === st.sel ? " sel" : ""));
+        const main = el("div", "mopt-main");
+        main.appendChild(el("div", "mopt-label", it.label));
+        if (it.sub) main.appendChild(el("div", "mopt-sub", it.sub));
+        r.appendChild(main);
+        if (it.badge) r.appendChild(el("span", "badge accent", it.badge));
+        if (it.tags?.length) {
+          for (const t of it.tags.slice(0, 3)) r.appendChild(el("span", "badge", t));
+        }
+        r.onmouseenter = () => { st.sel = i; highlight(); };
+        r.onclick = () => choose(st.sel);
+        list.appendChild(r);
+      });
+      if (!st.shown.length) list.appendChild(el("div", "empty-note", opts.onCustom ? `Press Enter to use "${st.q}"` : "No matches"));
+    }
+
+    function highlight() {
+      [...list.querySelectorAll(".mopt")].forEach((n, i) => n.classList.toggle("sel", i === st.sel));
+      list.querySelector(".mopt.sel")?.scrollIntoView({ block: "nearest" });
+    }
+
+    function choose(i) {
+      const it = st.shown[i];
+      if (it) { closeModal(); opts.onPick(it); }
+      else if (opts.onCustom && st.q.trim()) { const q = st.q.trim(); closeModal(); opts.onCustom(q); }
+    }
+
+    redraw();
+    search.addEventListener("input", () => { st.q = search.value; st.sel = 0; redraw(); });
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); st.sel = Math.min(st.shown.length - 1, st.sel + 1); highlight(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); st.sel = Math.max(0, st.sel - 1); highlight(); }
+      else if (e.key === "Enter") { e.preventDefault(); choose(st.sel); }
+      else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+    });
+    setTimeout(() => search.focus(), 20);
+  }
+
+  // ---- Wizard (server PromptSession views) ----------------------------------------
+
+  function openWizard(prompt) {
+    if (!prompt) return;
+    S.modal = { kind: "wizard", prompt };
+    if (prompt.kind === "select") {
+      openWizardSelect(prompt);
+    } else {
+      openWizardText(prompt);
+    }
+  }
+
+  function openWizardSelect(prompt) {
+    const items = (prompt.options || []).map((o) => ({ id: o.value, label: o.label, raw: o }));
+    openPickerModal({
+      title: prompt.title,
+      subtitle: `Step ${prompt.step} of ${prompt.total} · ${prompt.label}`,
+      placeholder: prompt.hint || "Type to filter or press Enter to choose…",
+      items,
+      footerLeft: "Enter select · Esc cancel",
+      onPick: async (it) => {
+        const res = await rpc("prompt.answer", { promptId: prompt.id, value: it.id });
+        handleWizardResult(res);
+      },
+      onCustom: async (q) => {
+        const res = await rpc("prompt.answer", { promptId: prompt.id, value: q });
+        handleWizardResult(res);
+      },
+    });
+    // Cancelling the modal (Esc, click-outside) cancels the server prompt too.
+    S.modalCancelFn = () => {
+      rpc("prompt.cancel", { promptId: prompt.id }).catch(() => {});
+    };
+  }
+
+  function openWizardText(prompt) {
+    S.modal = { kind: "wizard", prompt };
+    const card = $("modalCard");
+    card.innerHTML = "";
+    const h = el("div", "mcard-head");
+    const l = el("div");
+    l.appendChild(el("div", "mcard-title", prompt.title));
+    l.appendChild(el("div", "mcard-sub", `Step ${prompt.step} of ${prompt.total} · ${prompt.label}`));
+    h.append(l, el("div", "mcard-sub", ""));
+    card.appendChild(h);
+    const inp = el("input", "mcard-search");
+    inp.type = prompt.secret ? "password" : "text";
+    inp.value = prompt.initial || "";
+    inp.placeholder = prompt.hint || "";
+    card.appendChild(inp);
+    const f = el("div", "mcard-foot");
+    f.appendChild(el("span", "", "Enter submit · Esc cancel"));
+    const row = el("div", "mbtn-row");
+    const cancel = el("button", "mbtn", "Cancel");
+    cancel.onclick = cancelWizard;
+    const ok = el("button", "mbtn primary", "Continue");
+    ok.onclick = submit;
+    row.append(cancel, ok);
+    f.appendChild(row);
+    card.appendChild(f);
+    $("modalRoot").classList.remove("hidden");
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); submit(); }
+      else if (e.key === "Escape") { e.preventDefault(); cancelWizard(); }
+    });
+    async function submit() {
+      const res = await rpc("prompt.answer", { promptId: prompt.id, value: inp.value });
+      handleWizardResult(res);
+    }
+    setTimeout(() => inp.focus(), 20);
+  }
+
+  function handleWizardResult(res) {
+    S.modalCancelFn = null;
+    if (!res.done && res.prompt) { openWizard(res.prompt); return; }
+    closeModal(true);
+    if (res.result) showCommandResult(res.result);
+  }
+
+  function cancelWizard() {
+    if (S.modal?.kind === "wizard") rpc("prompt.cancel", { promptId: S.modal.prompt.id }).catch(() => {});
+    closeModal();
+  }
+
+  // ---- Simple modals --------------------------------------------------------------
+
+  function openTextModal(title, initial, onOk) {
+    S.modal = { kind: "text" };
+    const card = $("modalCard");
+    card.innerHTML = "";
+    const h = el("div", "mcard-head"); h.appendChild(el("div", "mcard-title", title));
+    const inp = el("input", "mcard-search"); inp.value = initial || "";
+    const f = el("div", "mcard-foot");
+    const btn = el("button", "mbtn primary", "OK");
+    btn.onclick = () => { closeModal(); onOk(inp.value); };
+    f.append(el("span", "", "Esc to cancel"), btn);
+    card.append(h, inp, f);
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); closeModal(); onOk(inp.value); }
+      else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+    });
+    $("modalRoot").classList.remove("hidden");
+    setTimeout(() => { inp.focus(); inp.select(); }, 20);
+  }
+
+  function confirmAction(msg, onOk) {
+    S.modal = { kind: "confirm" };
+    const card = $("modalCard");
+    card.innerHTML = "";
+    const h = el("div", "mcard-head"); h.appendChild(el("div", "mcard-title", "Are you sure?"));
+    const p = el("div", "mcard-sub"); p.style.cssText = "padding:6px 20px 20px;font-size:14px";
+    p.textContent = msg;
+    const f = el("div", "mcard-foot");
+    const row = el("div", "mbtn-row");
+    const no = el("button", "mbtn", "Cancel"); no.onclick = closeModal;
+    const yes = el("button", "mbtn danger", "Delete"); yes.onclick = async () => { closeModal(); await onOk(); };
+    row.append(no, yes);
+    f.append(el("span", "", ""), row);
+    card.append(h, p, f);
+    $("modalRoot").classList.remove("hidden");
+    yes.focus();
+  }
+
+  $("modalRoot").addEventListener("mousedown", (e) => {
+    if (e.target === $("modalRoot")) closeModal();
+  });
+  function closeModal(skipCancel) {
+    const fn = S.modalCancelFn;
+    S.modalCancelFn = null;
+    if (!skipCancel && fn) { try { fn(); } catch {} }
+    S.modal = null;
+    S.picker = null;
+    $("modalRoot").classList.add("hidden");
+  }
+
+  // ---- Right side panel: Codex Review (Changes diff) + Files + Activity ----------
+
+  function openPanel(tab) {
+    S.panelOpen = true;
+    S.panelTab = tab || S.panelTab || "changes";
+    $("sidePanel").classList.remove("hidden");
+    renderPanel();
+  }
+  function closePanel() {
+    S.panelOpen = false;
+    $("sidePanel").classList.add("hidden");
+  }
+
+  $("btnPanelToggle").onclick = () => { if (S.panelOpen) closePanel(); else openPanel("changes"); };
+  $("btnDiffPill").onclick = () => openPanel("changes");
+  $("btnGitCommit").onclick = () => openPanel("changes");
+  $("chipBranch").onclick = () => openPanel("changes");
+
+  async function renderPanel() {
+    if (!S.panelOpen) return;
+    const tabs = $("panelTabs");
+    tabs.innerHTML = "";
+    const g = el("div", "ptab-group");
+    const defs = [["changes", "Changes"], ["files", "Files"], ["activity", "Session info"], ...(S.plugins?.length ? [["plugins", "Plugins"]] : [])];
+    for (const [id, label] of defs) {
+      const b = el("button", "ptab" + (S.panelTab === id ? " active" : ""), label);
+      b.onclick = () => openPanel(id);
+      g.appendChild(b);
+    }
+    tabs.appendChild(g);
+    const close = el("button", "icon-btn", "✕");
+    close.onclick = closePanel;
+    tabs.appendChild(close);
+
+    const body = $("panelContent");
+    body.innerHTML = "";
+    if (S.panelTab === "changes") {
+      await refreshWorkspace();
+      const w = S.wsInfo;
+      if (!w || !w.git) {
+        body.appendChild(el("div", "empty-note", "This workspace is not a git repository (or cwd is not set)."));
+        return;
+      }
+      const hdr = el("div", "review-summary");
+      hdr.appendChild(el("span", "", `${w.files.length} file${w.files.length === 1 ? "" : "s"} changed`));
+      const counts = el("span", "diff-counts");
+      counts.innerHTML = `<span class="plus">+${w.additions}</span> <span class="minus">−${w.deletions}</span>`;
+      hdr.appendChild(counts);
+      body.appendChild(hdr);
+
+      if (!w.files.length) {
+        body.appendChild(el("div", "empty-note", "No uncommitted changes on branch " + (w.branch || "") + "."));
+        return;
+      }
+      for (const f of w.files.slice(0, 80)) {
+        const fc = el("div", "file-card");
+        const fh = el("div", "file-card-head");
+        const stTag = el("span", "badge", f.status === "??" ? "new" : f.status || "M");
+        const path = el("span", "file-path", f.path);
+        path.title = f.path;
+        const stats = el("span", "file-stats diff-counts");
+        stats.innerHTML = `<span class="plus">+${f.additions}</span> <span class="minus">−${f.deletions}</span>`;
+        fh.append(stTag, path, stats);
+        const diffWrap = el("div", "file-diff hidden");
+        let loaded = false;
+        fh.onclick = async () => {
+          const open = diffWrap.classList.toggle("hidden");
+          if (!open && !loaded) {
+            loaded = true;
+            try {
+              const d = await rpc("workspace.diff", { cwd: w.repoRoot || S.info.cwd, path: f.path });
+              diffWrap.innerHTML = "";
+              if (d.diff) diffWrap.appendChild(makeUnifiedDiffLines(d.diff));
+              else diffWrap.appendChild(el("div", "empty-note", "(untracked binary or empty file)"));
+            } catch (e) {
+              diffWrap.textContent = e.message;
+            }
+          }
+        };
+        fc.append(fh, diffWrap);
+        body.appendChild(fc);
+      }
+    } else if (S.panelTab === "files") {
+      const cwd = S.info?.cwd || lastCwd();
+      await renderFileTree(body, cwd, "", 0);
+    } else if (S.panelTab === "activity") {
+      const st = await rpc("status.get", { sessionId: S.sid });
+      const u = st.usage || {};
+      const kv = [
+        ["Model", `${u.model || ""} (${u.provider || ""})`],
+        ["Context used", `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} tokens`],
+        ["Input / output tokens", `${u.prompt || 0} / ${u.completion || 0}`],
+        ["Cached input", `${u.cached || 0}`],
+        ["Working directory", S.info?.cwd || ""],
+        ["Turn status", st.running ? "Running" : "Idle"],
+      ];
+      for (const [k, v] of kv) {
+        const r = el("div", "kv-row");
+        r.append(el("span", "", k), el("span", "", String(v)));
+        body.appendChild(r);
+      }
+      const opsTitle = el("div", "mcard-group", "Context operations (/undo, /redo)");
+      body.appendChild(opsTitle);
+      const ops = await rpc("context.ops", { sessionId: S.sid });
+      if (!ops.length) body.appendChild(el("div", "empty-note", "No context edits yet."));
+      else {
+        for (const o of ops.slice(-30).reverse()) {
+          const r = el("div", "kv-row");
+          r.append(el("span", "", `#${o.seq} ${o.kind}`), el("span", "", shortStr(JSON.stringify(o.payload), 50)));
+          body.appendChild(r);
+        }
+      }
+      const btnRow = el("div", "mbtn-row"); btnRow.style.cssText = "padding:14px 16px";
+      const undoB = el("button", "mbtn", "Undo context edit"); undoB.onclick = () => rpc("context.undo", { sessionId: S.sid }).then(refreshTranscript);
+      const redoB = el("button", "mbtn", "Redo"); redoB.onclick = () => rpc("context.redo", { sessionId: S.sid }).then(refreshTranscript);
+      btnRow.append(undoB, redoB);
+      body.appendChild(btnRow);
+
+      // Todos list (also keep below plugins block)
+      const todoTitle = el("div", "mcard-group", "Tasks (todo)");
+      body.appendChild(todoTitle);
+      const todos = st.todos || [];
+      if (!todos.length) body.appendChild(el("div", "empty-note", "No todos for this session."));
+      for (const t of todos) {
+        const r = el("div", "todo-item" + (t.status === "done" ? " done" : ""));
+        r.append(el("span", "", t.status === "done" ? "✓" : "○"), el("span", "", t.content));
+        body.appendChild(r);
+      }
+    } else if (S.panelTab === "plugins") {
+      await renderPluginsPanel(body);
+    }
+  }
+
+  async function renderFileTree(container, cwd, subdir, depth) {
+    if (depth > 2) return;
+    let entries = [];
+    try { entries = await rpc("workspace.tree", { cwd, subdir }); } catch { return; }
+    for (const e of entries) {
+      const row = el("div", "mopt");
+      row.style.cssText = `padding-left:${16 + depth * 16}px`;
+      row.appendChild(el("span", "", e.dir ? "📁" : "·"));
+      row.appendChild(el("span", "mopt-label", e.name));
+      if (e.dir) {
+        const children = el("div");
+        let expanded = false;
+        row.onclick = async () => {
+          expanded = !expanded;
+          if (expanded && !children.children.length) await renderFileTree(children, cwd, e.path, depth + 1);
+          children.classList.toggle("hidden", !expanded);
+        };
+        container.appendChild(row);
+        container.appendChild(children);
+      } else {
+        row.onclick = () => mentionPath(e.path);
+        container.appendChild(row);
+      }
+    }
+  }
+
+  function mentionPath(p) {
+    input.value = `@${p.includes(" ") ? '"' + p + '"' : p} ` + input.value;
+    input.focus();
+    autoGrow();
+  }
+
+  async function loadPlugins() {
+    try {
+      S.plugins = await rpc("plugins.list");
+      // Render plugin contribution methods + panels when plugins panel open
+      if (S.panelOpen && S.panelTab === "plugins") renderPanel();
+    } catch {}
+  }
+  loadPlugins();
+
+  async function renderPluginsPanel(body) {
+    if (!S.plugins?.length) { body.appendChild(el("div", "empty-note", "No plugins contribute gateway panels or methods.")); return; }
+    for (const p of S.plugins) {
+      const card = el("div", "file-card");
+      const h = el("div", "file-card-head");
+      h.appendChild(el("span", "file-path", p.name));
+      card.appendChild(h);
+      for (const panel of p.panels || []) {
+        const b = el("button", "mbtn");
+        b.style.cssText = "margin:6px 12px;display:block;width:calc(100% - 24px);text-align:left";
+        b.textContent = "Open panel: " + panel.title;
+        b.onclick = () => openPluginPanelModal(p.name, panel);
+        card.appendChild(b);
+      }
+      for (const m of p.methods || []) {
+        const b = el("button", "mbtn");
+        b.style.cssText = "margin:6px 12px;display:block;width:calc(100% - 24px);text-align:left;font-family:var(--font-mono);font-size:11.5px";
+        b.textContent = "Call " + p.name + "." + m + "()";
+        b.onclick = async () => {
+          const res = await rpc("plugins.call", { plugin: p.name, method: m, params: {}, sessionId: S.sid }).catch((e) => ({ error: e.message }));
+          addNotice(typeof res === "string" ? res : JSON.stringify(res, null, 2), p.name + "." + m);
+          closePanel();
+        };
+        card.appendChild(b);
+      }
+      body.appendChild(card);
+    }
+  }
+
+  function openPluginPanelModal(pluginName, panel) {
+    S.modal = { kind: "panel" };
+    const card = $("modalCard");
+    card.style.width = "900px";
+    card.innerHTML = "";
+    const h = el("div", "mcard-head");
+    h.appendChild(el("div", "mcard-title", panel.title));
+    const closeB = el("button", "mbtn", "Close"); closeB.onclick = () => { card.style.width = ""; closeModal(); };
+    h.appendChild(closeB);
+    const iframe = document.createElement("iframe");
+    iframe.style.cssText = "width:100%;height:65vh;border:0;background:#fff";
+    iframe.src = panel.url + (window.FoxTransport.token() ? "?token=" + encodeURIComponent(window.FoxTransport.token()) : "");
+    iframe.sandbox = "allow-scripts allow-forms";
+    card.append(h, iframe);
+    $("modalRoot").classList.remove("hidden");
+    // MessagePort bridge (same contract as plugin docs)
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = async (ev) => {
+      const d = ev.data;
+      if (!d || d.type !== "fox.rpc") return;
+      try {
+        const res = await rpc("plugins.call", { plugin: pluginName, method: d.method, params: d.params, sessionId: S.sid });
+        port1.postMessage({ type: "fox.reply", id: d.id, result: res });
+      } catch (e) { port1.postMessage({ type: "fox.reply", id: d.id, error: e.message }); }
+    };
+    port1.start();
+    iframe.addEventListener("load", () => {
+      iframe.contentWindow?.postMessage({ type: "fox.hello", plugin: pluginName, model: S.info?.model || "" }, "*", [port2]);
+    });
+  }
+
+  // ---- Top-level buttons & shortcuts ----------------------------------------------
+
+  $("btnNewChat").onclick = () => createNewChat(S.info?.cwd || lastCwd());
+  $("btnSearch").onclick = openSearchModal;
+  $("btnAllSessions").onclick = openSearchModal;
+  $("btnAppearance").onclick = openAppearanceModal;
+  $("btnModelChip").onclick = openModelPicker;
+  $("btnFilterSb").onclick = () => { $("sbFilterWrap").classList.toggle("hidden"); $("sessionFilter").focus(); };
+  $("sessionFilter").addEventListener("input", renderSidebar);
+  $("btnNewInDir").onclick = () => openTextModal("Working directory for new chat", S.info?.cwd || lastCwd(), (cwd) => createNewChat(cwd.trim()));
+  $("chipProject").onclick = () => openTextModal("Working directory", S.info?.cwd || "", (cwd) => { if (cwd.trim()) createNewChat(cwd.trim()); });
+
+  $("btnToggleSb").onclick = () => {
+    $("sidebar").classList.add("hidden");
+    $("btnShowSb").classList.remove("hidden");
+  };
+  $("btnShowSb").onclick = () => {
+    $("sidebar").classList.remove("hidden");
+    $("btnShowSb").classList.add("hidden");
+  };
+
+  $("sugReview").onclick = () => {
+    const cwd = S.info?.cwd || lastCwd();
+    const text = cwd
+      ? "Review the uncommitted changes in this repository for bugs and regressions. Run git diff to inspect them."
+      : "Review the uncommitted changes in this workspace for bugs and regressions. Run git diff to inspect them.";
+    input.value = text;
+    submitInput();
+  };
+
+  document.querySelectorAll(".sug-row[data-prompt]").forEach((b) => {
+    b.onclick = () => { input.value = b.dataset.prompt || ""; autoGrow(); submitInput(); };
+  });
+
+  $("sessionTitle").onclick = () => {
+    if (!S.sid) return;
+    openTextModal("Rename chat", S.info?.title || "", async (v) => {
+      if (v.trim()) { await rpc("sessions.rename", { id: S.sid, title: v.trim() }); }
+    });
+  };
+
+  $("lightbox").onclick = () => $("lightbox").classList.add("hidden");
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!$("lightbox").classList.contains("hidden")) { $("lightbox").classList.add("hidden"); return; }
+      if (S.modal) { closeModal(); return; }
+      hidePopups();
+    }
+    if (e.ctrlKey || e.metaKey) {
+      const k = e.key.toLowerCase();
+      if (k === "k") { e.preventDefault(); openSearchModal(); }
+      else if (k === "m") { e.preventDefault(); openModelPicker(); }
+      else if (k === "b") {
+        e.preventDefault();
+        if (document.documentElement.dataset.theme !== "light" && window.innerWidth <= 980) return;
+        $("sidebar").classList.toggle("hidden");
+        $("btnShowSb").classList.toggle("hidden", !$("sidebar").classList.contains("hidden"));
+      } else if (k === "n") { e.preventDefault(); createNewChat(); }
+    }
+  });
+
+  function toast(text) {
+    if (!text) return;
+    const t = el("div", "toast", text);
+    $("toasts").appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+  }
+
+  // Desktop / PWA polish
+  if (window.FoxEnv?.isDesktop || window.FoxEnv?.isPwa) {
+    document.body.classList.add("desktop-shell");
+    document.querySelector(".topbar")?.setAttribute("data-tauri-drag-region", "");
+  }
+  if ("Notification" in window && Notification.permission === "default") {
+    setTimeout(() => Notification.requestPermission().catch(() => {}), 3000);
+  }
+
+  // Connect transport & show initial new-chat screen once linked
+  async function loadCommands() {
+    try { S.commands = await rpc("command.list"); } catch {}
+  }
+  showWelcome();
+  if (transport.open) refreshAllOnConnect();
+  else {
+    const t = setInterval(() => {
+      if (transport.open) { clearInterval(t); refreshAllOnConnect(); }
+    }, 40);
+  }
+})();
