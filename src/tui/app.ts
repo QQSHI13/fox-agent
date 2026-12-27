@@ -474,6 +474,16 @@ interface TuiState {
   restoreOutputRef: (() => void) | null;
   cmdOut: string[] | null;
   /**
+   * A transient notice (session switch, reconnect, plugin warning).
+   *
+   * It used to be an `ephemeral` item in `tui.items`, which put it in the
+   * transcript's layout: appearing pushed every transcript row up and
+   * dismissing pulled them back. A notice is an OVERLAY — painted over the
+   * transcript on the floats plane, so the layout never moves. Dismissed by the
+   * next keypress or click, like cmdOut.
+   */
+  notice: { kind: ItemKind; text: string } | null;
+  /**
    * The frame ON SCREEN. paint() computes a fresh one each pass and stamps the
    * grid from it; every hit-test (click, scrub, select) reads THIS object —
    * never rebuilds. One source of truth, so a click can't drift off the pixels
@@ -558,6 +568,7 @@ export async function startTui(
     banner: null,
     restoreOutputRef: null,
     cmdOut: null,
+    notice: null,
     painted: null,
     paintedSource: null,
     statsCacheRev: -1,
@@ -803,6 +814,7 @@ export async function startTui(
   const remoteBusyV = signal(false, { label: "remoteBusy" });
   const flashV = counter("flash");
   const cmdOutV = counter("cmdOut");
+  const noticeV = counter("notice");
   const hintSelV = counter("hintSel");
   /** bumps whenever the input buffer, caret or selection changes */
   const bufV = counter("buf");
@@ -877,6 +889,7 @@ export async function startTui(
     remoteBusyV(tui.remoteBusy);
     flashV.bump();
     cmdOutV.bump();
+    noticeV.bump();
     hintSelV.bump();
     bufV.bump();
     overlayV.bump();
@@ -886,6 +899,7 @@ export async function startTui(
   const bumpStats = () => statsV.bump();
   const bumpFlash = () => flashV.bump();
   const bumpCmdOut = () => cmdOutV.bump();
+  const bumpNotice = () => noticeV.bump();
   const bumpHintSel = () => hintSelV.bump();
   const bumpOverlay = () => overlayV.bump();
   const bumpBusy = () => {
@@ -1090,6 +1104,15 @@ export async function startTui(
       mdBody: opts?.mdBody,
       markerCont: opts?.markerCont,
     };
+    if (opts?.ephemeral) {
+      // An ephemeral notice is an overlay, NOT a transcript item: putting it in
+      // `items` made it part of the layout, so it shifted the transcript when
+      // it appeared and again when the next keypress swept it. Nothing here
+      // touches `itemsV`, so the transcript does not even re-derive.
+      tui.notice = { kind, text };
+      bumpNotice();
+      return it;
+    }
     tui.items.push(it);
     touch(it.k);
     bumpItems();
@@ -2956,11 +2979,9 @@ export async function startTui(
       tui.cmdOut = null;
       bumpCmdOut();
     }
-    if (tui.items.some((i) => i.ephemeral)) {
-      tui.items = tui.items.filter((i) => !i.ephemeral);
-      clampScroll();
-      bumpItems();
-      bumpScroll();
+    if (tui.notice) {
+      tui.notice = null;
+      bumpNotice();
     }
     // the modal gets first refusal on every key (see overlayKey)
     if (overlayKey(k)) return;
@@ -3912,6 +3933,11 @@ export async function startTui(
     // have the command panel painted, so the hit-test geometry must describe
     // that frame, not the one the dismissal is about to trigger.
     const floats = dockFloats();
+    const dismissedNotice = !!tui.notice;
+    if (tui.notice) {
+      tui.notice = null;
+      bumpNotice();
+    }
     if (tui.cmdOut) {
       tui.cmdOut = null;
       bumpCmdOut();
@@ -3963,7 +3989,7 @@ export async function startTui(
     // transcript: map row -> owning item. Unreachable behind a dismissed
     // overlay (see above): without the guard the same click both cleared the
     // float and flipped something it never touched.
-    if (dismissedCmd) return;
+    if (dismissedCmd || dismissedNotice) return;
     const fr = tui.painted;
     if (!fr) return;
     const row = y + fr.scrollTop;
@@ -4614,6 +4640,7 @@ export async function startTui(
     () => {
       promptV();
       cmdOutV();
+      noticeV();
       hintSelV();
       bufV();
       splitV();
@@ -5034,6 +5061,36 @@ export async function startTui(
           clipW(`… ${mdRows.length - avail} more lines`, tui.W - 2),
           S.panelBgRow,
         );
+      }
+    }
+
+    // Transient notice: an OVERLAY over the transcript, never a transcript
+    // item — so the rows underneath do not shift when it appears or dies. No
+    // border: a themed filled block, painted last so it sits above the
+    // queue/cmd/hint stack.
+    if (tui.notice) {
+      const boxW = Math.max(8, tui.W - 4);
+      const textW = Math.max(1, boxW - 2);
+      const nRows = tui.notice.text
+        .split("\n")
+        .flatMap((src) => (src.trim() ? wrapText(src, textW) : [""]));
+      const nTop = Math.max(
+        0,
+        Math.min(
+          // never slide under the input dock: a tall notice stays inside the
+          // transcript area (the dock is a lower plane, so an overlap would
+          // paint the dock's rows over the box)
+          inputTop - nRows.length,
+          Math.floor(tui.H / 2) - Math.floor(nRows.length / 2),
+        ),
+      );
+      const st = screen.sgr({
+        fg: tui.notice.kind === "error" ? C.error : C.info,
+        bg: C.panelBg ?? C.toolBg,
+      });
+      for (let i = 0; i < nRows.length; i++) {
+        P.floats.fillRow(nTop + i, 0, tui.W, S.panelBgRow);
+        P.floats.text(2, nTop + i, clipW(nRows[i], textW), st);
       }
     }
 
