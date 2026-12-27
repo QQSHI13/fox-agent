@@ -86,8 +86,8 @@ never disagree.
 
 Bundled plugins add their own commands — `/cost`, `/compact [keepTurns]`,
 `/restart` — which `/help` prints in a separate `plugin commands:` section; the
-TUI-only interactive parts ride `CommandResult` (`picker`, `prompt`, `task`,
-`ephemeral`), which is how a plugin command behaves like a built-in.
+TUI-only interactive parts ride `CommandResult` (`picker`, `prompt`, `task`),
+which is how a plugin command behaves like a built-in.
 
 ## Status bar
 

@@ -55,8 +55,11 @@ import type { AgentEvent } from "../core/events.ts";
 import { createDaemonConfig, providerFromConfig } from "./config.ts";
 import {
   clearInflight,
+  clearQueue,
   inflightTurns,
+  queuedTurns,
   recordInflight,
+  recordQueue,
 } from "./inflight.ts";
 
 /** argv flag that starts the owner daemon. Defined in core/restart.ts (where
@@ -320,6 +323,24 @@ export async function runOwnerDaemon(
   const turnQueue = new Map<string, PendingTurn[]>();
 
   /**
+   * Mirror one session's live queue to disk so a daemon that dies between two
+   * turns resumes the waiting messages too. Only the wire `msg` is stored:
+   * a `conn`/`ui` handle is process memory and cannot come back.
+   */
+  function persistQueue(sessionId: string): void {
+    const q = turnQueue.get(sessionId) ?? [];
+    recordQueue(
+      sessionId,
+      q.map((p) => ({
+        sessionId,
+        turnId: p.turnId,
+        text: typeof p.msg.text === "string" ? p.msg.text : "",
+        msg: p.msg,
+      })),
+    );
+  }
+
+  /**
    * Enqueue (or start immediately) one turn on a session. Shared by socket
    * clients (`method: "turn"`) and the in-process gateway, so there is ONE
    * queue and one serialisation point per session.
@@ -350,6 +371,7 @@ export async function runOwnerDaemon(
       const q = turnQueue.get(args.sessionId) ?? [];
       q.push(pending);
       turnQueue.set(args.sessionId, q);
+      persistQueue(args.sessionId);
       pushRunning(args.sessionId, owner.turnRunning(args.sessionId));
       return { turnId, queued: q.length };
     }
@@ -483,9 +505,11 @@ export async function runOwnerDaemon(
       const next = q?.shift();
       if (!next) {
         turnQueue.delete(sessionId);
+        clearQueue(sessionId);
         return;
       }
       if (q && !q.length) turnQueue.delete(sessionId);
+      persistQueue(sessionId);
       void startRemoteTurn(next);
     }, 0);
   };
@@ -719,6 +743,7 @@ export async function runOwnerDaemon(
             const q = turnQueue.get(sessionId) ?? [];
             q.push(pending);
             turnQueue.set(sessionId, q);
+            persistQueue(sessionId);
             pushRunning(sessionId, true);
             return { ok: true, proto: OWNER_PROTO, queued: q.length };
           }
@@ -930,6 +955,7 @@ export async function runOwnerDaemon(
     const q = turnQueue.get(sessionId);
     if (q?.length) {
       turnQueue.delete(sessionId);
+      clearQueue(sessionId);
       for (const p of q)
         publish(
           sessionId,
@@ -1076,6 +1102,26 @@ export async function runOwnerDaemon(
         },
       };
       void startRemoteTurn(pending).catch(() => clearInflight(t.sessionId));
+    }
+    // Replay what was WAITING behind those turns, in order. A queued turn is a
+    // message the user already sent: dropping it on a restart looked like the
+    // message was never accepted. Its `conn`/`ui` handle is gone (process
+    // memory), so it runs like any turn a window that closed had asked for.
+    for (const q of queuedTurns()) {
+      if (!getSession(q.sessionId)) {
+        clearQueue(q.sessionId);
+        continue;
+      }
+      // Drop the stale file first: a turn that starts immediately never goes
+      // through persistQueue, so leaving it would replay forever. If the
+      // session IS busy, enqueueTurn writes the new queue back via persistQueue.
+      clearQueue(q.sessionId);
+      enqueueTurn({
+        turnId: q.turnId,
+        sessionId: q.sessionId,
+        text: q.text,
+        msg: q.msg,
+      });
     }
   };
   setTimeout(resumeInflight, 50);

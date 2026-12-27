@@ -230,6 +230,62 @@ describe("owner daemon", () => {
     }
   }, 60_000);
 
+  test("replays a turn that was queued behind a busy session when the daemon died", async () => {
+    // A message sent while a turn was running waited in `turnQueue` — process
+    // memory only. A daemon crash between the two turns dropped it silently.
+    const fake = startFakeProvider("text");
+    try {
+      writeFileSync(
+        join(home, "config.toml"),
+        [
+          `model = "test-model"`,
+          `baseUrl = "${fake.baseUrl}"`,
+          `apiKey = "test"`,
+          `provider = "openai-compatible"`,
+        ].join("\n"),
+      );
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model", "openai-compatible");
+      db.appendMessage(session.id, {
+        parent_id: null,
+        role: "user",
+        content: "first question",
+        tokens: 4,
+      });
+      const { recordQueue } = await import("../src/owner/inflight.ts");
+      recordQueue(session.id, [
+        {
+          sessionId: session.id,
+          turnId: "q1",
+          text: "second question",
+          msg: { sessionId: session.id, text: "second question" },
+        },
+      ]);
+
+      await startOwner();
+
+      const deadline = Date.now() + 20_000;
+      let texts: string[] = [];
+      while (Date.now() < deadline) {
+        texts = db
+          .allMessages(session.id)
+          .map((m: { content: string }) => m.content);
+        if (texts.includes("second question")) break;
+        await Bun.sleep(50);
+      }
+      expect(texts).toContain("second question");
+      // and the queue file is gone once replayed
+      const { queuedTurns } = await import("../src/owner/inflight.ts");
+      expect(queuedTurns().length).toBe(0);
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
   test("a second daemon does not displace a live one", async () => {
     await startOwner();
     // a second spawn against the same socket path: the live owner must answer,
