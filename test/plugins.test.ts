@@ -1864,6 +1864,10 @@ describe("plugin slash commands", () => {
       expect(t.matchCommands("/pack").map((c) => c.name)).toContain("/packed");
       expect(t.matchCommands("/packed")[0].name).toBe("/packed");
       expect(t.helpText()).toContain("/packed");
+      // The gateway's `command.list` served COMMANDS alone, so the web UI's
+      // hint list was missing every plugin command while the TUI had them.
+      expect(t.allCommandSpecs().map((c) => c.name)).toContain("/packed");
+      expect(t.allCommandSpecs().filter((c) => c.name === "/packed")).toHaveLength(1);
       // unknown stays unknown
       expect(t.runSlashCommand("/nope", state)!.output).toMatch(
         /unknown command/,

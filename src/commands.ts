@@ -577,6 +577,29 @@ export function matchCommands(input: string): CommandSpec[] {
   return out;
 }
 
+/**
+ * Every slash command a front end should OFFER: the built-ins plus the active
+ * plugin commands, built-in names winning a collision (the registry warns
+ * about those). `matchCommands` already appends plugin commands for the TUI's
+ * hint popup; the gateway's `command.list` served `COMMANDS` alone, so the web
+ * UI's hint list was missing every plugin command.
+ */
+export function allCommandSpecs(): CommandSpec[] {
+  const have = new Set(COMMANDS.map((c) => c.name));
+  return [
+    ...COMMANDS,
+    ...pluginCommands()
+      .filter((pc) => !have.has(pc.name))
+      .map((pc): CommandSpec => ({
+        name: pc.name,
+        desc: pc.description,
+        ...(pc.usage ? { usage: pc.usage } : {}),
+        ...(pc.help ? { help: pc.help } : {}),
+        arg: true,
+      })),
+  ];
+}
+
 /** Are all of `q`'s characters present in `s`, in order? (fuzzy match) */
 function isSubsequence(q: string, s: string): boolean {
   if (!q) return true;

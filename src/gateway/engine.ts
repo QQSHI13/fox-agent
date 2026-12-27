@@ -44,6 +44,7 @@ import type { MediaPart } from "../providers/types.ts";
 import type { Config } from "../core/config.ts";
 import { effectiveConfigPath, resolveProfile } from "../core/config.ts";
 import {
+  allCommandSpecs,
   applySessionModel,
   COMMANDS,
   findCommand,
@@ -595,7 +596,7 @@ export class GatewayEngine {
   // ---- slash commands + wizards -------------------------------------------
 
   commandSpecs(): typeof COMMANDS {
-    return COMMANDS;
+    return allCommandSpecs();
   }
 
   themeCatalog(): { current: string; themes: Record<string, Theme> } {
