@@ -19,10 +19,17 @@ import {
   sessionUsage,
   lastPromptTokens,
 } from "../store/db.ts";
-import { runTurnCore } from "../loop/turn.ts";
+import { runTurnRouted } from "../owner/route.ts";
+import { onOwnerConfigChange } from "../owner/client.ts";
 import { resolveChat } from "../providers/index.ts";
 import { VERSION } from "../core/version.ts";
-import { COMMANDS, runSlashCommand, type HarnessState } from "../commands.ts";
+import {
+  applySessionModel,
+  COMMANDS,
+  runSlashCommand,
+  type HarnessState,
+} from "../commands.ts";
+import { loadProjectInstructions } from "../core/discovery.ts";
 import { activePlugins } from "../plugins/load.ts";
 import type { FoxPlugin } from "../plugins/types.ts";
 import type { Config } from "../core/config.ts";
@@ -147,6 +154,52 @@ declare global {
  */
 let live: { config: Config; provider: ProviderConfig } | undefined;
 
+// One subscription per process: the owner daemon owns global config and
+// broadcasts every change (`config.set`, `/reload` in another window, or an
+// external file edit). Updating `live` here keeps this process's published
+// host API on the daemon's config without restarting the plugin.
+let ownerConfigSubscribed = false;
+function subscribeOwnerConfig(): void {
+  if (ownerConfigSubscribed) return;
+  ownerConfigSubscribed = true;
+  onOwnerConfigChange((msg) => {
+    const config = msg.config as Config | undefined;
+    const provider = msg.provider as ProviderConfig | undefined;
+    if (config && provider) live = { config, provider };
+  });
+}
+
+/**
+ * The provider and turn config for ONE session: global config + this session's
+ * stored model/provider override (the same `applySessionModel` the TUI runs
+ * when switching sessions) + project instructions from THIS session's cwd,
+ * never the gateway process's cwd. Read fresh per turn so a `/model` or daemon
+ * config change applies to the very next turn.
+ */
+function sessionTurn(sessionId: string): {
+  provider: ProviderConfig;
+  config: Config;
+} {
+  const { config, provider: baseProvider } = live!;
+  const row = getSession(sessionId);
+  const state: HarnessState = {
+    sessionId,
+    cwd: row?.cwd ?? process.cwd(),
+    provider: { ...baseProvider },
+    config,
+    interactive: false,
+  };
+  if (row) applySessionModel(row, state);
+  return {
+    provider: state.provider,
+    config: {
+      ...config,
+      projectInstructions: loadProjectInstructions(state.cwd),
+    },
+  };
+}
+
+
 /**
  * Swap the live config/provider the published host API reads from. Called by
  * the app after `/reload` has applied a new config, when the API is installed.
@@ -167,6 +220,7 @@ export function installHostApi(
   provider: ProviderConfig,
 ): FoxHostApi {
   live = { config, provider };
+  subscribeOwnerConfig();
   const api: FoxHostApi = {
     version: VERSION,
     get config() {
@@ -233,8 +287,11 @@ export function installHostApi(
       },
     },
     turn: (sessionId, prompt, signal) => {
-      const { config, provider } = live!;
-      return runTurnCore(sessionId, provider, prompt, signal, {
+      // Route through the owner daemon like TUI/ACP/-p: one writer per session.
+      // Omitting `chat` keeps the turn remote-capable (route.ts falls back to
+      // in-process only when no chat override is injected or no daemon can run).
+      const { config, provider } = sessionTurn(sessionId);
+      return runTurnRouted(sessionId, provider, prompt, signal, {
         maxSteps: config.maxSteps,
         source: "gateway",
         retryLimit: config.retryLimit,
@@ -242,7 +299,6 @@ export function installHostApi(
         compactCtxOnlyAt: config.compactCtxOnlyAt,
         projectInstructions: config.projectInstructions,
         config,
-        chat: resolveChat,
       });
     },
     commands: {
@@ -273,9 +329,13 @@ export function installHostApi(
         };
         const res = runSlashCommand(input, state);
         if (!res) return { handled: false };
+        // Run the async task seam (e.g. /mcp status, /plugin list) instead of
+        // dropping it and returning `(no output)`.
+        const taskOut = res.task ? await res.task() : undefined;
+        const output = [res.output, taskOut].filter(Boolean).join("\n");
         return {
           handled: true,
-          output: res.output,
+          ...(output ? { output } : {}),
           newSessionId: res.newSessionId,
         };
       },

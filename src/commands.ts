@@ -461,7 +461,6 @@ export const COMMANDS: CommandSpec[] = [
     desc: "show or switch model — picker lists every configured profile and catalog model",
     usage: "[profile/][name]",
     arg: true,
-    mutates: true,
   },
   {
     name: "/theme",

@@ -90,8 +90,11 @@ host API, so an older `bin/fox` still pages correctly under a newer gateway.
 the two never drift. Commands marked `mutates` (in `src/commands.ts`) are refused
 here with a message pointing at the terminal: they rewrite the global config,
 replace the provider, or delete another session's database, and a web button for
-`/login` or `/upgrade` is a foot-gun, not a feature. Read-only commands
-(`/help`, `/sessions`, `/usage`, `/view`, `/todo`, …) run normally.
+`/login` or `/upgrade` is a foot-gun, not a feature. Commands that only read
+(`/help`, `/sessions`, `/usage`, `/view`, `/todo`, …) or act on this one session
+(`/model <name>` — per-session model switch, scoped to that session's stored
+model) run normally. Turns themselves always run on the owner daemon through
+the host API, so a web turn and a TUI turn on the same session share one writer.
 
 ## Extending the gateway
 
