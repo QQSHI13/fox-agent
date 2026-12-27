@@ -501,6 +501,64 @@ setInterval(() => {}, 1000);
     expect(alive()).toBe(false);
     await shutdownLsp();
   }, 15_000);
+
+  test("an idle server is reaped, so an always-on daemon cannot accumulate them", async () => {
+    // Turns run in the owner daemon, so `diagnose` spawns its language servers
+    // THERE: one process, one map, one server per project root. The daemon
+    // never exits, so without the idle timer it would hold a tsserver for
+    // every project ever touched, each with a full project load. The reap is
+    // `touchLspIdle(ms)` — same contract as `touchMcpIdle` for MCP children,
+    // with the delay injectable so the test does not wait ten minutes.
+    const { diagnose, liveServerCount, shutdownLsp, touchLspIdle } =
+      await import("../src/lsp/client.ts");
+    const f = join(dir, "idle.ts");
+    writeFileSync(f, "const i = 8;\n");
+    const script = join(dir, "idle-server.mjs");
+    writeFileSync(
+      script,
+      `
+process.stdin.setEncoding("utf8");
+let buf = "";
+process.stdin.on("data", (c) => {
+  buf += c;
+  // Answer initialize so the session stays live and reusable.
+  const m = /Content-Length: (\\d+)\\r\\n\\r\\n/.exec(buf);
+  if (!m) return;
+  const len = Number(m[1]);
+  const rest = buf.slice(m.index + m[0].length);
+  if (rest.length < len) return;
+  const msg = JSON.parse(rest.slice(0, len));
+  buf = rest.slice(len);
+  if (msg.method === "initialize") {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 0, result: { capabilities: {} } });
+    process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+  }
+});
+// stay alive until killed
+setInterval(() => {}, 1000);
+`,
+    );
+    const servers = {
+      idle: {
+        command: process.execPath,
+        args: [script],
+        extensions: [".ts"],
+      },
+    };
+    // Times out waiting for diagnostics, but the server stays warm and live.
+    await diagnose(f, "const i = 8;\n", {
+      servers,
+      cwd: dir,
+      timeoutMs: 700,
+    });
+    expect(liveServerCount()).toBe(1);
+
+    touchLspIdle(80);
+    for (let i = 0; i < 100 && liveServerCount() > 0; i++)
+      await new Promise((r) => setTimeout(r, 30));
+    expect(liveServerCount()).toBe(0);
+    await shutdownLsp();
+  }, 20_000);
 });
 
 // The real thing, once, against a real server. Everything above is a stand-in for

@@ -48,7 +48,7 @@ import type {
 import { createGatewayController } from "../gateway/server.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
-import { shutdownLsp } from "../lsp/client.ts";
+import { cancelLspIdle, shutdownLsp, touchLspIdle } from "../lsp/client.ts";
 import { getSession, lastMessage } from "../store/db.ts";
 import type { Config } from "../core/config.ts";
 import type { MediaPart, ProviderConfig } from "../providers/types.ts";
@@ -421,6 +421,7 @@ export async function runOwnerDaemon(
     if (pending.conn) subscribe(pending.conn, sessionId);
     let reason = "error";
     activeTurns++;
+    cancelIdleForTurn();
     pushRunning(sessionId, true);
     try {
       for await (const ev of runTurnCore(
@@ -487,6 +488,9 @@ export async function runOwnerDaemon(
       );
       pushRunning(sessionId, false);
       pumpQueue(sessionId);
+      // The window may already be gone (a turn keeps running after its client
+      // disconnects): start the idle clock now that the session is really quiet.
+      armIdleAfterTurn();
       if (steppingDown && activeTurns === 0)
         setTimeout(() => process.exit(0), 10);
       maybeSwap();
@@ -803,6 +807,7 @@ export async function runOwnerDaemon(
                 source: "host",
               });
               activeTurns++;
+              cancelIdleForTurn();
               pushRunning(sessionId, true);
             },
             onTurnEnd: (reason) => {
@@ -811,6 +816,7 @@ export async function runOwnerDaemon(
               activeTurns--;
               pushRunning(sessionId, false);
               pumpQueue(sessionId);
+              armIdleAfterTurn();
               if (steppingDown && activeTurns === 0)
                 setTimeout(() => process.exit(0), 10);
               maybeSwap();
@@ -891,14 +897,18 @@ export async function runOwnerDaemon(
     };
     conns.add(conn);
     cancelMcpIdle(); // a window is here: keep the MCP children warm
+    cancelLspIdle(); // and the language servers warm too
 
     const drop = () => {
       conns.delete(conn);
       // Forget what this connection declared: a server only it named is pruned.
       mcp.dropConn(conn.id);
       // Last window gone: reap the children after the idle window, not now —
-      // the next window to open should not pay a 30-45 s handshake.
-      if (conns.size === 0) touchMcpIdle();
+      // the next window to open should not pay a 30-45 s handshake. Same for
+      // the language servers: turns ran here, so they are this process's
+      // children and a daemon that is always on would otherwise hold one
+      // tsserver per project root forever.
+      if (conns.size === 0) armIdleAfterTurn();
       for (const s of conn.sessions) {
         subs.get(s)?.delete(conn);
         if (subs.get(s)?.size === 0) subs.delete(s);
@@ -1001,6 +1011,7 @@ export async function runOwnerDaemon(
           source: "host",
         });
         activeTurns++;
+        cancelIdleForTurn();
         pushRunning(sessionId, true);
       },
       onTurnEnd: (reason) => {
@@ -1009,6 +1020,7 @@ export async function runOwnerDaemon(
         activeTurns--;
         pushRunning(sessionId, false);
         pumpQueue(sessionId);
+        armIdleAfterTurn();
         if (steppingDown && activeTurns === 0)
           setTimeout(() => process.exit(0), 10);
         maybeSwap();
@@ -1032,6 +1044,28 @@ export async function runOwnerDaemon(
     if (activeTurns === 0 && inflight === 0)
       setTimeout(() => process.exit(0), 10);
   };
+
+  /**
+   * Arm the MCP/LSP idle timers — but only once no turn is running.
+   *
+   * The last window can disconnect while a turn it asked for keeps running
+   * (that is deliberate: work is never cut off by a window closing). Arming the
+   * timers right then would let the reaper fire mid-turn — `touchMcpIdle`'s
+   * 10 minutes and the turn's own edits racing. The turn-end paths call this
+   * instead, so the clock starts when the session really is quiet.
+   */
+  function armIdleAfterTurn(): void {
+    if (conns.size === 0 && activeTurns === 0) {
+      touchMcpIdle();
+      touchLspIdle();
+    }
+  }
+
+  /** A turn started: the idle clock must not run under it. */
+  function cancelIdleForTurn(): void {
+    cancelMcpIdle();
+    cancelLspIdle();
+  }
 
   /** Does the public socket path answer with OUR pid? */
   const stillOwnsPath = async (): Promise<boolean> => {

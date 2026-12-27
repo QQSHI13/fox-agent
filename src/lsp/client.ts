@@ -30,6 +30,33 @@ import {
 const DEFAULT_TIMEOUT_MS = 10_000;
 /** Cold servers index the whole project before answering; measured ~5s for this repo. */
 const FIRST_REQUEST_TIMEOUT_MS = 25_000;
+/**
+ * How long a server stays warm with no owner window connected. Mirrors
+ * `IDLE_CLOSE_MS` in `mcp/pool.ts`: the owner daemon is always on, so a
+ * long-lived daemon would otherwise accumulate one tsserver per project root
+ * until restart — each holding a full project load.
+ */
+const IDLE_CLOSE_MS = 10 * 60_000;
+
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Mark the servers idle: reap them after IDLE_CLOSE_MS unless something uses
+ * them again — the same contract as `touchMcpIdle` for the MCP children.
+ */
+export function touchLspIdle(ms: number = IDLE_CLOSE_MS): void {
+  cancelLspIdle();
+  idleTimer = setTimeout(() => {
+    idleTimer = undefined;
+    void shutdownLsp().catch(() => {});
+  }, ms);
+  idleTimer.unref?.();
+}
+
+export function cancelLspIdle(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = undefined;
+}
 
 interface Session {
   proc: ReturnType<typeof Bun.spawn>;
@@ -317,6 +344,10 @@ async function sessionFor(
   }
   const budget =
     opts.timeoutMs ?? (s.cold ? FIRST_REQUEST_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+  // A server that is still in use must not be reaped mid-use: if we are
+  // already inside the idle window (no window connected), using a server
+  // restarts that clock, the same way an MCP call does via touchMcpIdle.
+  if (idleTimer) touchLspIdle();
   const started = await withDeadline(s.ready, budget);
   if (!started) {
     // It may still answer later, but this call is over. Drop it so the next
@@ -572,6 +603,7 @@ function sleepOrWake(s: Session, ms: number): Promise<boolean> {
  * be started and stopped many times in one shell.
  */
 export async function shutdownLsp(): Promise<void> {
+  cancelLspIdle();
   const all = [...sessions.values()];
   sessions.clear();
   await Promise.all(
