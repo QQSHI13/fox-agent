@@ -357,13 +357,14 @@ function evalInContext(
       // Evaluating source is what a repl IS: `body` is the code the caller
       // asked to run, not data spliced into a template, and the vm context is
       // the boundary. There is nothing here to escape.
+      //
+      // The `lgtm[...]` form is required here, not `codeql[...]`: this alert
+      // carries column information, and CodeQL's suppressions only cover a
+      // whole-line alert for the `codeql[...]` form (AlertSuppression.covers
+      // needs startcolumn/endcolumn = 0). The lgtm form covers the same line
+      // up to the comment, so it must trail the line it suppresses.
       ran = vm.runInContext(
-        // The suppression must be the ONLY thing on its line, immediately
-        // before the alert's line — `covers` requires comment endline = alert
-        // line - 1. On the `ran = ...` line, or inline after the template, it
-        // does not apply (both tried; the alert stayed open).
-        // codeql[js/bad-code-sanitization]
-        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`,
+        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`, // lgtm[js/bad-code-sanitization]
         state.context,
         runOptions,
       );
