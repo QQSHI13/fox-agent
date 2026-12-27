@@ -2,8 +2,8 @@
 //
 // `mcpAddServers` only grows the pool: it dials new/changed servers and leaves
 // every other slot alone. Without a removal path a server deleted from
-// [mcpServers] kept its slot, child process and tools forever (PLAN-single-owner
-// item 2). `mcpRemoveServers` closes those slots explicitly.
+// [mcpServers] kept its slot, child process and tools forever.
+// `mcpRemoveServers` closes those slots explicitly.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

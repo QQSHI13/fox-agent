@@ -3,9 +3,8 @@
  * owns a `TurnOwner`, runs turns for whichever client asks, and owns the MCP
  * children.
  *
- * Phase 2 of PLAN-single-owner.md. A unix-socket server speaking NDJSON `Link`,
- * holding one `TurnOwner` instance (steer.ts) and driving `runTurnCore` through
- * it. A turn is keyed by a client-chosen `turnId`, and its events are
+ * A unix-socket server speaking NDJSON `Link`, holding one `TurnOwner`
+ * instance (steer.ts) and driving `runTurnCore` through it. A turn is keyed by a client-chosen `turnId`, and its events are
  * BROADCAST to every connection subscribed to that session — that is what makes
  * two windows render one turn live.
  *

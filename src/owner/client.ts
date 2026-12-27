@@ -1,12 +1,12 @@
 /**
- * Client end of the session owner daemon (Phase 2).
+ * Client end of the session owner daemon.
  *
  * `connectOrSpawnOwner()` finds the owner for this FOX_AGENT_HOME or starts
  * one: probe for an answering socket first (a live owner is never displaced),
  * and replace a socket file left behind by a SIGKILL.
  *
- * `runTurnRemote()` is the transport substitution PLAN-single-owner describes:
- * it asks the owner to run a turn and re-yields the streamed events as the same
+ * `runTurnRemote()` is the transport substitution: it asks the owner to run a
+ * turn and re-yields the streamed events as the same
  * `AsyncGenerator<AgentEvent>` an in-process `runTurnCore` produces. A caller
  * that already consumes the generator cannot tell which side ran the turn.
  */

@@ -44,9 +44,9 @@
  *
  * State ownership
  * ---------------
- * Every map lives on a `TurnOwner` instance, not in module scope: Phase 2
- * makes ONE owner a process and has every client talk to it (PLAN-single-owner
- * §Phase 2). The exported bare functions are the in-process default owner —
+ * Every map lives on a `TurnOwner` instance, not in module scope: one owner is a
+ * process and every client talks to it. The exported bare functions are the
+ * in-process default owner —
  * exactly the state this module always had, just held in an object so a second
  * owner (a daemon, a test) can exist beside it.
  */

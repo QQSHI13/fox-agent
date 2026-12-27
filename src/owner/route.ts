@@ -1,14 +1,14 @@
 /**
- * Turn transport router (Phase 2 of PLAN-single-owner.md).
+ * Turn transport router.
  *
  * A front end already consumes an `AsyncGenerator<AgentEvent>`; the owner
  * daemon yields the same stream over its socket. This picks which side runs a
  * turn and is otherwise invisible to the caller:
  *
- * - `ownerDaemon` is on, this process can start the daemon, and the turn needs
- *   nothing the daemon cannot provide → `runTurnRemote` (one owner writes).
- * - otherwise → `runTurnCore`, byte-for-byte the in-process path every test and
- *   every `ownerDaemon: false` run already takes.
+ * - this process can start the daemon, and the turn needs nothing the daemon
+ *   cannot provide -> `runTurnRemote` (one owner writes).
+ * - otherwise -> `runTurnCore`, byte-for-byte the in-process path every test
+ *   already takes.
  *
  * What keeps a turn in-process: `chat` (a test's scripted provider, or a
  * caller-supplied mock — the default `resolveChat` is fine since the daemon

@@ -114,8 +114,8 @@ export interface TurnOptions {
    *
    * Absent = the in-process default, which is what every in-process client
    * shares. The owner daemon (owner/daemon.ts) passes its own instance so a
-   * turn it drives is bracketed in ITS registry — the precondition for turning
-   * the lock off (PLAN-single-owner §Phase 2).
+   * turn it drives is bracketed in ITS registry — the precondition for a
+   * second turn on the same session never starting.
    */
   owner?: TurnOwner;
   /**
