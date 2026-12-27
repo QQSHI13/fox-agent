@@ -37,4 +37,4 @@ create it in module scope.
 
 ## Where slash commands live
 
-`COMMANDS` in `src/commands.ts` is the single source: the hint popup, `/help`, and argument parsing all derive from it. A TUI-only interactive step rides `CommandResult` (`picker`, `prompt`, `task`, `ephemeral`); plugin commands go through the same path, so a plugin command behaves like a native one. A name colliding with a built-in never fires (warned at registry build).
+`COMMANDS` in `src/commands.ts` is the single source: the hint popup, `/help`, and argument parsing all derive from it. A TUI-only interactive step rides `CommandResult` (`picker`, `prompt`, `task`); plugin commands go through the same path, so a plugin command behaves like a native one. A name colliding with a built-in never fires (warned at registry build).

@@ -727,10 +727,9 @@ export async function startTui(
               } catch (e) {
                 if (!regionWarned.has(key)) {
                   regionWarned.add(key);
-                  push(
+                  notice(
                     "error",
                     `region '${key}' (${p.name}) paint threw: ${(e as Error)?.message ?? e}`,
-                    { ephemeral: true },
                   );
                 }
               } finally {
@@ -1082,7 +1081,6 @@ export async function startTui(
       ref?: number;
       seq?: number;
       expanded?: boolean;
-      ephemeral?: boolean;
       toolResult?: boolean;
       detail?: string;
       welcome?: boolean;
@@ -1097,26 +1095,29 @@ export async function startTui(
       ref: opts?.ref,
       seq: opts?.seq,
       expanded: opts?.expanded,
-      ephemeral: opts?.ephemeral,
       toolResult: opts?.toolResult,
       detail: opts?.detail,
       welcome: opts?.welcome,
       mdBody: opts?.mdBody,
       markerCont: opts?.markerCont,
     };
-    if (opts?.ephemeral) {
-      // An ephemeral notice is an overlay, NOT a transcript item: putting it in
-      // `items` made it part of the layout, so it shifted the transcript when
-      // it appeared and again when the next keypress swept it. Nothing here
-      // touches `itemsV`, so the transcript does not even re-derive.
-      tui.notice = { kind, text };
-      bumpNotice();
-      return it;
-    }
     tui.items.push(it);
     touch(it.k);
     bumpItems();
     return it;
+  }
+
+  /**
+   * Show a transient notice: an OVERLAY, never a transcript item.
+   *
+   * It used to be an `ephemeral` item in `tui.items`, which put it in the
+   * transcript's layout: appearing pushed every row up and the next keypress
+   * pulled them back. Nothing here touches `itemsV`, so the transcript does
+   * not even re-derive — and it dies on the next keypress or click.
+   */
+  function notice(kind: ItemKind, text: string): void {
+    tui.notice = { kind, text };
+    bumpNotice();
   }
   function appendToLastThink(delta: string) {
     // Sealed by tool boundaries: thinking belongs to the step that produced
@@ -1776,7 +1777,7 @@ export async function startTui(
     // The ephemeral session-info line announces the switch, then dies on the
     // next keypress (like /todo's notices) — a confirmation, not a persistent
     // header that would ride the transcript.
-    push("info", `session ${id} · ${state.cwd}`, { ephemeral: true });
+    notice("info", `session ${id} · ${state.cwd}`);
   }
 
   /** Build and show the session overlay. */
@@ -2412,7 +2413,7 @@ export async function startTui(
     // Session-info line is now an EPHEMERAL notice (dies on the next keypress,
     // like /todo's) — a quick confirmation of the new id, not a persistent
     // header. Chrome stays welcome-only.
-    push("info", `session ${s.id} · ${state.cwd}`, { ephemeral: true });
+    notice("info", `session ${s.id} · ${state.cwd}`);
     return s.id;
   }
 
@@ -2554,7 +2555,7 @@ export async function startTui(
         if (tui.exiting || state.sessionId !== id) return;
         try {
           await resubscribeRemote(id);
-          push("info", "reconnected to the owner daemon", { ephemeral: true });
+          notice("info", "reconnected to the owner daemon");
           return;
         } catch {
           delay = Math.min(delay * 2, 5_000);
@@ -4306,10 +4307,9 @@ export async function startTui(
       } catch (e) {
         if (!segWarned.has(name)) {
           segWarned.add(name);
-          push(
+          notice(
             "error",
             `statusSegment '${name}' (${p.name}) threw: ${(e as Error)?.message ?? e}`,
-            { ephemeral: true },
           );
         }
         return null;

@@ -66,7 +66,7 @@ the repo but never reaches a compiled binary.
 
 ## Where features land (recent examples to copy shape from)
 
-- Slash command: add spec to `COMMANDS` in `src/commands.ts` + a `runSlashCommand` case; TUI-only interactive bits ride `CommandResult` (`picker`, `prompt`, `task`, `ephemeral`).
+- Slash command: add spec to `COMMANDS` in `src/commands.ts` + a `runSlashCommand` case; TUI-only interactive bits ride `CommandResult` (`picker`, `prompt`, `task`).
 - TUI rendering: `src/tui/layout.ts` computeFrame/assemble (windowing), per-item caches in `app.ts` (`lineCache`, kernels in `rows.ts`).
 - A provider: `src/providers/` module + catalog preset; plugins can add one without core changes.
 - A tool: prefer a bundled plugin in `src/plugins/bundled.ts` over a `baseRegistry` entry — it inherits shadowing, `disabledPlugins` and the `onSessionEnd` lifecycle.

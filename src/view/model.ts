@@ -50,8 +50,6 @@ export interface Item {
   ref?: number;
   /** expandable: thinking + long tool output */
   expanded?: boolean;
-  /** transient (/help): removed on the next keypress or click */
-  ephemeral?: boolean;
   /** a real tool result body — collapses to an arrow line; plain info lines in
    *  the toolbody style (welcome, hints) don't */
   toolResult?: boolean;

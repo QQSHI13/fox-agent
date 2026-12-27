@@ -320,8 +320,6 @@ export interface CommandResult {
   welcome?: boolean;
   /** the host should re-read config files and re-apply them (/reload) */
   reload?: boolean;
-  /** transient output (like /help): the TUI drops it on the next keypress/click */
-  ephemeral?: boolean;
   /**
    * Text the host submits AS THE USER's next message (queued when busy, sent
    * when idle). Prompt-template commands (`/init`) ride this: they ARE a
