@@ -65,12 +65,23 @@ export function restartArgv(sessionId: string): {
  * Daemon-shaped (no `-c <id>`), socket path only. Used by the owner's in-place
  * reload (`owner/daemon.ts` swapNow), which execve's itself with this argv.
  */
-export function ownerDaemonArgv(sockPath: string): {
+export function ownerDaemonArgv(
+  sockPath: string,
+  configPath?: string,
+): {
   command: string;
   args: string[];
 } {
   const self = selfCommand();
-  return { command: self.command, args: [...self.args, OWNER_FLAG, sockPath] };
+  return {
+    command: self.command,
+    args: [
+      ...self.args,
+      OWNER_FLAG,
+      sockPath,
+      ...(configPath ? ["--config", configPath] : []),
+    ],
+  };
 }
 
 /** The pure half of {@link restartArgv}, so both run modes are testable. */

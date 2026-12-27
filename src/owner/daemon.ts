@@ -43,8 +43,10 @@ import {
 import type { UiBridge, UiStep } from "../core/ui.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
+import { getSession } from "../store/db.ts";
 import type { Config } from "../core/config.ts";
 import type { MediaPart, ProviderConfig } from "../providers/types.ts";
+import { createDaemonConfig } from "./config.ts";
 
 /** argv flag that starts the owner daemon. Defined in core/restart.ts (where
  * `ownerDaemonArgv` builds the reload argv; defining it here would be a cycle)
@@ -87,7 +89,10 @@ interface Conn {
   sessions: Set<string>;
 }
 
-export async function runOwnerDaemon(sockPath: string): Promise<void> {
+export async function runOwnerDaemon(
+  sockPath: string,
+  configPath?: string,
+): Promise<void> {
   // Never displace a live owner: probe for an answer, don't just trust the file.
   if (await socketAnswers(sockPath)) process.exit(0);
 
@@ -99,6 +104,41 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
   setLocalMcpHost(mcp);
   let nextConnId = 1;
   const conns = new Set<Conn>();
+
+  // Pin FOX_AGENT_CONFIG to this daemon's file: buildRegistry and execve
+  // reload read it via effectiveConfigPath(), which otherwise defaults.
+  if (configPath) process.env.FOX_AGENT_CONFIG = configPath;
+  // Global config owned by the daemon: read at boot, watched on disk, writable
+  // over IPC, and broadcast to every connected client on change.
+  const cfg = createDaemonConfig({
+    configPath,
+    mcp,
+    onChange: (snap, info) => {
+      for (const c of conns)
+        c.link.notify({
+          type: "config_changed",
+          reason: info.reason,
+          pluginsReloaded: info.pluginsReloaded,
+          config: snap.config,
+          provider: snap.provider,
+          path: snap.path,
+          hash: snap.hash,
+        });
+      void import("../gateway/host.ts")
+        .then((m) => {
+          if (globalThis.foxHost)
+            m.updateHostApiConfig(snap.config, snap.provider);
+          else m.installHostApi(snap.config, snap.provider);
+        })
+        .catch(() => {});
+    },
+  });
+  void import("../gateway/host.ts")
+    .then((m) => {
+      if (!globalThis.foxHost)
+        m.installHostApi(cfg.current().config, cfg.current().provider);
+    })
+    .catch(() => {});
   /** sessionId -> connections that want every turn event on that session */
   const subs = new Map<string, Set<Conn>>();
   /** sessionId -> the connection whose `attach` installed the current host */
@@ -198,8 +238,14 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
     const { turnId, conn, msg } = pending;
     const sessionId = String(msg.sessionId ?? "");
     const text = String(msg.text ?? "");
-    const provider = msg.provider as ProviderConfig | undefined;
-    const config = msg.config as Config | undefined;
+    // A client that ships its own provider/config keeps them (TUI per-session
+    // model); a client that omits them (a daemon-hosted server) gets the
+    // daemon's live config with project instructions from the SESSION's cwd.
+    const sessionCwd = getSession(sessionId)?.cwd;
+    const provider =
+      (msg.provider as ProviderConfig | undefined) ?? cfg.current().provider;
+    const config =
+      (msg.config as Config | undefined) ?? cfg.configFor(sessionCwd);
     if (!turnId || !sessionId || !provider) return;
     // A steered turn core started in the gap may hold the session now: put the
     // request back at the FRONT so clients keep the order they asked in.
@@ -362,7 +408,10 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
         fail();
         return;
       }
-      const { command, args } = ownerDaemonArgv(sockPath);
+      const { command, args } = ownerDaemonArgv(
+        sockPath,
+        cfg.current().path,
+      );
       // Daemon-shaped argv (no `-c <sessionId>`): built in core/restart.ts so the
       // spawner's shape and the reload's cannot drift.
       try {
@@ -418,7 +467,34 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
           pid: process.pid,
           proto: OWNER_PROTO,
           build: bootBuild,
+          configHash: cfg.current().hash,
         };
+      }
+
+      if (method === "config.get") {
+        const snap = cfg.current();
+        const cwd = typeof msg.cwd === "string" ? msg.cwd : undefined;
+        return {
+          ok: true,
+          config: cfg.configFor(cwd ?? undefined),
+          provider: snap.provider,
+          path: snap.path,
+          hash: snap.hash,
+        };
+      }
+
+      if (method === "config.set") {
+        const values = msg.values;
+        if (!values || typeof values !== "object" || Array.isArray(values))
+          return { ok: false, error: "config.set requires values: { key: value }" };
+        const del = Array.isArray(msg.delete)
+          ? (msg.delete as unknown[]).filter((x): x is string => typeof x === "string")
+          : [];
+        return await cfg.set(values as Record<string, unknown>, del);
+      }
+
+      if (method === "config.reload") {
+        return await cfg.reload("ipc", { plugins: msg.plugins !== false });
       }
 
       if (method === "reload") {
@@ -473,9 +549,8 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
         if (method === "turn") {
           const turnId = String(msg.turnId ?? "");
-          const provider = msg.provider as ProviderConfig | undefined;
-          if (!turnId || !sessionId || !provider)
-            throw new Error("turn requires turnId, sessionId and provider");
+          if (!turnId || !sessionId)
+            throw new Error("turn requires turnId and sessionId");
           if (steppingDown)
             throw new Error("this owner is stepping down — reconnect");
           subscribe(conn, sessionId);
@@ -719,7 +794,10 @@ export async function runOwnerDaemon(sockPath: string): Promise<void> {
 
   // A signal that shuts the daemon down cleanly (tests, a user killing it).
   for (const sig of ["SIGTERM", "SIGINT"] as const) {
-    process.on(sig, () => process.exit(0));
+    process.on(sig, () => {
+      cfg.close();
+      process.exit(0);
+    });
   }
   // Keep the process alive (the server does that) and let callers await run.
   await new Promise<void>(() => {});

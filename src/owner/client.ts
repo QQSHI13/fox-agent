@@ -120,6 +120,20 @@ export async function liveOwnerLink(
  * connected but unreachable from `links`, so `closeOwner()` could not close it
  * and a subscription holding it kept the process's event loop alive forever.
  */
+const configListeners = new Set<(msg: Record<string, unknown>) => void>();
+
+/**
+ * Listen for `config_changed` pushes from any owner daemon this process is
+ * linked to. Installed on every adopted link at creation, so a listener added
+ * later (or removed and re-added) never needs to re-wrap `onEvent`.
+ */
+export function onOwnerConfigChange(
+  fn: (msg: Record<string, unknown>) => void,
+): () => void {
+  configListeners.add(fn);
+  return () => configListeners.delete(fn);
+}
+
 function adoptLink(sockPath: string, link: Link): Link {
   const existing = links.get(sockPath);
   if (existing && existing !== link && !existing.closed) {
@@ -128,6 +142,16 @@ function adoptLink(sockPath: string, link: Link): Link {
     } catch {}
     return existing;
   }
+  const prev = link.onEvent;
+  link.onEvent = (msg) => {
+    prev?.(msg);
+    if (msg.type !== "config_changed") return;
+    for (const fn of [...configListeners]) {
+      try {
+        fn(msg);
+      } catch {}
+    }
+  };
   links.set(sockPath, link);
   return link;
 }
@@ -307,9 +331,19 @@ async function connectOrSpawnOnce(sockPath: string): Promise<Link | null> {
 
   if (!canSelfExec()) return null;
   const { command, args } = selfCommand();
+  // Keep a custom config path across spawn AND execve reload: without this a
+  // `--config /other.toml` client spawned an owner on the default file, and
+  // every reload reverted it. FOX_AGENT_CONFIG is inherited by childEnv.
+  const configFlag = process.env.FOX_AGENT_CONFIG?.trim();
   try {
     const p = Bun.spawn({
-      cmd: [command, ...args, OWNER_FLAG, sockPath],
+      cmd: [
+        command,
+        ...args,
+        OWNER_FLAG,
+        sockPath,
+        ...(configFlag ? ["--config", configFlag] : []),
+      ],
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",

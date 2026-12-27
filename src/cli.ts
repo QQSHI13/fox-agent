@@ -142,7 +142,11 @@ async function entry(): Promise<void> {
   const ownerPath = parsed.flags.get("owner-daemon");
   if (typeof ownerPath === "string" && ownerPath) {
     const { runOwnerDaemon } = await import("./owner/daemon.ts");
-    return runOwnerDaemon(ownerPath);
+    const cfgFlag = parsed.flags.get("config");
+    return runOwnerDaemon(
+      ownerPath,
+      typeof cfgFlag === "string" ? cfgFlag : undefined,
+    );
   }
 
   // The two answers that need no application. Both return before app.ts is

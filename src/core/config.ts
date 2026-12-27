@@ -5,6 +5,8 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { ConfigError } from "./errors.ts";
@@ -912,7 +914,18 @@ function editConfigFile(
       chmodSync(`${path}.bak`, 0o600); // an older 0644 .bak stays 0644 otherwise
     } catch {}
   }
-  writeFileSync(path, Bun.TOML.stringify(doc) ?? "", secret);
+  // Temp + rename, not in-place write: a reader (the daemon's file watcher)
+  // can never observe a half-written TOML file and reject it as invalid.
+  const tmp = `${path}.tmp-${process.pid}`;
+  try {
+    writeFileSync(tmp, Bun.TOML.stringify(doc) ?? "", secret);
+    renameSync(tmp, path);
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {}
+    throw e;
+  }
   // mode only applies at CREATE, so repair a config a previous version wrote 0644
   try {
     chmodSync(path, 0o600);
@@ -953,6 +966,29 @@ function editStringArray(
     doc[key] = values;
   });
   return values;
+}
+
+/**
+ * Set (or delete, when `value === undefined`) one or more top-level keys in the
+ * global config. Unknown top-level keys are refused rather than written — a
+ * caller sending a typo would otherwise leave junk in the file that loadConfig
+ * only warns about. For custom/nested tables use `saveProviderProfile`.
+ */
+export function saveConfigValues(
+  values: Record<string, unknown>,
+  path = effectiveConfigPath(),
+): string {
+  for (const k of Object.keys(values)) {
+    if (!KNOWN_KEYS.has(k))
+      throw new ConfigError(`unknown config key '${k}'`);
+  }
+  editConfigFile(path, (doc) => {
+    for (const [k, v] of Object.entries(values)) {
+      if (v === undefined) delete doc[k];
+      else doc[k] = v;
+    }
+  });
+  return path;
 }
 
 /** Resolve a `plugins` entry the way the loader does (tilde + config-dir-relative). */
@@ -1334,6 +1370,9 @@ export function loadConfig(
     configPath?: string;
     cwd?: string;
     trusted?: boolean;
+    /** Skip project `fox-agent.toml` and project AGENTS.md/CLAUDE.md — used by
+     * the owner daemon, which serves many cwds and only reads global config. */
+    globalOnly?: boolean;
   } = {},
   env: Record<string, string | undefined> = process.env,
 ): Config {
@@ -1345,11 +1384,13 @@ export function loadConfig(
     overrides.configPath ??
     process.env.FOX_AGENT_CONFIG ??
     join(homedir(), ".config", GLOBAL_CONFIG_NAME);
-  const projectPath = findUp(cwd, [PROJECT_CONFIG_NAME]);
+  const projectPath = overrides.globalOnly
+    ? null
+    : findUp(cwd, [PROJECT_CONFIG_NAME]);
 
   // A leftover .fox.json is refused rather than ignored: fox-agent used to read it, so
   // silently dropping every setting in it is the one outcome the user can't see.
-  if (!projectPath) {
+  if (!projectPath && !overrides.globalOnly) {
     const legacy = findUp(cwd, [LEGACY_PROJECT_NAME]);
     if (legacy) {
       throw new ConfigError(
@@ -1408,7 +1449,9 @@ export function loadConfig(
     merged.requestTimeoutMs = overrides.requestTimeoutMs;
 
   merged.maxSteps = Math.max(0, Math.floor(merged.maxSteps));
-  merged.projectInstructions = loadProjectInstructions(cwd);
+  merged.projectInstructions = overrides.globalOnly
+    ? ""
+    : loadProjectInstructions(cwd);
 
   // Discovery happens once, here, so the prompt can list skills without
   // touching the filesystem on every step — `loadSkills` caches on the resolved
