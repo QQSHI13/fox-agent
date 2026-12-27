@@ -169,7 +169,10 @@ describe("createDaemonConfig", () => {
     try {
       expect(ctl.current().config.model).toBeTruthy();
       writeFileSync(path, 'model = "recovered"\n');
-      await waitFor(() => ctl.current().config.model === "recovered");
+      // 15 s, not the 5 s default: the watcher debounces 150 ms and the reload
+      // (config parse + plugin import) can take seconds on a loaded machine —
+      // under a full `bun test` run the 5 s budget expired once.
+      await waitFor(() => ctl.current().config.model === "recovered", 15_000);
     } finally {
       ctl.close();
     }
