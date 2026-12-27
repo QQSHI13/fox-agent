@@ -21,7 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 
 export interface InflightTurn {
@@ -32,17 +32,33 @@ export interface InflightTurn {
   source?: string;
 }
 
+/** One turn waiting behind a busy session, durable across a daemon restart. */
+export interface QueuedTurn {
+  sessionId: string;
+  turnId: string;
+  text: string;
+  /** the wire `msg` the client sent — provider, config, media, ui flag */
+  msg: Record<string, unknown>;
+}
+
 const dir = () => join(agentHome(), "inflight");
+const queueDir = () => join(dir(), "queue");
 const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, "_");
 const file = (sessionId: string) => join(dir(), `${safe(sessionId)}.json`);
+const queueFile = (sessionId: string) =>
+  join(queueDir(), `${safe(sessionId)}.json`);
+
+function writeJson(path: string, text: string): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
+  } catch {}
+}
 
 export function recordInflight(turn: InflightTurn): void {
-  try {
-    mkdirSync(dir(), { recursive: true });
-    const tmp = `${file(turn.sessionId)}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(turn));
-    renameSync(tmp, file(turn.sessionId));
-  } catch {}
+  writeJson(file(turn.sessionId), JSON.stringify(turn));
 }
 
 export function clearInflight(sessionId: string): void {
@@ -59,6 +75,44 @@ export function inflightTurns(): InflightTurn[] {
       try {
         const t = JSON.parse(readFileSync(join(dir(), f), "utf8")) as InflightTurn;
         if (t && typeof t.sessionId === "string") out.push(t);
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A turn queued behind a busy session is process memory only, so a daemon that
+ * died between the two turns used to drop the waiting message silently. One
+ * file per session holding the whole queue fixes that: the next boot replays
+ * it after the resumed turn, in order.
+ */
+export function recordQueue(sessionId: string, turns: QueuedTurn[]): void {
+  if (!turns.length) {
+    clearQueue(sessionId);
+    return;
+  }
+  writeJson(queueFile(sessionId), JSON.stringify(turns));
+}
+
+export function clearQueue(sessionId: string): void {
+  try {
+    rmSync(queueFile(sessionId), { force: true });
+  } catch {}
+}
+
+export function queuedTurns(): QueuedTurn[] {
+  try {
+    const out: QueuedTurn[] = [];
+    for (const f of readdirSync(queueDir())) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        const list = JSON.parse(
+          readFileSync(join(queueDir(), f), "utf8"),
+        ) as QueuedTurn[];
+        if (Array.isArray(list)) for (const t of list) if (t && typeof t.sessionId === "string") out.push(t);
       } catch {}
     }
     return out;
