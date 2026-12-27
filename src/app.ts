@@ -691,11 +691,21 @@ export async function run(parsed: Parsed): Promise<void> {
     }
     return;
   }
+  // `@path` mentions expand on EVERY surface — the TUI and mini already did,
+  // and `-p` did not, so `fox -p "@file.ts explain"` sent the literal token.
+  // Same model-gated media rule as the other two paths.
+  const men = expandMentions(trimmed, state.cwd, provider.model);
+  if (men.error) {
+    printErr(men.error);
+    process.exitCode = 1;
+    await shutdownClient();
+    return;
+  }
   try {
     for await (const ev of runTurnRouted(
       sessionId,
       provider,
-      trimmed,
+      men.text,
       undefined,
       {
         // headless reached here only via the eager-load path, so config is set
@@ -707,6 +717,7 @@ export async function run(parsed: Parsed): Promise<void> {
         projectInstructions: config!.projectInstructions,
         config,
         chat: resolveChat,
+        ...(men.media.length ? { media: men.media } : {}),
       },
     )) {
       if (jsonMode) console.log(JSON.stringify(ev));

@@ -6,7 +6,7 @@
  * code has never heard of), and cost tallying is a bundled plugin's job
  * (plugins/cost), priced from the same catalog at render time.
  */
-import { lookupCatalogModel, type CatalogModel } from "./modelsdev.ts";
+import { lookupCatalogModel } from "./modelsdev.ts";
 import { endpointModels } from "./endpointmodels.ts";
 
 export interface ModelInfo {

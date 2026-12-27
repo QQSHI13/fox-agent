@@ -2997,7 +2997,17 @@ export async function startTui(
       const toks = k.text.trim().split(/\s+/).filter(Boolean);
       const paths = toks.map((t) => droppedPath(t, state.cwd));
       if (toks.length && paths.every(Boolean))
-        return insertText(paths.map((p) => `@${p}`).join(" ") + " ");
+        return (
+          insertText(
+            // a path with a space must be quoted or the mention parser stops at
+            // the first space and the whole token stays inert
+            paths
+              .map((p) =>
+                p!.includes(" ") ? `@"${p}"` : `@${p}`,
+              )
+              .join(" ") + " ",
+          )
+        );
       return insertText(k.text, true);
     }
     if (k.type === "mouse") return onMouse(k.action, k.x, k.y);
