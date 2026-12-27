@@ -111,6 +111,16 @@ export async function runOwnerDaemon(
   // Never displace a live owner: probe for an answer, don't just trust the file.
   if (await socketAnswers(sockPath)) process.exit(0);
 
+  // Snapshot what the PREVIOUS daemon left on disk BEFORE this one serves any
+  // client. The replay sweep runs ~50 ms after boot (it needs the config and
+  // the store), and by then a client can already have asked for a turn — whose
+  // own queue marker would then be replayed on top of the live request and the
+  // message would run twice. Reading the snapshot here, while no socket is
+  // accepting yet, makes the sweep mean "what the dead daemon left", never
+  // "what just arrived".
+  const bootInflight = inflightTurns();
+  const bootQueue = queuedTurns();
+
   const owner = new TurnOwner();
   // The MCP children live here too: one daemon, one reload, one socket. A turn
   // this process runs reaches them in-process (`setLocalMcpHost`); a client
@@ -1112,7 +1122,7 @@ export async function runOwnerDaemon(
   // the rows already appended are answered, and no user message is duplicated
   // (a continuation starts from the last landed message, see runTurnCore).
   const resumeInflight = () => {
-    for (const t of inflightTurns()) {
+    for (const t of bootInflight) {
       const session = getSession(t.sessionId);
       const last = lastMessage(t.sessionId);
       if (!session || !last || owner.turnRunning(t.sessionId)) {
@@ -1149,7 +1159,7 @@ export async function runOwnerDaemon(
     // message the user already sent: dropping it on a restart looked like the
     // message was never accepted. Its `conn`/`ui` handle is gone (process
     // memory), so it runs like any turn a window that closed had asked for.
-    for (const q of queuedTurns()) {
+    for (const q of bootQueue) {
       if (!getSession(q.sessionId)) {
         clearQueue(q.sessionId);
         continue;
