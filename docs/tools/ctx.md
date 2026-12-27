@@ -47,21 +47,27 @@ A model with the marker column in front of it already sees which nodes are
 large; a separate `stats` op that re-listed sizes bought nothing a decent model
 couldn't see, so it was removed.
 
-## Why there is no automatic compaction
+## Auto-compaction (reversible, and still the agent's)
 
-The harness never summarizes behind the agent's back. A background summary pass
-destroys the distinction between the file that mattered and the three that did
-not, spends an LLM call nobody asked for, and hides things the agent was still
-using. The interesting case is _before_ the window is full: the agent has just
-read four files to answer one question, and three of them are dead weight.
+The harness never summarizes behind the agent's back, but it does ship a
+**bundled plugin** that can — and every fold it makes is just more `ctx`
+ops, so nothing is destroyed and `/undo` walks it back.
 
-So the agent does it, continuously. The harness keeps only two rails, both
-configurable: past `compactWarnAt` (default 0.8) the runtime header says how
-full the window is and tells the agent to start compacting deliberately; past
-`compactCtxOnlyAt` (default 0.9) every tool except `ctx` is disabled, because
-the one useful action left is making the window smaller. Compaction itself is
-still just `delete`/`replace` ops — nothing is destroyed, and `/undo` walks it
-back.
+- Past `compactWarnAt` (default 0.8) the runtime header tells the agent how full
+the window is and to compact deliberately, and the `compaction` plugin's
+`beforeContext` hook folds the oldest whole turns into one LLM-written summary
+node (`replace` + `delete` ops, kept `compactKeepTurns` turns verbatim, default
+10).
+- Past `compactCtxOnlyAt` (default 0.9) every tool except `ctx` is disabled,
+because the one useful action left is shrinking the window; the plugin folds
+harder there (keeping only the last couple of turns) and truncates any single
+oversized tool result.
+- `compaction = false` keeps the plugin loaded but inert; `disabledPlugins =
+["compaction"]` removes it (and its `/compact` command) entirely.
+
+`/compact [keepTurns]` runs the same fold on demand. The agent can still do
+context surgery with `ctx` directly at any point — the plugin is a rail, not a
+gatekeeper.
 
 ## Paired invariants
 

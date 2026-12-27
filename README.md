@@ -256,7 +256,7 @@ A plugin is one module whose default export is a `FoxPlugin`. It can add tools, 
 
 ```ts
 // ~/my-fox-plugin.ts
-import type { FoxPlugin } from "fox-agent";
+import type { FoxPlugin } from "fox-agent/sdk";
 
 const plugin: FoxPlugin = {
   name: "mine",
@@ -276,7 +276,7 @@ export default plugin;
 Load it from your **global** config only:
 
 ```toml
-plugins = ["~/my-fox-plugin.ts"]     # ~ expands; relative paths resolve against cwd
+plugins = ["~/my-fox-plugin.ts"]     # ~ expands; a relative path resolves against the config file's directory
 ```
 
 **Why global-only**: every other extension point spawns a *child process*, but a plugin is imported into fox-agent's own process and gets your whole environment, API key included. So "clone a repo, cd in, run fox" must not be able to execute that repo's code.
@@ -295,8 +295,10 @@ One SQLite database per session, so a session can be copied, deleted or corrupte
 $FOX_AGENT_HOME (default ~/.local/share/fox-agent)
   index.db              session list (id, cwd, model, title, timestamps)
   sessions/<id>.db      messages + view ops + refs + usage + kv for one session
-  locks/<id>.json       in-flight-turn markers (only while a turn runs; an idle session is unlocked)
+  owner.sock            the owner daemon's socket — one owner process per FOX_AGENT_HOME owns every turn
+  inflight/<id>.json    in-flight-turn markers, so a daemon reload resumes the turn
   pty/                  tmux pipe-pane output logs
+  docs/                 agent docs materialized from the binary
 ```
 
 `/fork` is therefore a file copy. `/delete <id|n> yes` removes a session's database and index row together; it refuses the session you are currently in (`/new` first). `/prune` reclaims the disk context surgery leaves behind: a `ctx` delete only *hides* a message so `/undo` can bring it back, while `/prune yes` deletes those bodies for good and runs `VACUUM`.

@@ -29,8 +29,9 @@ restart.
 
   Every message carries a stable `[N]` marker, and the `ctx` tool lets the model
   search, hide and rewrite what it sees — as a view over an append-only log, so
-  `/undo` can walk any of it back. No background summarizer deciding what the
-  model gets to remember.
+  `/undo` can walk any of it back. When the window does fill, the bundled
+  `compaction` plugin folds the oldest turns into one summary node using the same
+  reversible ops — never a silent rewrite behind the model's back.
 
 - :material-shield-off-outline:{ .lg .middle } &nbsp; **No permission prompts**
 

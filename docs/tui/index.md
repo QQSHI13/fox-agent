@@ -21,6 +21,7 @@ fox mini       # plain streaming REPL — everything but markdown and live rewri
 | Key             | Does                                                                 |
 | --------------- | -------------------------------------------------------------------- |
 | `enter`         | Send                                                                 |
+| `ctrl+t`        | Expand/fold all thinking blocks and tool outputs (sets the mode)     |
 | `ctrl+up`       | Withdraw the last queued message back into the editor                |
 | `ctrl+s`        | Steer: inject after the current tool finishes                        |
 | `esc`           | Interrupt the turn (or clear a selection first)                      |
@@ -68,23 +69,25 @@ never disagree.
 
 | Command                                                             | Does                                                                                                                  |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `/new`                                                              | Start a fresh session                                                                                                 |
-| `/init [focus]`                                                     | Analyze the repo and write/update `AGENTS.md`                                                                         |
-| `/sessions`, `/fork`, `/delete`, `/undo`, `/prune`, `/ops`, `/view` | Session and context surgery — see [Sessions](../sessions/index.md)                                                    |
-| `/model [profile/][name]`                                           | Show or switch this session's model (per-session)                                                                     |
-| `/login`                                                            | Provider credentials, live and in the global config                                                                   |
-| `/thinking [off\|minimal\|low\|medium\|high\|xhigh\|default]`       | Reasoning effort                                                                                                      |
-| `/theme [name]`                                                     | Color theme                                                                                                           |
-| `/plugin`                                                           | Manage plugins                                                                                                        |
-| `/settings [key[=value]]`                                           | Scalar config knobs                                                                                                   |
-| `/reload`                                                           | Re-read config, re-apply model, theme, caps and plugins; also reloads the session owner daemon (which owns the MCP children) in place |
-| `/todo`, `/usage`, `/cost`                                          | Task list, token totals, spend                                                                                        |
-| `/export`, `/import`, `/share`                                      | Move a session as a `.zip`, or render it as one offline HTML file                                                     |
-| `/upgrade`, `/exit`                                                 | Self-update, quit                                                                                                     |
+| `/new`                                                               | Start a fresh session                                                                                                 |
+| `/init [focus]`                                                      | Analyze the repo and write/update `AGENTS.md`                                                                         |
+| `/sessions`, `/fork`, `/delete`, `/undo`, `/redo`, `/prune`, `/ops`, `/view` | Session and context surgery — see [Sessions](../sessions/index.md)                                             |
+| `/model [profile/][name]`                                            | Show or switch this session's model (per-session)                                                                     |
+| `/login`                                                             | Provider credentials, live and in the global config                                                                   |
+| `/thinking [off\|minimal\|low\|medium\|high\|xhigh\|default]`        | Reasoning effort                                                                                                      |
+| `/theme [name]`                                                      | Color theme                                                                                                           |
+| `/plugin`                                                            | Manage plugins                                                                                                        |
+| `/settings [key[=value]]`                                            | Scalar config knobs                                                                                                   |
+| `/mcp [server]`                                                      | MCP server health — state, tool count, last error                                                                     |
+| `/reload`                                                            | Re-read config, re-apply model, theme, caps and plugins; also asks the owner daemon to reload in place (it owns the MCP children) |
+| `/todo`, `/usage`                                                    | Task list, token totals and budget                                                                                     |
+| `/export`, `/import`, `/share`                                       | Move a session as a `.zip`, or render it as one offline HTML file                                                     |
+| `/upgrade`, `/exit`                                                  | Self-update, quit                                                                                                     |
 
-Commands that mutate (`/new`, `/login`, `/settings`, `/upgrade`, …) say so in
-`/help`; the TUI-only interactive parts ride `CommandResult` (`picker`, `prompt`,
-`task`, `ephemeral`), which is how a plugin command behaves like a built-in.
+Bundled plugins add their own commands — `/cost`, `/compact [keepTurns]`,
+`/restart` — which `/help` prints in a separate `plugin commands:` section; the
+TUI-only interactive parts ride `CommandResult` (`picker`, `prompt`, `task`,
+`ephemeral`), which is how a plugin command behaves like a built-in.
 
 ## Status bar
 

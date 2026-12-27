@@ -22,7 +22,18 @@ A theme is a record of named colors (`fg`, `dim`, `accent`, `user`, `think`, `to
 
 ## Keybindings (default)
 
-`enter` send · `ctrl+up` withdraw last queued message · `ctrl+s` steer (inject after current tool) · `esc` interrupt turn (or clear selection) · `pgup/pgdn` page · `home/end` top/bottom of transcript · `ctrl+c` cancel picker/box, twice to exit · `!cmd` shell mode (first char) · `/cmd` slash command (first char) · `@path` mention inlines a file.
+`enter` send · `ctrl+t` expand/fold all · `ctrl+up` withdraw last queued message · `ctrl+s` steer (inject after current tool) · `esc` interrupt turn (or clear selection) · `pgup/pgdn` page · `home/end` top/bottom of transcript · `ctrl+c` cancel picker/box, twice to exit · `!cmd` shell mode (first char) · `/cmd` slash command (first char) · `@path` mention inlines a file.
+
+### TUI regions (pull model)
+
+A plugin region's `paint(p)` is a pure function of what it reads: it runs at
+registration and again whenever a `regionSignal` it read during the previous run
+changed. The plane is cleared before every call, so paint the whole region. Read
+`p.w`/`p.h`/`p.contentW` to subscribe to resizes and scrollbar/appearance changes;
+`p.dockTop` is the first row the input dock occupies (anchor panels there rather
+than `h - 1 - boxH`). Returning `false` does NOT hide a region — just don't draw.
+Creating a `regionSignal` inside `paint()` gives you a fresh signal each run, so
+create it in module scope.
 
 ## Where slash commands live
 

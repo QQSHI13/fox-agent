@@ -65,8 +65,8 @@ is a terminal.
   calls; the transcript's `[N]` markers are the nodes it is editing. `/ops`
   shows the surgery it has done, `/undo` walks one back.
 - **Delegate** — ask it to hand a self-contained subtask to a subagent; that is
-  the `task` tool spawning another `fox --acp` child. `/agents` targets are
-  configured under `[agents.*]`.
+  the `task` tool spawning another `fox --acp` child. Extra targets are
+  configured under `[agents.*]` in config.
 - **Write a plugin** — [Plugins](../plugins/index.md) is one module with a
   default export.
 

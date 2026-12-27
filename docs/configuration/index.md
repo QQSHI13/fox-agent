@@ -23,18 +23,16 @@ against the file that named them, not against your cwd.
 
 ## Editing without a file
 
-`/settings` lists the scalar knobs with their current values.
+`/settings` lists the scalar knobs with their current values. The complete,
+authoritative list of keys with defaults and ranges lives in
+[CLI › `/settings` keys](../reference/cli.md#settings-keys) — it mirrors the same
+`SETTINGS` table the command reads.
 
 ```
 /settings                     # list everything
 /settings compactWarnAt=0.7   # validated, saved to the global config, applied live
 /settings compactWarnAt=      # reset to the default
 ```
-
-Covers `maxSteps`, `retryLimit`, `compactWarnAt`, `compactCtxOnlyAt`,
-`requestTimeoutMs`, `toolOutputCap`, `readCap`, `toolPresentationCap`, `sessionListLimit`,
-`mediaWebp`, `tuiCollapsedChars`, `tuiKeptChars`, `tuiScrollStep`, `statusBar`, `tuiFrameMs`,
-`contextMarkers` and `acpHistory`.
 
 Model, theme and reasoning effort have their own commands (`/model`, `/theme`,
 `/thinking`) because each opens a chooser. `/model` is per-session (recorded on
@@ -62,8 +60,11 @@ globally.
 | `requestTimeoutMs`    | `120000` | Bound on **time without progress**, not total duration (see below)                                                                                                                                                                                                                                                                                                                                                                                 |
 | `compactWarnAt`       | `0.8`    | Context fraction at which the runtime header tells the agent to compact                                                                                                                                                                                                                                                                                                                                                                            |
 | `compactCtxOnlyAt`    | `0.9`    | Context fraction at which every tool except `ctx` is disabled                                                                                                                                                                                                                                                                                                                                                                                      |
+| `compaction`          | `true`   | Bundled `compaction` plugin: past `compactWarnAt` a `beforeContext` hook folds the oldest whole turns into one reversible summary node (`/undo` restores it). `false` keeps the plugin loaded but inert |
+| `compactKeepTurns`    | `10`     | Recent turns kept verbatim by a warn-stage fold (the hard `ctxOnly` stage keeps 2) |
+| `compactModel`        | session model | Model id used for the summary call |
 | `toolOutputCap`       | `30000`  | Per-tool-result character cap                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `readCap`             | `50000`  | `read` ceiling before it refuses and asks for `offset`/`limit`                                                                                                                                                                                                                                                                                                                                                                                     |
+| `readCap`             | `50000`  | Soft budget for a `read` with no explicit `limit` (`min(readCap, toolOutputCap)`); an explicit `limit` is honoured exactly and `full: true` bypasses every budget. The hard ceiling is the 10 MB size check |
 | `toolPresentationCap` | `60000`  | Chars of one tool result the **view** shows; `0` = never truncate. The stored row is always whole — exceeding this appends a reversible `replace` op carrying a head+tail excerpt                                                                                                                                                                                                                                                                  |
 | `searchLimit`         | `500`    | Default result cap for `glob` and `grep` when the call does not pass `limit`                                                                                                                                                                                                                                                                                                                                                                       |
 | `searchHidden`        | `false`  | Include dotfiles in `glob`/`grep` results                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -96,8 +97,9 @@ globally.
 | `[agents.<name>]`     | —        | `task` delegation targets: `command` (+ `args`, `env`) spawns an ACP child. `default` is fox-agent itself and is always available             |
 | `[mcpServers.<name>]` | —        | MCP servers to spawn; their tools join the registry                                                                                           |
 | `mcpSharedPool`       | `true`   | Share one long-lived MCP pool across turns instead of re-spawning servers per turn                                                            |
-| `ownerDaemon`         | `true`   | One long-lived owner process runs every turn for a `FOX_AGENT_HOME` (see [sessions](../agent/sessions-acp.md)). `/reload` reloads it in place |
+| `ownerDaemon`         | —        | **Retired.** Turns always run on the long-lived owner daemon (one per `FOX_AGENT_HOME`); the key is still accepted so an old config does not warn, and its value is ignored |
 | `[lsp.<name>]`        | —        | Extra language servers beyond the three built in                                                                                              |
+| `[gateway]`           | —        | Web UI hosted inside the owner daemon: `port`, `hostname`, `autoStart`, `authToken`, `uiDir`. **Global config only** — a project file cannot bind a socket (see [CLI › Gateway](../reference/cli.md#gateway-gateway)) |
 
 ### Extensions
 

@@ -159,7 +159,7 @@ delete.
 ### A session is listed but opens empty
 
 Something removed the session's `.db` without its `index.db` row. Use
-`/delete <id> yes` (or `deleteSession` from the SDK) instead of deleting the file:
+`/delete <id> yes` (or ACP `session/delete`) instead of deleting the file:
 that removes both halves.
 
 ### Disk usage keeps climbing

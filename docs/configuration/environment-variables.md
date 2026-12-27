@@ -33,7 +33,7 @@ These are also honored as **fallbacks** when the `FOX_AGENT_*` form is unset:
 | `FOX_AGENT_COMPACT_CTX_ONLY_AT` | Fraction at which every tool except `ctx` is disabled (default `0.9`)                              |
 | `FOX_AGENT_REQUEST_TIMEOUT_MS`  | Time without progress before a request is aborted (default `120000`, `0` disables)                 |
 | `FOX_AGENT_TOOL_OUTPUT_CAP`     | Per-tool-result character cap (default `30000`, minimum `1000`)                                    |
-| `FOX_AGENT_READ_CAP`            | `read`'s ceiling before it refuses and asks for `offset`/`limit` (default `50000`, minimum `1000`) |
+| `FOX_AGENT_READ_CAP`            | Soft per-`read` budget when the call passes no `limit` (default `50000`, minimum `1000`); an explicit `limit` is honoured exactly |
 | `FOX_AGENT_SEARCH_LIMIT`        | Default `glob`/`grep` result cap (default `500`)                                                   |
 | `FOX_AGENT_SEARCH_HIDDEN`       | `1`/`true`/`yes`/`on` makes `glob`/`grep` include dotfiles                                         |
 | `FOX_AGENT_MEDIA_WEBP`          | `0`/`false`/`no`/`off` stops attachments being re-encoded to WebP for the request (default on)     |

@@ -9,15 +9,20 @@ tags:
 
 ```
 src/
-  core/       config cascade (TOML), on-disk paths, structured errors, event vocabulary
+  core/       config cascade (TOML), on-disk paths, structured errors, event vocabulary, trust gate
   store/      per-session sqlite (messages/ops/refs/kv), session index, forks, prune
   context/    view projection + pairing repair, rendering, budgets
   loop/       turn manager (retries, parallel tools, step caps), static system prompt + per-step runtime tail
   providers/  openai-compatible + openai-responses + anthropic (cache_control) + google, models.dev catalog
   acp/        ACP server (fox --acp), ACP client (drives other agents), event mapping
   lsp/        language server pool, frame codec, diagnostic formatting
-  tools/      builtins + MCP bridge + registry
-  plugins/    plugin loader + the public FoxPlugin/PluginHooks types + bundled plugins
+  mcp/        MCP client + the shared pool hosted by the owner daemon
+  tools/      builtins + registry (bundled-plugin tools live under plugins/bundled/)
+  owner/      the owner daemon: one process per FOX_AGENT_HOME owns every turn (client, route, daemon, config, inflight)
+  cli/        flag parsing, subcommand table, error hints
+  skills/     SKILL.md discovery + frontmatter parsing
+  view/       transcript view model shared by TUI, gateway and ACP
+  plugins/    plugin loader + the public FoxPlugin/PluginHooks types + bundled plugins (bundled.ts, bundled/*.ts)
   gateway/    web gateway hosted INSIDE the owner daemon (server.ts, engine.ts, transcript.ts, wizard.ts, assets/)
   tui/        ANSI renderer + app
   sdk.ts      library entry (createAgent)
@@ -65,7 +70,7 @@ see [Plugins](../plugins/index.md#hooks-are-additive-by-design).
 A single binary compiled straight from source, no `dist` intermediates:
 
 ```bash
-bun run build      # bun build --compile --bytecode --minify src/cli.ts
+bun run build      # build.ts: bun build --compile --bytecode --minify + trim
 bun run typecheck  # bun check --no-pretty; must be clean
 bun test           # full suite; must be 0 fail
 ```

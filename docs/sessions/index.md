@@ -12,10 +12,13 @@ database**, so it can be copied, deleted or corrupted without touching any other
 $FOX_AGENT_HOME (default ~/.local/share/fox-agent)
   index.db              session list (id, cwd, model, title, timestamps)
   sessions/<id>.db      messages + view ops + refs + usage + kv for one session
-  owner.sock            the session owner daemon's socket (created with ownerDaemon on, the default)
+  owner.sock            the owner daemon's socket — one owner process per FOX_AGENT_HOME owns every turn
   owner.reload          the owner's reload marker while it swaps binaries in place
+  inflight/             per-session marker for turns in flight (so a daemon reload resumes them)
+  trusted_dirs          directories confirmed through the trust gate
   pty/                  tmux pipe-pane output logs
   docs/                 agent docs materialized from the binary
+  models.dev.json       cached provider catalog (24h), plus endpoint-models/ per-endpoint model caches
 ```
 
 `index.db` holds only the session list and is rebuildable from `sessions/`. That
@@ -82,11 +85,16 @@ Every message carries a stable `[N]` marker.
 
 ## Compaction and pruning
 
-There is no automatic compaction. The agent compacts its own view with `ctx`,
-and it only **hides** messages, keeping their text in the log so `/undo` works.
-Two configurable rails keep that honest: `compactWarnAt` (default 0.8 of the
-window) puts a warning in the runtime header, and `compactCtxOnlyAt`
-(default 0.9) disables every tool except `ctx` until the window comes down.
+Compaction ships as the bundled `compaction` plugin. Past `compactWarnAt`
+(default 0.8 of the window) its `beforeContext` hook folds the oldest whole turns
+into one LLM-written summary node — a reversible `replace` + `delete` op pair, so
+nothing is destroyed and `/undo` restores the originals. `compactKeepTurns`
+(default 10) is how many recent turns stay verbatim. Past `compactCtxOnlyAt`
+(default 0.9) every tool except `ctx` is disabled until the window comes down,
+and the fold runs in a harder stage that keeps only the last couple of turns.
+
+`/compact [keepTurns]` runs the same fold on demand. `compaction = false` keeps
+the plugin loaded but inert; `disabledPlugins = ["compaction"]` removes it.
 
 `/prune` reclaims the disk that leaves behind:
 

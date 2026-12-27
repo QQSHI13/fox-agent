@@ -38,8 +38,8 @@ export default {
                                       // COPY of the registry at merge time, which is the
                                       // only way to WRAP (shadow) an existing tool
   hooks: {                            // additive patches only (see below)
-    onSessionStart, onTurnStart, beforeTool, afterTool,
-    beforeLLMCall, onTurnEnd, onSessionEnd,
+    onSessionStart, beforeInput, beforeContext, beforeLLMCall, afterLLMCall,
+    beforeTool, afterTool, onTurnStart, onTurnEnd, onSessionEnd,
   },
   providers: { myprovider: chatFn },  // custom providers; config `provider = "myprovider"` selects
   themes: { mytheme: {...} },         // TUI themes, selectable via /theme or theme = "mytheme"
@@ -54,9 +54,12 @@ export default {
 Lifecycle hooks:
 
 - `onSessionStart` — session metadata; a place to set up state.
+- `beforeInput` — before the user's message is stored; the one hook that can rewrite input (`text`) or refuse the turn (`abort`).
+- `beforeContext` — before the step's context is assembled; returns view ops (same primitives `ctx` uses) applied before projection, so a fold lands on this step. This is what the bundled `compaction` plugin uses; ops are undoable like any `ctx` edit.
 - `onTurnStart` / `onTurnEnd` — once per turn, before the first request and after the loop ends (any outcome).
 - `beforeTool` / `afterTool` — around each tool call. `afterTool` runs **between the tool and the transcript write**, so its patched text is the only version in the system.
 - `beforeLLMCall` — inspect/patch the outgoing request; may only **append** to the system prompt.
+- `afterLLMCall` — observe-only after the model responds for a step (reply text, tool calls, usage, finish reason). Cannot change the step; use it to record or react.
 - `onSessionEnd` — session going away (exit, switch, delete). Where the bundled `pty` plugin kills its tmux session and `repl` drops its scratchpad.
 
 Tool shape: `{ def: { name, description, parameters (JSON schema) }, run(args, ctx) → ToolResult | string }`. Return `ok(...)`/`fail("error: …")`; a throw is caught but loses the message the model needs.
@@ -132,7 +135,13 @@ A region that owns no signals still works: it paints once and stays put.
 
 ## Bundled plugins
 
-`pty`, `todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `cost`, `gateway`, the four API formats (`bundled:<format>`), the MCP bridge (`bundled:mcp`) and the provider set (`bundled:providers`). Same `FoxPlugin` shape and merge path, so `disabledPlugins = ["mcp"]` disconnects every MCP server, `["pty"]` kills the tmux shell, `["anthropic"]` makes that format unresolvable. Names accept short (`pty`) or full (`bundled:pty`).
+`pty`, `todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `cost`, `compaction`,
+`restart`, the four API formats (`bundled:<format>`), the MCP bridge
+(`bundled:mcp`) and the provider set (`bundled:providers`). Same `FoxPlugin`
+shape and merge path, so `disabledPlugins = ["mcp"]` disconnects every MCP
+server, `["pty"]` kills the tmux shell, `["anthropic"]` makes that format
+unresolvable. Names accept short (`pty`) or full (`bundled:pty`). The web gateway
+is not a plugin — it lives inside the owner daemon (`fox gateway`).
 
 ## UI mid-run
 

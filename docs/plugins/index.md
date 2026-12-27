@@ -171,10 +171,28 @@ const plugin: FoxPlugin = {
 
   // extra status-bar slots; `statusBar = "... mine ..."` shows them
   statusSegments: { mine: () => "ok" },
+
+  // TUI screen regions — a clipped plane you paint (see "TUI regions" below)
+  regions: { jobs: { z: 60, rect: [0, 2, 40, 6], paint(p) { /* ... */ } } },
+
+  // keys the plugin claims, consulted before the harness's own handling
+  keybindings: [{ key: "ctrl+g", description: "show jobs", run(ctx) { /* ... */ } }],
+
+  // this plugin's corner of the gateway's web surface, namespaced by `name`:
+  // methods (RPC), routes (HTTP, keyed by path segment), panels (sandboxed iframe)
+  gateway: {
+    methods: { status: () => ({ ok: true }) },        // client calls plugin.mine.status
+    routes: { "health": () => new Response("ok") },   // served at /plugin/mine/health
+    panels: { main: { title: "Mine", html: "<p>hi</p>" } },
+  },
 };
 
 export default plugin;
 ```
+
+A top-level CLI subcommand is also available to bundled/trusted plugins
+(`cliCommand: { name, description, run }`) — it is how `fox gateway` could have
+shipped as a plugin; a name colliding with a built-in never fires.
 
 The types (`FoxPlugin`, `PluginHooks`, `PluginCommand`, `McpServerConfig`,
 `ExternalAgentConfig`, and the context/patch types for each hook) are re-exported
@@ -224,15 +242,18 @@ step, and what the `tool_end` event reports are the same string.
 
 ## The lifecycle hooks
 
-| Hook             | Fires                                                    | Can                         |
-| ---------------- | -------------------------------------------------------- | --------------------------- |
-| `onSessionStart` | Once, on a session's first turn                          | Initialize state            |
-| `onTurnStart`    | Once per turn, after the user message is stored          | Prepare per-turn state      |
-| `beforeTool`     | Before each tool call                                    | Patch the call              |
-| `afterTool`      | After each tool, before the transcript write             | Patch the output text       |
-| `beforeLLMCall`  | Before each provider request                             | Append to the system prompt |
-| `onTurnEnd`      | Once per turn — any outcome, including errors and aborts | Clean up                    |
-| `onSessionEnd`   | Session going away: exit, session switch, or delete      | Release what you hold       |
+| Hook             | Fires                                                    | Can                          |
+| ---------------- | -------------------------------------------------------- | ---------------------------- |
+| `onSessionStart` | Once, on a session's first turn                          | Initialize state             |
+| `beforeInput`    | Before the user's message is stored                      | Rewrite the text, or abort the turn |
+| `onTurnStart`    | Once per turn, after the user message is stored          | Prepare per-turn state       |
+| `beforeTool`     | Before each tool call                                    | Patch the call (or veto it by supplying an output) |
+| `afterTool`      | After each tool, before the transcript write             | Patch the output text        |
+| `beforeContext`  | Before a step's context is assembled                     | Return view ops (compaction) — the only hook that changes what the model sees on THIS step |
+| `beforeLLMCall`  | Before each provider request                             | Append to the system prompt  |
+| `afterLLMCall`   | After the model replies for a step                       | Observe only (reply, calls, usage) |
+| `onTurnEnd`      | Once per turn — any outcome, including errors and aborts | Clean up                     |
+| `onSessionEnd`   | Session going away: exit, session switch, or delete      | Release what you hold        |
 
 `onSessionEnd` is the seam that makes bundled plugins ordinary: the `pty` plugin
 kills its tmux session there, and `repl` drops its scratchpad there. No special
@@ -300,10 +321,11 @@ wrong trade, since the model will pick whichever name it likes.
 ## Bundled plugins
 
 `pty`, `todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `cost`, `compaction`,
-`gateway` ship as plugins, as does each API format (`bundled:openai-compatible`,
+`restart` ship as plugins, as does each API format (`bundled:openai-compatible`,
 `bundled:openai-responses`, `bundled:anthropic`, `bundled:google`), the MCP bridge
 (`bundled:mcp`) and the provider set (`bundled:providers`) — same `FoxPlugin`
-shape, same merge path.
+shape, same merge path. The web gateway is not a plugin: it is built into the
+owner daemon (`fox gateway`).
 
 So a user plugin shadows a bundled capability, and `disabledPlugins` switches one
 off, exactly the way it does any other:
@@ -321,6 +343,50 @@ optionally masked) and `wizard` (a multi-step mix of both). It exists only on
 interactive hosts — check for it, and treat an `undefined` answer as "the user
 cancelled". The same bridge backs the built-in [`question`](../tools/question.md)
 tool.
+
+## TUI regions
+
+A plugin can own a band of the screen: `regions: { name: { z, rect, paint } }`.
+The plane is clip-rect bounded, so a buggy painter cannot scribble outside
+`rect`.
+
+`paint(p)` is **pull-based**: it is a pure function of the state it reads. It
+runs once at registration and again whenever a `regionSignal` it read during the
+last run changed. The plane is cleared before every call, so draw the region's
+whole contents, not a delta.
+
+Create state with `regionSignal` in module scope and read it inside `paint` —
+reading subscribes, there is no dependency list to keep in sync.
+
+```ts
+import { regionSignal } from "fox-agent/sdk";
+
+const jobs = regionSignal(0); // module scope: a signal made inside paint is a fresh one each run
+
+const plugin = {
+  name: "mine",
+  regions: {
+    jobs: {
+      z: 60,
+      rect: [0, 2, 40, 6],
+      paint(p) {
+        p.text(1, 0, `jobs: ${jobs()}`, S.text); // reading jobs() subscribes
+        const lines = p.wrap(summary, p.w - 2, { reserve: 2, keepLeadSpaces: true });
+        lines.forEach((line, i) => p.text(2, 1 + i, line, S.text));
+      },
+    },
+  },
+};
+
+jobs(jobs() + 1); // from a tool, a hook, a timer — repaints next frame
+```
+
+`paint` receives a `TuiRegionPlane` with the primitives the built-in regions
+use — `text`, `fillRow`, `restyle`, `w`/`h`, `contentW` (the transcript's usable
+width, minus the scrollbar), `dockTop` (the first row the input dock occupies —
+anchor bottom panels there instead of `h - 1 - boxH`), and `wrap`, the TUI's own
+wrapper. Reading `p.w`/`p.h` subscribes the region to resizes. Returning
+`false` does not hide a region — just don't draw.
 
 ## Managing plugins
 

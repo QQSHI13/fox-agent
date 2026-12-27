@@ -11,7 +11,7 @@ The model reaches the machine through tools. Two facts shape the whole set:
   other tool is a convenience for doing the same thing _precisely_, not a sandbox
   boundary. Read the [security model](../architecture/security.md).
 - **Most of them are plugins.** `pty`, `todo`, `fetch`, `repl`, `task`, `lsp`,
-  `question` and `cost` ship as bundled plugins through the same merge path a
+  `question` and `mcp` ship as bundled plugins through the same merge path a
   third-party module gets. That means each can be shadowed by name or switched
   off with `disabledPlugins`, and none of them has a private path into the loop.
 
@@ -42,12 +42,15 @@ These are the harness itself (`src/tools/index.ts` → `baseRegistry`):
 | [`question`](question.md) | `bundled:question` | Ask the user a structured question mid-run and wait                            |
 | [`mcp`](mcp.md)           | `bundled:mcp`      | Tools from every configured MCP server                                         |
 
-`cost` is also a bundled plugin that contributes no tool: it adds a slash
-command plus a status segment. The web gateway is built into the owner daemon
-(`fox gateway` is a built-in command that starts its listener).
+Three bundled plugins contribute no tool. `cost` adds a `/cost` command plus a
+status segment; `compaction` adds a `beforeContext` hook (auto-fold older turns
+into a reversible summary, see [ctx](ctx.md#auto-compaction-reversible-and-still-the-agents))
+and `/compact`; `restart` adds `/restart`. The web gateway is built into the owner
+daemon (`fox gateway` is a built-in command that starts its listener).
 
-Every name above is what `disabledPlugins` takes, with or without the
-`bundled:` prefix.
+Every name above — plus `compaction`, `restart` and the four provider formats
+(`openai-compatible`, `openai-responses`, `anthropic`, `google`) — is what
+`disabledPlugins` takes, with or without the `bundled:` prefix.
 
 ## Path resolution
 
@@ -72,8 +75,9 @@ Two config keys bound tool output, because a runaway command can otherwise
 consume the context window in one step:
 
 - `toolOutputCap` (default 30 000 chars) — per-result cap across tools.
-- `readCap` (default 50 000 chars) — `read` refuses larger files and asks for
-  `offset`/`limit` instead of silently truncating.
+- `readCap` (default 50 000 chars) — the soft budget for a `read` with no
+  explicit `limit`; the note says how far it got and how to continue. An explicit
+  `limit` is honoured exactly, and `full: true` bypasses every budget.
 
 A third key bounds what you and the model _read_ without touching what a tool
 may produce:

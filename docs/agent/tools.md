@@ -10,13 +10,18 @@ are bundled plugins**, so each can be shadowed or switched off with
 Core (`src/tools/index.ts` → `baseRegistry`): `read`, `write`, `edit`, `glob`,
 `grep`, `exec`, `ctx`.
 
-Bundled plugins (`src/plugins/bundled.ts`): `pty`, `todo`, `fetch`, `repl`,
-`task`, `question`, `lsp`, `mcp` (bridge), `cost` (no tool, one command + status
-segment), `gateway` (no tool, a subcommand).
+Bundled plugins (`src/plugins/bundled.ts` + `src/plugins/bundled/*.ts`): `pty`,
+`todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `mcp` (bridge), `cost` (no
+tool — one `/cost` command + status segment), `compaction` (no tool — a
+`beforeContext` hook that auto-folds old turns, plus `/compact`), `restart` (no
+tool — `/restart`), the four provider formats (`bundled:openai-compatible` …),
+and `bundled:providers`. `gateway` is NOT a plugin: it is built into the owner
+daemon (`fox gateway`).
 
 Plugin names to disable: `pty`, `todo`, `fetch`, `repl`, `task`, `question`, `lsp`,
-`mcp`, `cost`, `gateway`, and the provider formats `openai-compatible`,
-`openai-responses`, `anthropic`, `google`. Short or `bundled:`-prefixed both work.
+`mcp`, `cost`, `compaction`, `restart`, and the provider formats
+`openai-compatible`, `openai-responses`, `anthropic`, `google`. Short or
+`bundled:`-prefixed both work.
 
 ## Paths and cwd
 
@@ -29,8 +34,11 @@ are changing them.
 ## Per-tool notes worth knowing before you edit one
 
 - **`read`** — line-numbered output is load-bearing: `edit`'s exact-match anchors
-  depend on it. Files over `readCap` are refused, not truncated. Media attaches
-  only if the model accepts that kind (`modelAcceptsMedia`).
+  depend on it. `readCap` (default 50000) is a **soft** budget applied only when
+  the call passes no `limit` (`min(readCap, toolOutputCap)`, and the note says
+  `soft budget`); an explicit `limit` is honoured exactly, `full: true` bypasses
+  everything, and the hard ceiling is the 10 MB size check. Media attaches only
+  if the model accepts that kind (`modelAcceptsMedia`).
 - **`edit`** — whitespace-tolerant fallback match; `edits[]` applies in order.
   Requires a **unique** match unless `replaceAll`; failure must name the anchor.
 - **`write`** and **`edit`** both report post-edit diagnostics in the result.
@@ -52,6 +60,12 @@ are changing them.
   to decide itself. Never blocks on an answer that cannot come.
 - **`fetch`** — refuses loopback/private/link-local/metadata, re-checks **every**
   redirect hop, caps bodies mid-stream. `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` overrides.
+- **`compaction`** — `beforeContext` hook: past `compactWarnAt` (warn) or
+  `compactCtxOnlyAt` (ctxOnly) it folds the oldest whole turns into one LLM
+  summary node via a reversible `replace` + `delete` ops pair; the raw log is
+  untouched so `/undo` restores it. `compaction = false` keeps the plugin loaded
+  but inert; `compactKeepTurns` (default 10) is how many recent turns stay
+  verbatim in the warn stage (the hard ctxOnly stage keeps 2).
 
 ## Adding a tool
 

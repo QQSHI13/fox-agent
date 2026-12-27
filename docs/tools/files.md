@@ -10,11 +10,17 @@ tags:
 Returns line-numbered text (`n: line`), which is what makes `edit`'s exact-match
 anchors reliable.
 
-- `offset` / `limit` page through a large file. A listing cut short by
-  `limit` (or by the internal 2000-line guard) says so and names the `offset`
-  to continue from, rather than reading as the complete file.
-- Files above `readCap` (default 50 000 chars) are refused with a pointer to
-  `offset`/`limit` rather than truncated silently.
+- `offset` / `limit` page through a large file. An explicit `limit` is honoured
+  **exactly** — even above the configured caps — so a caller-sized window is
+  never re-capped. A listing cut short says so and names the `offset` to continue
+  from, rather than reading as the complete file.
+- With no `limit`, `readCap` (default 50 000 chars) is a **soft** budget: the
+  output stops before exceeding `min(readCap, toolOutputCap)` and the note reads
+  `… truncated at line N of M total — soft budget; re-read with full:true or a
+  smaller limit`.
+- `full: true` reads the whole file regardless of every cap and guard.
+- The hard ceiling is a size check: a file over 10 MB is refused with a pointer
+  to `exec` for slicing, not truncated silently.
 - Images, audio and video are attached as **media** when the active model accepts
   that kind — Gemini takes all three, the GPT and Claude families take images.
   Otherwise the tool says so plainly.

@@ -43,10 +43,11 @@ compaction = true                      # bundled plugin: auto-fold older turns i
 compactKeepTurns = 10                  # recent turns kept verbatim when compaction folds the rest
 # compactModel = "..."                 # model for the summary call (defaults to the session model)
 toolOutputCap = 30000                  # per-tool-result character cap
-readCap = 50000                        # `read` ceiling before it demands offset/limit
+readCap = 50000                        # soft per-`read` budget when the call passes no limit
 toolPresentationCap = 60000            # chars of a result the VIEW shows (0 = never)
 searchLimit = 500                      # default glob/grep result cap (a call's own limit wins)
 searchHidden = false                   # include dotfiles in glob/grep
+mediaWebp = true                       # re-encode PNG/JPEG attachments to WebP on the wire only
 sessionListLimit = 0                   # rows `fox ls` / the picker list (0 = all)
 mcpSharedPool = true                   # share MCP children via the daemon instead of per-turn spawns
 acpHistory = "full"                    # session/load replay: "full" | "last" | <trailing node count>
@@ -77,6 +78,12 @@ command = "..."                        # spawn an ACP child
 ```
 
 There is no `[plugins]` table — `plugins` is a plain array of paths.
+
+`[gateway]` (`port`, `hostname`, `autoStart`, `authToken`, `uiDir`) is global-only
+too: a project `fox-agent.toml` cannot bind a socket (ignored with a warning).
+
+`ownerDaemon` is retired — turns always run on the owner daemon. Kept in
+`KNOWN_KEYS` so an old config does not warn; the value is ignored.
 
 ## Skills
 
@@ -119,7 +126,7 @@ injection surface `[mcpServers.*]` is gated for. In an untrusted directory the
 entry is ignored with a warning.
 
 Malformed YAML, an unreadable file, a missing directory and two skills sharing a
-a name are all warnings, never fatal — a broken skill must not stop a turn.
+name are all warnings, never fatal — a broken skill must not stop a turn.
 
 ## Trust
 
@@ -127,7 +134,7 @@ On interactive TUI start the working directory is confirmed (`y`/`n`/`c`, one ke
 
 ## Environment variables
 
-`FOX_AGENT_MODEL`, `FOX_AGENT_BASE_URL`, `FOX_AGENT_API_KEY`, `FOX_AGENT_PROVIDER`, `FOX_AGENT_MAX_STEPS`, `FOX_AGENT_COMPACT_WARN_AT`, `FOX_AGENT_COMPACT_CTX_ONLY_AT`, `FOX_AGENT_RETRY_LIMIT`, `FOX_AGENT_REQUEST_TIMEOUT_MS`, `FOX_AGENT_TOOL_OUTPUT_CAP`, `FOX_AGENT_READ_CAP`, `FOX_AGENT_SEARCH_LIMIT`, `FOX_AGENT_SEARCH_HIDDEN`, `FOX_AGENT_THEME`, `FOX_AGENT_REASONING_EFFORT`, `FOX_AGENT_DIAGNOSTICS`, `FOX_AGENT_HOME` (state dir, default `~/.local/share/fox-agent`), `FOX_AGENT_CONFIG` (override global config path — tests/sandboxes), `FOX_AGENT_TRACE`, `FOX_AGENT_FRAMEPROFILE`, `FOX_AGENT_NO_TRUST_CHECK`, `FOX_AGENT_NO_RESUME_HINT`, `FOX_AGENT_MODELS_OFFLINE`, `FOX_AGENT_MODELS_CACHE`, `FOX_AGENT_ANTHROPIC_CACHE`, `FOX_AGENT_ALLOW_PRIVATE_FETCH`, `FOX_AGENT_DELEGATION_DEPTH` (harness-set).
+`FOX_AGENT_MODEL`, `FOX_AGENT_BASE_URL`, `FOX_AGENT_API_KEY`, `FOX_AGENT_PROVIDER`, `FOX_AGENT_MAX_STEPS`, `FOX_AGENT_COMPACT_WARN_AT`, `FOX_AGENT_COMPACT_CTX_ONLY_AT`, `FOX_AGENT_RETRY_LIMIT`, `FOX_AGENT_REQUEST_TIMEOUT_MS`, `FOX_AGENT_TOOL_OUTPUT_CAP`, `FOX_AGENT_READ_CAP`, `FOX_AGENT_SEARCH_LIMIT`, `FOX_AGENT_SEARCH_HIDDEN`, `FOX_AGENT_MEDIA_WEBP`, `FOX_AGENT_THEME`, `FOX_AGENT_REASONING_EFFORT`, `FOX_AGENT_DIAGNOSTICS`, `FOX_AGENT_HOME` (state dir, default `~/.local/share/fox-agent`), `FOX_AGENT_CONFIG` (override global config path — tests/sandboxes), `FOX_AGENT_TRACE`, `FOX_AGENT_FRAMEPROFILE`, `FOX_AGENT_NO_TRUST_CHECK`, `FOX_AGENT_NO_RESUME_HINT`, `FOX_AGENT_MODELS_OFFLINE`, `FOX_AGENT_MODELS_CACHE`, `FOX_AGENT_ANTHROPIC_CACHE`, `FOX_AGENT_ALLOW_PRIVATE_FETCH`, `FOX_AGENT_DELEGATION_DEPTH` (harness-set).
 
 `OPENAI_BASE_URL`/`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`GEMINI_API_KEY`/`GOOGLE_API_KEY` are honored as fallbacks.
 

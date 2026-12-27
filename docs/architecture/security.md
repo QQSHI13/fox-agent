@@ -45,7 +45,8 @@ One SQLite file per session under `FOX_AGENT_HOME`, containing full transcripts
 and tool output. `pty/` additionally holds raw shell output logs.
 
 Delete a session with `/delete <id> yes` in the TUI or ACP `session/delete`
-(`deleteSession` in the SDK), which removes the file _and_ its `index.db` row.
+(both call `deleteSession` in `src/store/db.ts`), which removes the file _and_ its
+`index.db` row.
 Removing only the file leaves it listed as an empty session. See
 [Sessions](../sessions/index.md#privacy).
 

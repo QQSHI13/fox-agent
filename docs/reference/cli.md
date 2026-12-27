@@ -66,7 +66,7 @@ and where the full list lives — never a silent ignore.
 | `fox mini`                                   | Plain streaming REPL — no TUI, no markdown                                                                        |
 | `fox json`                                   | Same as `--json`: NDJSON events                                                                                   |
 | `fox acp`                                    | Same as `--acp`                                                                                                   |
-| `fox gateway [--port N] [--open]`            | Start the web UI **inside the owner daemon** (stays running after the command exits); `--status` / `--stop` manage it |
+| `fox gateway [--port N] [--hostname H] [--open]` | Start the web UI **inside the owner daemon** (stays running after the command exits); `--status` / `--stop` manage it |
 
 `export`, `import` and `share` also exist as slash commands inside a session, and
 both spellings go through the same implementation.
@@ -130,8 +130,10 @@ in a session and the list on this page cannot disagree.
 | `/undo`                  | Revert the last view op                              |
 | `/view`                  | Preview the visible nodes with role and preview text |
 | `/prune [compact] [yes]` | Reclaim the disk hidden context leaves behind        |
-| `/todo`, `/todos`        | The agent's current task list                        |
-| `/usage`, `/cost`        | Token totals and spend                               |
+| `/todo`, `/todos`        | The agent's current task list                       |
+| `/usage`                 | Token totals and budget                             |
+| `/mcp [server]`          | MCP server health: state, tool count, last error    |
+| `/redo`                  | Redo a context edit you undid                       |
 
 ### Configuration
 
@@ -151,6 +153,9 @@ in a session and the list on this page cannot disagree.
 `/settings` keys because each opens a chooser. `/model` applies to the current
 session only; `/theme` and `/thinking` save globally.
 
+Bundled plugins contribute commands too — `/cost`, `/compact`, `/restart` — and
+`/help` prints them in a separate `plugin commands:` section. Disabling the
+plugin (`disabledPlugins`) removes its command.
 
 ## `/settings` keys
 
@@ -168,13 +173,14 @@ session only; `/theme` and `/thinking` save globally.
 | `toolPresentationCap` | `60000`                  | `>= 0`; `0` = never truncate          |
 | `searchLimit`         | `500`                    | `>= 1`                                |
 | `searchHidden`        | `false`                  | bool                                  |
+| `mediaWebp`           | `true`                   | bool                                  |
 | `sessionListLimit`    | `0`                      | `>= 0`; `0` = every session           |
 | `tuiCollapsedChars`   | `240`                    | `>= 40`                               |
 | `tuiKeptChars`        | `4000`                   | `>= 200`                              |
 | `tuiScrollStep`       | `2`                      | `1`–`40`                              |
 | `tuiScrollbar`        | `true`                   | bool                                  |
 | `tuiFrameMs`          | `16`                     | `8`–`250`                             |
-| `statusBar`           | `cwd provider model ctx` | space-separated segment names         |
+| `statusBar`           | `cwd provider model ctx cost` | space-separated segment names    |
 | `contextMarkers`      | `true`                   | bool                                  |
 | `diagnostics`         | `true`                   | bool                                  |
 | `acpHistory`          | `full`                   | `full`, `last`, or a positive integer |
@@ -185,9 +191,9 @@ session only; `/theme` and `/thinking` save globally.
 /settings compactWarnAt=      # reset to the default
 ```
 
-`statusBar` actually accepts `cwd provider model ctx readOnly` plus any segment a
-plugin registers through `statusSegments`. The `cost` segment comes from the
-bundled cost plugin.
+`statusBar` accepts `cwd provider model ctx cost` plus any segment a plugin
+registers through `statusSegments`. (`cost` comes from the bundled cost plugin;
+disable the plugin and the segment disappears.)
 
 ## Exit codes
 
