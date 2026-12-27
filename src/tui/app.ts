@@ -2452,7 +2452,14 @@ export async function startTui(
           if (typeof msg.turnId === "string" && msg.turnId === ownTurnId)
             return;
           const ev = msg.event as AgentEvent;
-          if (!broadcastTurnId) {
+          // `broadcastTurnId === null` means "no broadcast turn is being
+          // rendered" — NOT falsiness. The daemon's host sink publishes
+          // steered-turn events without a turnId, so this is set to ""; a
+          // truthiness test then re-opened beginTurnRender() on EVERY chunk,
+          // and each call clears liveThink/liveTools/trMd — the transcript
+          // came in un-assembled blocks until the turn ended and refresh()
+          // rebuilt it from the store.
+          if (broadcastTurnId === null) {
             broadcastTurnId = typeof msg.turnId === "string" ? msg.turnId : "";
             bumpCmdOut(); // the steering float disappears as the text is claimed
             beginTurnRender(ev.type === "user" ? ev.text : "");
@@ -2465,7 +2472,7 @@ export async function startTui(
         } else if (msg.type === "turn_end") {
           if (typeof msg.turnId === "string" && msg.turnId === ownTurnId)
             return;
-          if (broadcastTurnId) {
+          if (broadcastTurnId !== null) {
             broadcastTurnId = null;
             endTurnRender(msg.reason === "aborted");
           }
