@@ -814,6 +814,79 @@ describe("subscribeSession", () => {
     }
   }, 60_000);
 
+  test("a steered turn broadcasts with a turnId and ends with turn_end", async () => {
+    // Regression: a turn core dispatches from the steer queue (no client-asked
+    // turnId) used to broadcast events with NO turnId and never publish
+    // turn_end. The TUI's broadcast renderer keyed "am I already rendering this
+    // turn?" on falsiness, so `""` re-ran beginTurnRender on every chunk and
+    // the transcript arrived as un-assembled blocks; and a turn that threw
+    // before `done` left subscribers stuck in "rendering".
+    const fake = startFakeProvider("text");
+    try {
+      await startOwner();
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model");
+      const {
+        subscribeSession,
+        attachRemote,
+        steerRemote,
+        closeOwner,
+      } = await import("../src/owner/client.ts");
+      const provider = {
+        baseUrl: fake.baseUrl,
+        apiKey: "test",
+        model: "test-model",
+        provider: "openai-compatible",
+      };
+
+      const eventTurnIds: unknown[] = [];
+      let sawDone = false;
+      let endTurnId: unknown = null;
+      const off = await subscribeSession(
+        session.id,
+        (msg) => {
+          if (msg.type === "event") {
+            eventTurnIds.push(msg.turnId);
+            if ((msg.event as { type?: string }).type === "done")
+              sawDone = true;
+          } else if (msg.type === "turn_end") endTurnId = msg.turnId;
+        },
+        sockPath,
+      );
+
+      // attach a host so the daemon's steer queue dispatches a turn of its own
+      expect(await attachRemote(session.id, provider, undefined, sockPath)).toBe(
+        true,
+      );
+      expect(await steerRemote(session.id, "a steered message", sockPath)).toBe(
+        true,
+      );
+
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline && endTurnId === null) await Bun.sleep(25);
+
+      // every broadcast event carried the same non-empty turn id...
+      expect(eventTurnIds.length).toBeGreaterThan(0);
+      const ids = new Set(eventTurnIds);
+      expect(ids.size).toBe(1);
+      const [turnId] = [...ids];
+      expect(typeof turnId).toBe("string");
+      expect((turnId as string).length).toBeGreaterThan(0);
+      expect(sawDone).toBe(true);
+      // ...and the turn ENDED with turn_end carrying that same id
+      expect(endTurnId).toBe(turnId);
+
+      off();
+      closeOwner();
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
   test("subscribing seeds the live state, and changes are pushed (no polling)", async () => {
     await startOwner();
     process.env.FOX_AGENT_HOME = home;

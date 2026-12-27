@@ -46,6 +46,7 @@ import { sessionTeardown } from "../tools/index.ts";
 import { getSession } from "../store/db.ts";
 import type { Config } from "../core/config.ts";
 import type { MediaPart, ProviderConfig } from "../providers/types.ts";
+import type { AgentEvent } from "../core/events.ts";
 import { createDaemonConfig } from "./config.ts";
 
 /** argv flag that starts the owner daemon. Defined in core/restart.ts (where
@@ -218,6 +219,36 @@ export async function runOwnerDaemon(
   /** Push "a turn started/ended on this session" to every subscribed window. */
   const pushRunning = (sessionId: string, running: boolean) =>
     publish(sessionId, { type: "running", running });
+
+  /**
+   * The turn bridge for a host-sink turn — one core dispatched from the steer
+   * queue (a steered message, a landed background result), so there is no
+   * client-requested turnId to carry. Subscribers still need one: every
+   * broadcast consumer keys its live render on the id, and the TUI in
+   * particular treated a missing id as "same turn as whatever was already
+   * rendering" (a `""` sentinel), which re-ran beginTurnRender on every chunk —
+   * the transcript arrived as un-assembled blocks until the turn ended.
+   *
+   * The host's sink, onTurnStart and onTurnEnd are called by core around one
+   * dispatch, so minting here gives the whole turn one stable id AND guarantees
+   * a `turn_end` terminator even when the turn throws before emitting `done`
+   * (steer.ts's catch path requeues and calls onTurnEnd("error") — without a
+   * terminator a subscriber stayed stuck in "rendering" until the next turn).
+   */
+  function hostTurnBridge(sessionId: string) {
+    let turnId = "";
+    return {
+      next() {
+        turnId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      },
+      sink(ev: AgentEvent) {
+        publish(sessionId, { type: "event", turnId, event: ev });
+      },
+      end(reason: string) {
+        publish(sessionId, { type: "turn_end", turnId, reason });
+      },
+    };
+  }
 
   /**
    * One queued turn request. A second request for a busy session is NOT
@@ -611,6 +642,7 @@ export async function runOwnerDaemon(
           // steered turn started by core is visible to ALL windows on the session.
           const provider = msg.provider as ProviderConfig | undefined;
           if (!provider) throw new Error("attach requires provider");
+          const bridge = hostTurnBridge(sessionId);
           const host: SessionHost = {
             provider: () => provider,
             config: () => msg.config as Config | undefined,
@@ -618,14 +650,16 @@ export async function runOwnerDaemon(
               ? (msg.excludeTools as string[])
               : undefined,
             ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
-            sink: (ev) => publish(sessionId, { type: "event", event: ev }),
+            sink: (ev) => bridge.sink(ev),
             // A steered turn started by core counts toward the reload drain
             // exactly like one a client asked for.
             onTurnStart: () => {
+              bridge.next();
               activeTurns++;
               pushRunning(sessionId, true);
             },
-            onTurnEnd: () => {
+            onTurnEnd: (reason) => {
+              bridge.end(reason);
               activeTurns--;
               pushRunning(sessionId, false);
               pumpQueue(sessionId);
