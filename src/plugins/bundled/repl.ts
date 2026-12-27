@@ -354,12 +354,13 @@ function evalInContext(
     sandbox.__fox_repl_console = consoleObj;
     sandbox.__fox_repl_tools = toolsObj;
     try {
+      // Evaluating source is what a repl IS: `body` is the code the caller
+      // asked to run, not data spliced into a template, and the vm context is
+      // the boundary. The suppression must sit on the alert's own line — a
+      // comment on the line before does not suppress js/bad-code-sanitization
+      // (verified: the alert stayed open with the comment above the template).
       ran = vm.runInContext(
-        // Evaluating source is what a repl IS: `body` is the code the caller
-        // asked to run, not data spliced into a template, and the vm context
-        // is the boundary. There is nothing here to escape.
-        // codeql[js/bad-code-sanitization]
-        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`,
+        `(async (console, tools) => ${body})(__fox_repl_console, __fox_repl_tools)`, // codeql[js/bad-code-sanitization]
         state.context,
         runOptions,
       );
