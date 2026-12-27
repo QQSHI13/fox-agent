@@ -16,7 +16,7 @@ copyright: Copyright &copy; 2026 QQ — Apache-2.0
 # A one-keystroke route from the site to the thing the site is about.
 announce:
   text: fox-agent 0.8.0 is out — install with one command.
-  link: getting-started/install.md
+  link: getting-started/install/
   link_text: get it
   icon: material/rocket-launch-outline
 

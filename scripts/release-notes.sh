@@ -95,8 +95,8 @@ fi
 [ -n "$PREV_TAG" ] && NOTES+="**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${TIP}"$'\n'
 
 if [ "$CHECK" = 1 ]; then
-  # Every deduped subject must land in the notes exactly once. A changelog that
-  # silently drops commits is a release bug nobody notices until they diff tags.
+  # NOTE: the check runs on the UNESCAPED notes (below), so the coverage
+  # assertions compare against the raw commit subjects.
   total=$(printf '%s\n' "$ROWS" | grep -c . || true)
   missing=0
   while IFS=$'\t' read -r _area subj; do
@@ -111,5 +111,14 @@ if [ "$CHECK" = 1 ]; then
   echo "subjects=${total} missing=${missing}"
   [ "$missing" -eq 0 ] || exit 1
 else
-  printf '%s' "$NOTES"
+  # Escape bare `@mentions` so GitHub cannot credit a stranger on the release
+  # page. A subject like `mentions: quoted @path` became a literal `@path`, which
+  # GitHub resolved to the user `path` — the v0.8.0 release therefore listed a
+  # contributor nobody had heard of (mentions_count=1). Backticks render it as
+  # code and kill the mention link. Done here, not in ROWS, so `--check` still
+  # compares against the raw subjects.
+  # Include a scoped-package `/pkg` tail: `@ai-sdk/openai` must be wrapped as a
+  # whole, or the `/openai` half is left outside the backticks. A trailing `*`
+  # (as in `@ai-sdk/*`) is part of the package glob, not the sentence.
+  printf '%s' "$NOTES" | sed -e 's/@\([A-Za-z0-9][A-Za-z0-9._-]*\(\/[A-Za-z0-9._*-]*\)\{0,1\}\)/`@\1`/g'
 fi
