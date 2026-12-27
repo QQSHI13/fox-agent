@@ -572,8 +572,23 @@ export async function runOwnerDaemon(
           return { ok: true, proto: OWNER_PROTO };
         }
 
-        if (method === "abort")
+        if (method === "abort") {
+          // Cancel queued turns for this session too, or a client that
+          // aborted while its turn sat behind a running one would still
+          // start later — and its `runTurnRemote` generator would hang
+          // waiting for a `turn_end` that already missed its abort.
+          const q = turnQueue.get(sessionId);
+          if (q?.length) {
+            turnQueue.delete(sessionId);
+            for (const p of q)
+              publish(
+                sessionId,
+                { type: "turn_end", turnId: p.turnId, reason: "aborted" },
+                p.conn,
+              );
+          }
           return { ok: owner.abortTurn(sessionId, "cancelled") };
+        }
 
         if (method === "steer") {
           owner.steer(sessionId, String(msg.text ?? ""));
