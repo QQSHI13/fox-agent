@@ -105,4 +105,56 @@ describe("endpoint /models cache", () => {
       server.stop(true);
     }
   });
+
+  // Regression: endpoints report input modalities as MIME types
+  // ("image/png") as often as plain kinds ("image"). The old
+  // `inputs.includes("image")` missed every MIME-typed record, so a
+  // vision-capable model read as text-only and refused image attachments.
+  test("MIME-typed modality inputs resolve to vision/audio/pdf", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: () =>
+        Response.json({
+          data: [
+            {
+              id: "mime-vision",
+              context_window: 200_000,
+              modalities: { input: ["text", "image/png", "image/jpeg"] },
+            },
+            {
+              id: "mime-audio",
+              context_window: 200_000,
+              modalities: { input: ["text", "audio/mpeg"] },
+            },
+            {
+              id: "plain-vision",
+              context_window: 200_000,
+              modalities: { input: ["text", "image"] },
+            },
+          ],
+        }),
+    });
+    try {
+      const base = `http://127.0.0.1:${server.port}/v1`;
+      const { refreshEndpointModels } =
+        await import("../src/providers/endpointmodels.ts");
+      expect(await refreshEndpointModels(base, "k")).toBe(true);
+      const { lookupModel, setActiveEndpoint } =
+        await import("../src/providers/models.ts");
+      setActiveEndpoint(base);
+      try {
+        expect(lookupModel("mime-vision").vision).toBe(true);
+        expect(lookupModel("mime-audio").audio).toBe(true);
+        expect(lookupModel("mime-audio").vision).toBe(false);
+        expect(lookupModel("plain-vision").vision).toBe(true);
+        // case-insensitive: an endpoint lists `MiniMax-M3`, a config row may
+        // say `minimax-m3` — an exact match silently fell back to the default
+        expect(lookupModel("MIME-VISION").contextWindow).toBe(200_000);
+      } finally {
+        setActiveEndpoint(null);
+      }
+    } finally {
+      server.stop(true);
+    }
+  });
 });

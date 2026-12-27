@@ -81,50 +81,54 @@ export function expandMentions(
   const media: MediaPart[] = [];
   let total = 0;
   let error: string | undefined;
-  const out = text.replace(/@(\S+)/g, (m, tok: string) => {
-    const p = droppedPath(tok, cwd);
-    if (!p) return m;
-    const mt = mediaTypeOf(p);
-    if (mt) {
-      if (error) return m;
-      const [kind, mimeType] = mt;
-      if (!modelAcceptsMediaKind(kind, model))
-        return (
-          (error = `error: ${p} is ${kind} (${mimeType}) and the current model (${model ?? "unknown"}) does not accept ${kind} input`),
-          m
-        );
+  // A quoted token (`@"my file.png"`) is the only way a path containing a space
+  // can be mentioned: the old `@(\S+)` split at the first space, so the token
+  // never resolved and the mention stayed inert with no explanation.
+  const out = text.replace(
+    /@(?:"([^"]+)"|'([^']+)'|(\S+))/g,
+    (m, dq?: string, sq?: string, bare?: string) => {
+      const tok = dq ?? sq ?? bare ?? "";
+      const p = droppedPath(tok, cwd);
+      if (!p) return m;
+      const mt = mediaTypeOf(p);
+      if (mt) {
+        if (error) return m;
+        const [kind, mimeType] = mt;
+        if (!modelAcceptsMediaKind(kind, model)) {
+          error = `error: ${p} is ${kind} (${mimeType}) and the current model (${model ?? "unknown"}) does not accept ${kind} input`;
+          return m;
+        }
+        let buf: Buffer;
+        try {
+          const st = statSync(p);
+          if (st.size > MAX_ATTACH_BYTES) {
+            error = `error: ${p} is ${kind} (${mimeType}, ${(st.size / 1e6).toFixed(1)}MB) — too large to attach (cap ${MAX_ATTACH_BYTES / 1e6}MB)`;
+            return m;
+          }
+          buf = readFileSync(p);
+        } catch (e) {
+          error = `error: cannot read ${p}: ${(e as Error).message}`;
+          return m;
+        }
+        media.push({
+          mimeType,
+          data: buf.toString("base64"),
+          filename: basename(p),
+        });
+        return m;
+      }
+      if (total >= MAX_TOTAL_BYTES) return m;
       let buf: Buffer;
       try {
-        const st = statSync(p);
-        if (st.size > MAX_ATTACH_BYTES)
-          return (
-            (error = `error: ${p} is ${kind} (${mimeType}, ${(st.size / 1e6).toFixed(1)}MB) — too large to attach (cap ${MAX_ATTACH_BYTES / 1e6}MB)`),
-            m
-          );
         buf = readFileSync(p);
-      } catch (e) {
-        return (
-          (error = `error: cannot read ${p}: ${(e as Error).message}`), m
-        );
+      } catch {
+        return m;
       }
-      media.push({
-        mimeType,
-        data: buf.toString("base64"),
-        filename: basename(p),
-      });
-      return m;
-    }
-    if (total >= MAX_TOTAL_BYTES) return m;
-    let buf: Buffer;
-    try {
-      buf = readFileSync(p);
-    } catch {
-      return m;
-    }
-    if (buf.length > MAX_FILE_BYTES || sniffBinary(buf)) return m;
-    total += buf.length;
-    files.push(p);
-    return `\n\n--- ${p} ---\n\`\`\`\n${buf.toString("utf8")}\n\`\`\`\n`;
-  });
+      if (buf.length > MAX_FILE_BYTES || sniffBinary(buf)) return m;
+      total += buf.length;
+      files.push(p);
+      return `\n\n--- ${p} ---\n\`\`\`\n${buf.toString("utf8")}\n\`\`\`\n`;
+    },
+  );
   return { text: out, files, media, error };
 }

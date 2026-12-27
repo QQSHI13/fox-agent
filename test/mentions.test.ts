@@ -95,4 +95,20 @@ describe("mentions", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // Regression: `@(\S+)` split a quoted mention at the first space, so a path
+  // containing one never resolved and the mention stayed silently inert.
+  test("a quoted @path with spaces resolves", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fox-mentions-"));
+    writeFileSync(join(dir, "my file.txt"), "hello spaced\n");
+    try {
+      const r = expandMentions('look at @"my file.txt" please', dir);
+      expect(r.files).toEqual([join(dir, "my file.txt")]);
+      expect(r.text).toContain("hello spaced");
+      const q = expandMentions("read @'my file.txt' now", dir);
+      expect(q.files).toEqual([join(dir, "my file.txt")]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -55,6 +55,39 @@ export function setActiveEndpoint(baseUrl: string | null | undefined): void {
   activeEndpoint = baseUrl ? baseUrl.replace(/\/$/, "") : null;
 }
 
+/**
+ * One input-modality token as a canonical kind. Endpoints report modalities in
+ * two dialects — plain kinds (`"image"`, what models.dev and most gateways
+ * emit) and MIME types (`"image/png"`, what kimi/mimo/opencode listings emit).
+ * A raw `includes("image")` misses every MIME-typed record, which is how a
+ * vision-capable model read as text-only and refused image attachments.
+ */
+export function modalityOf(
+  token: string,
+): "image" | "audio" | "video" | "pdf" | undefined {
+  const t = token.toLowerCase();
+  if (t.startsWith("image")) return "image";
+  if (t.startsWith("audio")) return "audio";
+  if (t.startsWith("video")) return "video";
+  if (t.startsWith("application/pdf") || t === "pdf") return "pdf";
+  return undefined;
+}
+
+/** Does an input list (either dialect) declare this kind of media? */
+function hasModality(inputs: string[] | undefined, kind: string): boolean {
+  return !!inputs?.some((t) => modalityOf(t) === kind);
+}
+
+/** A catalog-shaped record -> the capability half of ModelInfo. */
+function mediaFlags(inputs: string[] | undefined): Partial<ModelInfo> {
+  return {
+    vision: hasModality(inputs, "image"),
+    audio: hasModality(inputs, "audio"),
+    video: hasModality(inputs, "video"),
+    pdf: hasModality(inputs, "pdf"),
+  };
+}
+
 export function lookupModel(id: string): ModelInfo {
   // The user's own config wins first: it is the only source that can describe a
   // model no endpoint and no catalog knows about.
@@ -63,45 +96,41 @@ export function lookupModel(id: string): ModelInfo {
     return {
       contextWindow: c.contextWindow ?? UNKNOWN.contextWindow,
       maxOutput: c.maxOutput ?? UNKNOWN.maxOutput,
-      vision: c.input?.includes("image"),
-      audio: c.input?.includes("audio"),
-      video: c.input?.includes("video"),
-      pdf: c.input?.includes("pdf"),
+      ...mediaFlags(c.input),
       reasoning: c.reasoning,
     };
   }
   // The active endpoint's own /models listing outranks the catalog: endpoints
   // know what they serve TODAY (model swaps, gated variants), the catalog
-  // lags. An unknown id here just falls through to the catalog merge.
-  if (activeEndpoint) {
-    const fromCatalog = (cat: CatalogModel): ModelInfo => ({
-      contextWindow: cat.context ?? UNKNOWN.contextWindow,
-      maxOutput: cat.output ?? UNKNOWN.maxOutput,
-      vision: cat.inputs?.includes("image"),
-      audio: cat.inputs?.includes("audio"),
-      video: cat.inputs?.includes("video"),
-      pdf: cat.inputs?.includes("pdf"),
-      reasoning: cat.reasoning,
-    });
-    const ep = endpointModels(activeEndpoint)?.find((m) => m.id === id);
-    if (ep?.context) return fromCatalog(ep);
-  }
+  // lags. A field the endpoint does not report falls through to the catalog
+  // below — an endpoint that declares modalities but no context window still
+  // knows something the catalog may not.
+  // Case-insensitive like the catalog merge below: endpoints list `MiniMax-M3`
+  // while a config or session row may say `minimax-m3`, and an exact-string
+  // match silently fell through to the 131k default.
+  const ep = activeEndpoint
+    ? (() => {
+        const list = endpointModels(activeEndpoint);
+        return (
+          list?.find((m) => m.id === id) ??
+          list?.find((m) => m.id.toLowerCase() === id.toLowerCase())
+        );
+      })()
+    : undefined;
   // Exact figures from the models.dev catalog — the single source for model
   // facts. Nothing hardcodes a model here.
   const cat = lookupCatalogModel(id);
-  if (cat?.context) {
-    return {
-      contextWindow: cat.context,
-      maxOutput: cat.output ?? UNKNOWN.maxOutput,
-      vision: cat.inputs?.includes("image"),
-      audio: cat.inputs?.includes("audio"),
-      video: cat.inputs?.includes("video"),
-      pdf: cat.inputs?.includes("pdf"),
-      reasoning: cat.reasoning,
-    };
+  const context = ep?.context ?? cat?.context;
+  if (!context && !ep?.inputs && !cat?.context) {
+    // Unknown to every source: conservative defaults so budget checks stay safe.
+    return UNKNOWN;
   }
-  // Unknown to every source: conservative defaults so budget checks stay safe.
-  return UNKNOWN;
+  return {
+    contextWindow: context ?? UNKNOWN.contextWindow,
+    maxOutput: ep?.output ?? cat?.output ?? UNKNOWN.maxOutput,
+    ...mediaFlags(ep?.inputs ?? cat?.inputs),
+    reasoning: ep?.reasoning ?? cat?.reasoning,
+  };
 }
 
 /**

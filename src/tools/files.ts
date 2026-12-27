@@ -11,7 +11,6 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ToolDef } from "../providers/types.ts";
-import { lookupModel } from "../providers/models.ts";
 import type { ToolContext, ToolResult } from "../core/tool.ts";
 import { fail, ok } from "../core/tool.ts";
 import { sniffBinary } from "../core/fs.ts";
