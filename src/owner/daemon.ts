@@ -48,11 +48,16 @@ import type {
 import { createGatewayController } from "../gateway/server.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
-import { getSession } from "../store/db.ts";
+import { getSession, lastMessage } from "../store/db.ts";
 import type { Config } from "../core/config.ts";
 import type { MediaPart, ProviderConfig } from "../providers/types.ts";
 import type { AgentEvent } from "../core/events.ts";
-import { createDaemonConfig } from "./config.ts";
+import { createDaemonConfig, providerFromConfig } from "./config.ts";
+import {
+  clearInflight,
+  inflightTurns,
+  recordInflight,
+} from "./inflight.ts";
 
 /** argv flag that starts the owner daemon. Defined in core/restart.ts (where
  * `ownerDaemonArgv` builds the reload argv; defining it here would be a cycle)
@@ -376,6 +381,17 @@ export async function runOwnerDaemon(
       return;
     }
     const ctl = new AbortController();
+    // Durable marker: if this process dies or is reloaded mid-turn, the next
+    // daemon boot resumes the session as a continuation turn (see the resume
+    // sweep at the bottom of runOwnerDaemon). Cleared in the finally below, so
+    // a turn that ends normally leaves nothing behind.
+    recordInflight({
+      sessionId,
+      turnId,
+      text,
+      startedAt: Date.now(),
+      ...(typeof msg.source === "string" ? { source: msg.source } : {}),
+    });
     // The owner's abortTurn() reads this map; runTurnCore itself never
     // registers a controller — whoever starts a turn must.
     owner.adoptTurnController(sessionId, ctl);
@@ -439,6 +455,7 @@ export async function runOwnerDaemon(
         pending.conn,
       );
     } finally {
+      clearInflight(sessionId);
       activeTurns--;
       publish(
         sessionId,
@@ -743,13 +760,21 @@ export async function runOwnerDaemon(
             sink: (ev) => bridge.sink(ev),
             // A steered turn started by core counts toward the reload drain
             // exactly like one a client asked for.
-            onTurnStart: () => {
+            onTurnStart: (text) => {
               bridge.next();
+              recordInflight({
+                sessionId,
+                turnId: "host",
+                text,
+                startedAt: Date.now(),
+                source: "host",
+              });
               activeTurns++;
               pushRunning(sessionId, true);
             },
             onTurnEnd: (reason) => {
               bridge.end(reason);
+              clearInflight(sessionId);
               activeTurns--;
               pushRunning(sessionId, false);
               pumpQueue(sessionId);
@@ -932,13 +957,21 @@ export async function runOwnerDaemon(
       excludeTools: opts.excludeTools,
       ui: opts.ui,
       sink: (ev) => bridge.sink(ev),
-      onTurnStart: () => {
+      onTurnStart: (text) => {
         bridge.next();
+        recordInflight({
+          sessionId,
+          turnId: "host",
+          text,
+          startedAt: Date.now(),
+          source: "host",
+        });
         activeTurns++;
         pushRunning(sessionId, true);
       },
       onTurnEnd: (reason) => {
         bridge.end(reason);
+        clearInflight(sessionId);
         activeTurns--;
         pushRunning(sessionId, false);
         pumpQueue(sessionId);
@@ -1004,6 +1037,48 @@ export async function runOwnerDaemon(
       phase: "ready",
     });
   }
+
+  // A turn that was in flight when the previous daemon died (crash, execve
+  // reload, kill) left its marker on disk. Resume it as a continuation turn so
+  // the session keeps running until someone interrupts it or it finishes —
+  // the rows already appended are answered, and no user message is duplicated
+  // (a continuation starts from the last landed message, see runTurnCore).
+  const resumeInflight = () => {
+    for (const t of inflightTurns()) {
+      const session = getSession(t.sessionId);
+      const last = lastMessage(t.sessionId);
+      if (!session || !last || owner.turnRunning(t.sessionId)) {
+        if (!session || !last) clearInflight(t.sessionId);
+        continue;
+      }
+      // Resume as a CONTINUATION of the last landed message: the user text is
+      // already in the transcript, so a normal turn would append it twice. A
+      // continuation starts its step chain at that message and answers it.
+      //
+      // The provider/config come from the daemon's live config, with the
+      // session's own recorded model/provider applied — a resumed turn must
+      // hit the same endpoint the interrupted one did.
+      const baseConfig = cfg.configFor(session.cwd);
+      const sessionConfig = {
+        ...baseConfig,
+        model: session.model,
+        provider: session.provider ?? baseConfig.provider,
+      };
+      const pending: PendingTurn = {
+        turnId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+        msg: {
+          sessionId: t.sessionId,
+          text: "",
+          provider: providerFromConfig(sessionConfig),
+          config: sessionConfig,
+          continuationParentId: last.id,
+          source: t.source ?? "resume",
+        },
+      };
+      void startRemoteTurn(pending).catch(() => clearInflight(t.sessionId));
+    }
+  };
+  setTimeout(resumeInflight, 50);
 
   // A signal that shuts the daemon down cleanly (tests, a user killing it).
   for (const sig of ["SIGTERM", "SIGINT"] as const) {

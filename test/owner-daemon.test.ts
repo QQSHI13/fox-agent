@@ -173,6 +173,63 @@ describe("owner daemon", () => {
     }
   }, 60_000);
 
+  test("resumes an unfinished turn after a daemon restart", async () => {
+    // Regression: a turn that was in flight when the owner died (crash, reload,
+    // kill) used to leave the session idle with a dangling user message. The
+    // inflight marker makes the next boot answer it instead.
+    const fake = startFakeProvider("text");
+    try {
+      writeFileSync(
+        join(home, "config.toml"),
+        [
+          `model = "test-model"`,
+          `baseUrl = "${fake.baseUrl}"`,
+          `apiKey = "test"`,
+          `provider = "openai-compatible"`,
+        ].join("\n"),
+      );
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model", "openai-compatible");
+      db.appendMessage(session.id, {
+        parent_id: null,
+        role: "user",
+        content: "unfinished question",
+        tokens: 4,
+      });
+      const { recordInflight } = await import("../src/owner/inflight.ts");
+      recordInflight({
+        sessionId: session.id,
+        turnId: "t-dead",
+        text: "unfinished question",
+        startedAt: Date.now(),
+        source: "owner",
+      });
+
+      await startOwner();
+
+      const deadline = Date.now() + 20_000;
+      let roles: string[] = [];
+      while (Date.now() < deadline) {
+        roles = db.allMessages(session.id).map((m: { role: string }) => m.role);
+        if (roles.includes("assistant")) break;
+        await Bun.sleep(50);
+      }
+      // the user row is NOT duplicated: the resume is a continuation
+      expect(roles).toEqual(["user", "assistant"]);
+      const msgs = db.allMessages(session.id);
+      expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
+      const { inflightTurns } = await import("../src/owner/inflight.ts");
+      const still = inflightTurns();
+      expect(still.length).toBe(0);
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
   test("a second daemon does not displace a live one", async () => {
     await startOwner();
     // a second spawn against the same socket path: the live owner must answer,

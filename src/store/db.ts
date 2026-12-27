@@ -877,6 +877,13 @@ export function getMessage(sessionId: string, seq: number): MessageRow | null {
   ).get(sessionId, seq) as MessageRow | null;
 }
 
+export function lastMessage(sessionId: string): MessageRow | null {
+  return prep(
+    sessionDb(sessionId),
+    "SELECT id, seq, session_id, parent_id, role, content, tool_calls, tool_call_id, NULL AS media, tokens, error, created_at FROM messages WHERE session_id = ? ORDER BY seq DESC LIMIT 1",
+  ).get(sessionId) as MessageRow | null;
+}
+
 export function allMessages(sessionId: string): MessageRow[] {
   return prep(
     sessionDb(sessionId),
