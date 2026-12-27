@@ -189,7 +189,12 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
       cause: e,
     });
   }
-  const probe = new Database(probePath, { readonly: true });
+  // Opened READ-WRITE on purpose. A session db is WAL-mode, and SQLite cannot
+  // open a WAL database read-only unless it can create the -shm index beside
+  // it: macOS answered the first query with SQLITE_CANTOPEN ("unable to open
+  // database file"), so every import failed there while Linux passed. The probe
+  // is our own throwaway temp copy, so writing the index beside it is free.
+  const probe = new Database(probePath);
   try {
     const t = probe
       .query(
@@ -211,10 +216,15 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
     }
   } catch (e) {
     probe.close();
-    rmSync(probePath, { force: true });
+    for (const p of [probePath, `${probePath}-wal`, `${probePath}-shm`])
+      rmSync(p, { force: true });
     throw e;
   }
   probe.close();
+  // A clean close removes these, but never rename a db with a stray index.
+  for (const p of [`${probePath}-wal`, `${probePath}-shm`])
+    rmSync(p, { force: true });
+
 
   const existed = !!getSession(mf.id);
   if (existed) closeSessionHandle(mf.id);

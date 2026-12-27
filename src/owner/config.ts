@@ -256,11 +256,15 @@ export function createDaemonConfig(opts: {
   void readAndHash()
     .then(async (f) => {
       if (closed) return;
+      // A boot failure must NOT seed lastHash: the bad file was never applied,
+      // and seeding it makes a FIX written before this async read resolves look
+      // "unchanged" to the watcher's reload, which then returns early and the
+      // daemon stays on defaults forever. macOS CI hit exactly that race.
+      if (bootError) return;
       if (f) {
         lastHash = f.hash;
         snap = { ...snap, hash: f.hash };
       }
-      if (bootError) return;
       try {
         await applyPlugins(snap.config);
         opts.mcp.declare("daemon:config", snap.config.mcpServers ?? {});
