@@ -44,8 +44,8 @@ markers, and do not add a path that renders those tables from an old
 - `src/tui/` — renderer (`layout.ts` virtualized frame, `rows.ts` stream/plain row kernels, `app.ts` host), `themes.ts`, `picker.ts` (the one modal chooser)
 - `src/commands.ts` — slash command table + `runSlashCommand` (single source; the hint popup and /help derive from it)
 - `src/acp/` — protocol server/client
-- `src/plugins/` — plugin loader, `FoxPlugin` interface, bundled plugins (`bundled.ts`), gateway
-- `src/gateway/` — `fox gateway` web chat host
+- `src/plugins/` — plugin loader, `FoxPlugin` interface, bundled plugins (`bundled.ts`), plugin web panels
+- `src/gateway/` — in-daemon web gateway (`fox gateway` is a built-in CLI client)
 - `src/store/db.ts` — sqlite sessions (append-only messages/ops/refs)
 - `src/providers/` — openai-compatible/responses/anthropic/google + endpoint model catalogs
 - `src/core/selfdocs.ts` — embeds `docs/agent/*.md` into the binary, materializes them to `FOX_AGENT_HOME/docs/`

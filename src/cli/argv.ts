@@ -29,10 +29,15 @@ const SUBCOMMANDS = new Set([
   "share",
   "export",
   "import",
+  "gateway",
 ]);
 /** Subcommand-specific flags (beyond --help/-h, which every subcommand takes). */
 const SUBCOMMAND_FLAGS: Record<string, Set<string>> = {
   upgrade: new Set(["--beta"]),
+  gateway: new Set(["--status", "--stop", "--open"]),
+};
+const SUBCOMMAND_VALUE_FLAGS: Record<string, Set<string>> = {
+  gateway: new Set(["--port", "--hostname"]),
 };
 
 /** Numeric flags the parser can validate before the app ever sees them. */
@@ -152,6 +157,7 @@ export function parseArgv(argv: string[]): Parsed {
     "--request-timeout-ms",
     "--config",
     "--port",
+    "--hostname",
     "--owner-daemon",
   ]);
   for (let i = 0; i < argv.length; i++) {
@@ -220,7 +226,13 @@ export function parseArgv(argv: string[]): Parsed {
       if (
         sub !== undefined &&
         SUBCOMMANDS.has(sub) &&
-        (a === "--help" || a === "-h" || SUBCOMMAND_FLAGS[sub]?.has(a))
+        (a === "--help" ||
+          a === "-h" ||
+          SUBCOMMAND_FLAGS[sub]?.has(a) ||
+          SUBCOMMAND_VALUE_FLAGS[sub]?.has(a) ||
+          [...(SUBCOMMAND_VALUE_FLAGS[sub] ?? [])].some((f) =>
+            a.startsWith(`${f}=`),
+          ))
       ) {
         rest.push(a);
       } else {

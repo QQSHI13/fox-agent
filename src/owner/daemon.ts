@@ -41,6 +41,11 @@ import {
   touchMcpIdle,
 } from "../mcp/pool.ts";
 import type { UiBridge, UiStep } from "../core/ui.ts";
+import type {
+  GatewayBridge,
+  GatewayController,
+} from "../gateway/types.ts";
+import { createGatewayController } from "../gateway/server.ts";
 import { runTurnCore } from "../loop/turn.ts";
 import { sessionTeardown } from "../tools/index.ts";
 import { getSession } from "../store/db.ts";
@@ -125,21 +130,50 @@ export async function runOwnerDaemon(
           path: snap.path,
           hash: snap.hash,
         });
-      void import("../gateway/host.ts")
-        .then((m) => {
-          if (globalThis.foxHost)
-            m.updateHostApiConfig(snap.config, snap.provider);
-          else m.installHostApi(snap.config, snap.provider);
-        })
-        .catch(() => {});
+      gwCtl?.onConfigChange(snap.config.gateway);
     },
   });
-  void import("../gateway/host.ts")
-    .then((m) => {
-      if (!globalThis.foxHost)
-        m.installHostApi(cfg.current().config, cfg.current().provider);
-    })
-    .catch(() => {});
+  /**
+   * The in-daemon web gateway controller. Undefined until bound (or started
+   * via `fox gateway` / IPC `gateway.start`). Declared here so config `onChange`
+   * (above) can push gateway config changes to it.
+   */
+  let gwCtl: GatewayController | undefined;
+  /** Lazy controller: constructing it never binds a port until start(). */
+  const gateway = (): GatewayController => {
+    if (!gwCtl) {
+      const created: GatewayController = createGatewayController({
+        bridge: {
+          publish,
+          localSubs,
+          owner,
+          enqueueTurn,
+          abortSession,
+          attachSessionHost,
+          detachSessionHost,
+          config: cfg,
+          activeTurnCount: () => activeTurns,
+        } satisfies GatewayBridge,
+        getConfig: () => cfg.current().config,
+      });
+      gwCtl = created;
+    }
+    return gwCtl;
+  };
+  // Honour [gateway] autoStart in global config at boot.
+  const autoStartGateway = (g?: { autoStart?: boolean } | undefined) => {
+    if (!g?.autoStart) return;
+    setTimeout(() => {
+      void gateway()
+        .start({ config: cfg.current().config.gateway })
+        .catch((e) =>
+          process.stderr.write(
+            `fox-agent: gateway autoStart failed: ${(e as Error)?.message ?? e}\n`,
+          ),
+        );
+    }, 50);
+  };
+  autoStartGateway(cfg.current().config.gateway);
   /** sessionId -> connections that want every turn event on that session */
   const subs = new Map<string, Set<Conn>>();
   /** sessionId -> the connection whose `attach` installed the current host */
@@ -194,17 +228,28 @@ export async function runOwnerDaemon(
   };
 
   /** Broadcast one turn event to every subscriber of the session (and the asker). */
+  // In-process listeners (the daemon-hosted web gateway): they receive the
+  // exact same broadcasts socket clients get, with zero socket hop.
+  const localSubs = new Map<
+    string,
+    Set<(payload: Record<string, unknown>) => void>
+  >();
+
   const publish = (
     sessionId: string,
     payload: Record<string, unknown>,
     asker?: Conn,
   ) => {
-    for (const c of subs.get(sessionId) ?? [])
-      c.link.notify({ sessionId, ...payload });
+    const msg = { sessionId, ...payload };
+    for (const c of subs.get(sessionId) ?? []) c.link.notify(msg);
     // the client that asked for the turn sees its own events even if it never
     // subscribed (a one-shot `-p` run has no reason to subscribe first)
-    if (asker && !subs.get(sessionId)?.has(asker))
-      asker.link.notify({ sessionId, ...payload });
+    if (asker && !subs.get(sessionId)?.has(asker)) asker.link.notify(msg);
+    for (const fn of localSubs.get(sessionId) ?? []) {
+      try {
+        fn(msg);
+      } catch {}
+    }
   };
 
   // The steer queue is process memory, so a window cannot read it from SQLite;
@@ -255,18 +300,56 @@ export async function runOwnerDaemon(
    * refused — every window has the same rights — it waits here and runs the
    * moment the session is free, so two turns never interleave one transcript.
    */
-  const turnQueue = new Map<
-    string,
-    Array<{ turnId: string; conn: Conn; msg: Record<string, unknown> }>
-  >();
+  interface PendingTurn {
+    turnId: string;
+    /** undefined for in-process callers (the daemon-hosted gateway) */
+    conn?: Conn;
+    msg: Record<string, unknown>;
+    /** Direct UiBridge (in-process callers); socket clients use `msg.ui`. */
+    ui?: UiBridge;
+  }
+  const turnQueue = new Map<string, PendingTurn[]>();
+
+  /**
+   * Enqueue (or start immediately) one turn on a session. Shared by socket
+   * clients (`method: "turn"`) and the in-process gateway, so there is ONE
+   * queue and one serialisation point per session.
+   */
+  function enqueueTurn(args: {
+    turnId?: string;
+    sessionId: string;
+    text: string;
+    msg?: Record<string, unknown>;
+    ui?: UiBridge;
+  }): { turnId: string; queued: number } {
+    const turnId =
+      args.turnId ??
+      `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const pending: PendingTurn = {
+      turnId,
+      msg: {
+        sessionId: args.sessionId,
+        text: args.text,
+        ...(args.msg ?? {}),
+      },
+      ...(args.ui ? { ui: args.ui } : {}),
+    };
+    if (
+      owner.turnRunning(args.sessionId) ||
+      (turnQueue.get(args.sessionId)?.length ?? 0) > 0
+    ) {
+      const q = turnQueue.get(args.sessionId) ?? [];
+      q.push(pending);
+      turnQueue.set(args.sessionId, q);
+      return { turnId, queued: q.length };
+    }
+    void startRemoteTurn(pending);
+    return { turnId, queued: 0 };
+  }
 
   /** Drive one turn a client asked for and broadcast its events. */
-  async function startRemoteTurn(pending: {
-    turnId: string;
-    conn: Conn;
-    msg: Record<string, unknown>;
-  }): Promise<void> {
-    const { turnId, conn, msg } = pending;
+  async function startRemoteTurn(pending: PendingTurn): Promise<void> {
+    const { turnId, msg } = pending;
     const sessionId = String(msg.sessionId ?? "");
     const text = String(msg.text ?? "");
     // A client that ships its own provider/config keeps them (TUI per-session
@@ -290,7 +373,7 @@ export async function runOwnerDaemon(
     // The owner's abortTurn() reads this map; runTurnCore itself never
     // registers a controller — whoever starts a turn must.
     owner.adoptTurnController(sessionId, ctl);
-    subscribe(conn, sessionId);
+    if (pending.conn) subscribe(pending.conn, sessionId);
     let reason = "error";
     activeTurns++;
     pushRunning(sessionId, true);
@@ -314,7 +397,11 @@ export async function runOwnerDaemon(
           excludeTools: Array.isArray(msg.excludeTools)
             ? (msg.excludeTools as string[])
             : undefined,
-          ui: msg.ui === true ? remoteUi(conn, sessionId) : undefined,
+          ui:
+            pending.ui ??
+            (msg.ui === true && pending.conn
+              ? remoteUi(pending.conn, sessionId)
+              : undefined),
           source:
             typeof msg.source === "string" ? (msg.source as string) : "owner",
           lockKind:
@@ -332,14 +419,26 @@ export async function runOwnerDaemon(
         },
       )) {
         if (ev.type === "done") reason = ev.reason;
-        publish(sessionId, { type: "event", turnId, event: ev }, conn);
+        publish(
+          sessionId,
+          { type: "event", turnId, event: ev },
+          pending.conn,
+        );
       }
     } catch (e) {
       reason = `error ${(e as Error).message ?? e}`;
-      publish(sessionId, { type: "error", turnId, message: reason }, conn);
+      publish(
+        sessionId,
+        { type: "error", turnId, message: reason },
+        pending.conn,
+      );
     } finally {
       activeTurns--;
-      publish(sessionId, { type: "turn_end", turnId, reason }, conn);
+      publish(
+        sessionId,
+        { type: "turn_end", turnId, reason },
+        pending.conn,
+      );
       pushRunning(sessionId, false);
       pumpQueue(sessionId);
       if (steppingDown && activeTurns === 0)
@@ -603,23 +702,7 @@ export async function runOwnerDaemon(
           return { ok: true, proto: OWNER_PROTO };
         }
 
-        if (method === "abort") {
-          // Cancel queued turns for this session too, or a client that
-          // aborted while its turn sat behind a running one would still
-          // start later — and its `runTurnRemote` generator would hang
-          // waiting for a `turn_end` that already missed its abort.
-          const q = turnQueue.get(sessionId);
-          if (q?.length) {
-            turnQueue.delete(sessionId);
-            for (const p of q)
-              publish(
-                sessionId,
-                { type: "turn_end", turnId: p.turnId, reason: "aborted" },
-                p.conn,
-              );
-          }
-          return { ok: owner.abortTurn(sessionId, "cancelled") };
-        }
+        if (method === "abort") return { ok: abortSession(sessionId) };
 
         if (method === "steer") {
           owner.steer(sessionId, String(msg.text ?? ""));
@@ -710,6 +793,21 @@ export async function runOwnerDaemon(
           return { left: owner.releaseSteer(sessionId) };
         }
 
+        if (method === "gateway.status") return { ok: true, ...gateway().status() };
+
+        if (method === "gateway.start")
+          return {
+            ok: true,
+            ...(await gateway().start({
+              port: typeof msg.port === "number" ? msg.port : undefined,
+              hostname:
+                typeof msg.hostname === "string" ? msg.hostname : undefined,
+            })),
+          };
+
+        if (method === "gateway.stop")
+          return { ok: true, ...(await gateway().stop()) };
+
         if (method === "shutdown") {
           setTimeout(() => process.exit(0), 10);
           return { ok: true };
@@ -792,12 +890,65 @@ export async function runOwnerDaemon(
   /** Step down: we lost the public socket path to a younger owner. Finish the
    *  turns we hold (their clients are still connected to us) and then exit, so
    *  the next dial lands on the winner. */
+  /**
+   * Abort the running turn AND drop queued turns for `sessionId`, notifying
+   * any askers of dropped turns. Shared by socket `abort` and the gateway.
+   */
+  function abortSession(sessionId: string): boolean {
+    const q = turnQueue.get(sessionId);
+    if (q?.length) {
+      turnQueue.delete(sessionId);
+      for (const p of q)
+        publish(
+          sessionId,
+          { type: "turn_end", turnId: p.turnId, reason: "aborted" },
+          p.conn,
+        );
+    }
+    return owner.abortTurn(sessionId, "cancelled");
+  }
+
+  /** Attach a steered-turn host for `sessionId` — used by the in-process gateway. */
+  function attachSessionHost(opts: {
+    sessionId: string;
+    provider: () => ProviderConfig;
+    config: () => Config | undefined;
+    ui?: UiBridge;
+    excludeTools?: string[];
+  }): void {
+    const { sessionId } = opts;
+    owner.attachHost(sessionId, {
+      provider: opts.provider,
+      config: opts.config,
+      excludeTools: opts.excludeTools,
+      ui: opts.ui,
+      sink: (ev) => publish(sessionId, { type: "event", event: ev }),
+      onTurnStart: () => {
+        activeTurns++;
+        pushRunning(sessionId, true);
+      },
+      onTurnEnd: () => {
+        activeTurns--;
+        pushRunning(sessionId, false);
+        pumpQueue(sessionId);
+        if (steppingDown && activeTurns === 0)
+          setTimeout(() => process.exit(0), 10);
+        maybeSwap();
+      },
+    });
+  }
+
+  function detachSessionHost(sessionId: string): void {
+    owner.detachHost(sessionId);
+  }
+
   const stepDown = () => {
     if (steppingDown) return;
     steppingDown = true;
     try {
       srv.close();
     } catch {}
+    void gwCtl?.close();
     if (activeTurns === 0 && inflight === 0)
       setTimeout(() => process.exit(0), 10);
   };
@@ -844,6 +995,7 @@ export async function runOwnerDaemon(
   // A signal that shuts the daemon down cleanly (tests, a user killing it).
   for (const sig of ["SIGTERM", "SIGINT"] as const) {
     process.on(sig, () => {
+      void gwCtl?.close().catch(() => {});
       cfg.close();
       process.exit(0);
     });

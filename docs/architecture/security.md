@@ -115,8 +115,9 @@ scripts.
   and _every_ answer is judged by the same rules (not just the URL's host), every
   redirect hop is re-checked, and bodies are stream-capped before truncation.
   `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` re-enables local URLs deliberately.
-- **`fox gateway` binds local-only by default.** It runs tools with full machine
-  access and has no auth layer.
+- **`fox gateway` binds local-only by default.** It runs inside the owner daemon
+  with full tool access. Set `authToken` under `[gateway]` if you expose it
+  beyond localhost.
 
 ## What to do about it
 

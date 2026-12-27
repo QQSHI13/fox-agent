@@ -3,7 +3,7 @@
  *
  * Two things share this slot and must not drift apart:
  *
- *   1. `requestRepaint(region)` — what a plugin calls through `foxHost.repaint`
+ *   1. `requestRepaint(region)` — what a plugin calls to repaint
  *      when it changed something a region it does not own renders.
  *   2. The built-in writer (`bumpQueue` in app.ts) for the queued/steering stack,
  *      which shrinks the transcript viewport. That stack is plain closure state,

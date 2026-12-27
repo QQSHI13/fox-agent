@@ -689,7 +689,7 @@ export async function startTui(
             return theme();
           },
           // Which session this frame shows, so a region can seed itself from
-          // history (foxHost.sessions.messages) instead of starting blank.
+          // history instead of starting blank.
           // Reads `sessionV` so a session switch repaints the region: reading
           // `state.sessionId` directly subscribed to nothing.
           get sessionId() {
@@ -4455,7 +4455,7 @@ export async function startTui(
   };
 
   /**
-   * The plugin-facing door: `foxHost.repaint(region)` re-derives a region the
+   * `requestRepaint(region)` re-derives a region the
    * caller does not own.
    *
    * A plugin's own `paint` already re-runs on the signals it reads, so it needs

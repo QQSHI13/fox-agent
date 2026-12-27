@@ -486,8 +486,7 @@ export interface TuiRegionPlane {
   /**
    * The session this frame is showing, or null before the first one exists.
    *
-   * What makes history reachable from a region: `foxHost.sessions.messages(id)`
-   * returns the transcript, so a panel can seed itself from what already
+   * A panel can seed itself from the session's transcript in SQLite, so it
    * happened instead of starting blank every launch.
    */
   readonly sessionId: string | null;

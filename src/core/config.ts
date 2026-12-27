@@ -281,6 +281,13 @@ export interface Config {
   /** every AGENTS.md / CLAUDE.md on the path from root to cwd, each labeled with its source path ("" if none) */
   projectInstructions: string;
   /**
+   * Web gateway hosted INSIDE the owner daemon (`[gateway]` table).
+   * Bind/autoStart settings are global-only: a project file can never open a
+   * listening socket on its user's machine. Optional so hand-built Configs
+   * compile; `loadConfig` and `defaultConfig` always fill defaults.
+   */
+  gateway?: GatewayConfig;
+  /**
    * Directories to discover `SKILL.md` skills in, as configured (tilde-expanded,
    * relative entries resolved against the config file that named them).
    *
@@ -346,10 +353,27 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   disabledPlugins: [],
   providers: {},
   acpHistory: "full",
+  gateway: { port: 8787, hostname: "127.0.0.1" },
   skills: [],
   skillList: [],
   warnings: [],
 };
+
+export interface GatewayConfig {
+  /** Start the HTTP/WS gateway inside the owner daemon automatically. */
+  autoStart?: boolean;
+  /** Port to listen on (0 = pick a free port). */
+  port?: number;
+  /** Bind address — keep 127.0.0.1 unless you know why not. */
+  hostname?: string;
+  /** Optional shared bearer token required on HTTP and WebSocket. */
+  authToken?: string;
+  /**
+   * Serve a custom UI directory instead of the embedded UI (live-editable UI:
+   * drop in `ui.html` / `ui.css` / `ui.js` and reload — no binary rebuild).
+   */
+  uiDir?: string;
+}
 
 /**
  * A full Config from DEFAULTS + a partial override. The shared table objects
@@ -365,6 +389,7 @@ export function defaultConfig(partial: Partial<Config> = {}): Config {
     plugins: [],
     disabledPlugins: [],
     providers: {},
+    gateway: { ...DEFAULTS.gateway },
     skills: [],
     skillList: [],
     ...partial,
@@ -506,6 +531,7 @@ const KNOWN_KEYS = new Set([
   "statusBar",
   "tuiFrameMs",
   "theme",
+  "gateway",
   "contextMarkers",
   "acpHistory",
   "reasoningEffort",
@@ -672,6 +698,27 @@ function applyTable(
   if (typeof t.theme === "string" && t.theme.trim()) cfg.theme = t.theme.trim();
   if (typeof t.contextMarkers === "boolean")
     cfg.contextMarkers = t.contextMarkers;
+  if (t.gateway && typeof t.gateway === "object") {
+    const g = t.gateway as Record<string, unknown>;
+    if (scope === "project") {
+      // Always global-only (like `plugins`): binding a socket or choosing a UI
+      // directory from inside a repo is never a project-level privilege.
+      cfg.warnings.push(
+        "project config: [gateway] ignored — gateway binding and UI path are global-config only",
+      );
+    } else {
+      const cur = (cfg.gateway ??= { ...DEFAULTS.gateway });
+      if (typeof g.autoStart === "boolean") cur.autoStart = g.autoStart;
+      if (typeof g.port === "number" && Number.isInteger(g.port) && g.port >= 0 && g.port <= 65535)
+        cur.port = g.port;
+      if (typeof g.hostname === "string" && g.hostname.trim())
+        cur.hostname = g.hostname.trim();
+      if (typeof g.authToken === "string" && g.authToken.trim())
+        cur.authToken = g.authToken.trim();
+      if (typeof g.uiDir === "string" && g.uiDir.trim())
+        cur.uiDir = g.uiDir.trim();
+    }
+  }
   if (t.acpHistory === "full" || t.acpHistory === "last")
     cfg.acpHistory = t.acpHistory;
   else if (typeof t.acpHistory === "number" && t.acpHistory >= 1)
@@ -1413,6 +1460,7 @@ export function loadConfig(
     plugins: [],
     disabledPlugins: [],
     providers: {},
+    gateway: { ...DEFAULTS.gateway },
     warnings: [],
     skills: [],
     skillList: [],

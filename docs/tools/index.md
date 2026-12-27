@@ -42,8 +42,9 @@ These are the harness itself (`src/tools/index.ts` → `baseRegistry`):
 | [`question`](question.md) | `bundled:question` | Ask the user a structured question mid-run and wait                            |
 | [`mcp`](mcp.md)           | `bundled:mcp`      | Tools from every configured MCP server                                         |
 
-`cost` and `gateway` are also bundled plugins, but contribute no tool: a slash
-command plus a status segment and a `fox gateway` subcommand respectively.
+`cost` is also a bundled plugin that contributes no tool: it adds a slash
+command plus a status segment. The web gateway is built into the owner daemon
+(`fox gateway` is a built-in command that starts its listener).
 
 Every name above is what `disabledPlugins` takes, with or without the
 `bundled:` prefix.

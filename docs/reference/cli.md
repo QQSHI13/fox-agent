@@ -66,10 +66,44 @@ and where the full list lives — never a silent ignore.
 | `fox mini`                                   | Plain streaming REPL — no TUI, no markdown                                                                        |
 | `fox json`                                   | Same as `--json`: NDJSON events                                                                                   |
 | `fox acp`                                    | Same as `--acp`                                                                                                   |
-| `fox gateway`                                | Web chat UI at TUI parity, bound local-only                                                                       |
+| `fox gateway [--port N] [--open]`            | Start the web UI **inside the owner daemon** (stays running after the command exits); `--status` / `--stop` manage it |
 
 `export`, `import` and `share` also exist as slash commands inside a session, and
 both spellings go through the same implementation.
+
+### Gateway (`[gateway]`)
+
+The web gateway runs **inside the owner daemon**, not in a separate process:
+turns, sessions, model switches, slash commands and plugins are shared live
+with TUI windows on the same session. Configure it in global `config.toml`:
+
+```toml
+[gateway]
+autoStart = true      # start listening whenever the owner daemon boots
+port = 8787
+hostname = "127.0.0.1"
+# authToken = "secret"  # optional bearer / ?token= protection
+```
+
+`[gateway]` is global-only — a project's `fox-agent.toml` cannot bind a socket.
+
+### Customizing the gateway UI later (no rebuild)
+
+- Set `[gateway] uiDir = "/path/to/my-ui"` in global `config.toml`. The daemon
+  serves `ui.html` and any static assets from that directory live from disk
+  (`cache-control: no-store`), falling back to the built-in UI for files you
+  don't provide (`ui.css`, `markdown.js`, `transport.js`, etc.). Changes show up
+  on browser refresh — no `fox` rebuild needed.
+- `GET /api/capabilities` (and the WebSocket `hello` frame's `capabilities`
+  field) lists every RPC method, HTTP route, push event and agent event type.
+- Load `/transport.js` in any custom UI (or Tauri/Electron shell): it provides
+  `window.FoxTransport.create()` with `request(method, params)` and
+  `onMessage(fn)`, working over WebSocket in browsers/PWAs and over native IPC
+  bridges when wrapped in Tauri (`window.__TAURI__`) or Electron
+  (`window.FoxDesktop`). CORS is enabled for cross-origin shells.
+
+The PWA manifest and service worker are served at `/manifest.webmanifest` and
+`/sw.js`, so the gateway is installable as an app straight from a browser.
 
 ## Slash commands
 

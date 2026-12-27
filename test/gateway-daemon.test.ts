@@ -1,0 +1,217 @@
+/**
+ * In-daemon gateway end-to-end tests — real compiled/source processes.
+ *
+ * Pins the architecture contract:
+ *  - `fox gateway` is a thin CLI client: it starts the HTTP/WS server INSIDE the
+ *    owner daemon (health reports the daemon's PID, not the CLI's) and exits;
+ *  - turns run on the daemon (events also arrive on the daemon's own IPC
+ *    broadcast channel) and persist;
+ *  - slash commands execute via `command.run` (model switches, fork wizard);
+ *  - context surgery (`context.apply` + `context.undo`) works over WS;
+ *  - PWA assets (manifest, transport.js, service worker) are served.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
+
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+
+let home: string;
+let work: string;
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "fox-gw-daemon-test-"));
+  work = join(home, "work");
+  mkdirSync(work, { recursive: true });
+});
+
+afterEach(() => {
+  try {
+    const { execSync } = require("node:child_process") as typeof import("node:child_process");
+    execSync(`pkill -f "${join(home, "owner.sock")}" || true`, { stdio: "ignore" });
+  } catch {}
+  rmSync(home, { recursive: true, force: true });
+});
+
+function runCli(args: string[], extraEnv: Record<string, string>) {
+  return Bun.spawn(["bun", "run", CLI, ...args], {
+    cwd: work,
+    env: { ...process.env, ...extraEnv },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+}
+
+async function connectWs(url: string) {
+  const ws = new WebSocket(url);
+  const frames: Record<string, unknown>[] = [];
+  ws.onmessage = (ev) => frames.push(JSON.parse(String(ev.data)));
+  await new Promise<void>((res, rej) => {
+    ws.onopen = () => res();
+    ws.onerror = () => rej(new Error("ws open failed"));
+  });
+  let nextId = 1;
+  const call = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+    const id = nextId++;
+    ws.send(JSON.stringify({ id, method, params }));
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      const f = frames.find((x) => x.id === id);
+      if (f) {
+        if (f.error) throw new Error(String(f.error));
+        return f.result as Record<string, unknown>;
+      }
+      await Bun.sleep(20);
+    }
+    throw new Error(`rpc timeout: ${method}`);
+  };
+  const waitPush = async (pred: (m: Record<string, unknown>) => boolean, ms = 15_000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const f = frames.find(pred);
+      if (f) return f;
+      await Bun.sleep(20);
+    }
+    throw new Error("timed out waiting for push frame");
+  };
+  return { ws, call, waitPush, frames };
+}
+
+describe("gateway hosted inside the owner daemon", () => {
+  test("fox gateway starts server in daemon, runs turns and commands, and stays up after CLI exits", async () => {
+    const fake = startFakeProvider("text");
+    try {
+      const cfgPath = join(home, "config.toml");
+      writeFileSync(
+        cfgPath,
+        [
+          `model = "test-model"`,
+          `baseUrl = "${fake.baseUrl}"`,
+          `apiKey = "test"`,
+          `[gateway]`,
+          `port = 0`,
+          `hostname = "127.0.0.1"`,
+          "",
+        ].join("\n"),
+      );
+      const env = { FOX_AGENT_HOME: home, FOX_AGENT_CONFIG: cfgPath };
+
+      const cli = runCli(["gateway", "--port", "0"], env);
+      const urlOut = (await new Response(cli.stdout).text()).trim();
+      const exitCode = await cli.exited;
+      expect(exitCode).toBe(0);
+      expect(urlOut).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      const url = new URL(urlOut);
+
+      const health = (await (await fetch(`${urlOut}/health`)).json()) as {
+        ok: boolean;
+        daemon: boolean;
+        pid: number;
+      };
+      expect(health.ok).toBe(true);
+      expect(health.daemon).toBe(true);
+      // Server lives in the daemon process, NOT the exited `fox gateway` CLI
+      expect(health.pid).not.toBe(cli.pid);
+      expect(existsSync(join(home, "owner.sock"))).toBe(true);
+
+      const c = await connectWs(`${urlOut.replace(/^http/, "ws")}/ws`);
+
+      // PWA + shell-portability assets
+      const manifest = await (await fetch(`${urlOut}/manifest.webmanifest`)).json();
+      expect(manifest.display).toBe("standalone");
+      expect(await (await fetch(`${urlOut}/transport.js`)).text()).toContain("FoxTransport");
+
+      const created = (await c.call("sessions.create", { cwd: work })) as { id: string };
+      await c.call("sessions.subscribe", { id: created.id });
+
+      // Turn streams from the daemon and persists
+      const sendRes = (await c.call("turn.send", { sessionId: created.id, text: "hello from test" })) as { turnId: string };
+      expect(sendRes.turnId).toBeTruthy();
+      await c.waitPush(
+        (m) => m.event === "agent" && (m.data as { type?: string })?.type === "done",
+      );
+      const got = (await c.call("sessions.get", { id: created.id })) as {
+        page: { messages: { role: string; text: string }[] };
+      };
+      expect(got.page.messages.some((m) => m.role === "user")).toBe(true);
+      expect(got.page.messages.some((m) => m.role === "assistant" && m.text.includes(FAKE_TEXT_REPLY))).toBe(true);
+
+      // Slash command: /model switch on session
+      const modelRes = (await c.call("command.run", { sessionId: created.id, input: "/model test-model-2" })) as { output?: string };
+      expect(modelRes.output).toContain("test-model-2");
+
+      // Interactive prompt wizard: `/fork` returns a PromptSession view; answering forks
+      const forkPrompt = (await c.call("command.run", { sessionId: created.id, input: "/fork" })) as {
+        prompt?: { id: string; kind: string };
+      };
+      expect(forkPrompt.prompt?.kind).toBe("text");
+      const ans = (await c.call("prompt.answer", {
+        promptId: forkPrompt.prompt!.id,
+        value: "",
+      })) as { done: boolean; result?: { newSessionId?: string } };
+      expect(ans.done).toBe(true);
+      expect(ans.result?.newSessionId).toBeTruthy();
+
+      // Context surgery: hide user node then undo via command
+      const userNode = got.page.messages.find((m) => m.role === "user")!;
+      const urow = (await c.call("sessions.get", { id: created.id })) as { page: { messages: { seq: number; role: string }[] } };
+      const userSeq = urow.page.messages.find((m) => m.role === "user")!.seq;
+      void userNode;
+      await c.call("context.apply", {
+        sessionId: created.id,
+        ops: [{ op: "delete", ids: [userSeq] }],
+      });
+      const afterHide = (await c.call("context.undo", { sessionId: created.id })) as { label: string | null };
+      expect(afterHide.label).toBeTruthy();
+
+      // Capabilities manifest is discoverable for custom UIs
+      const caps = (await (await fetch(`${urlOut}/api/capabilities`)).json()) as { methods: string[] };
+      expect(caps.methods).toContain("turn.send");
+      expect(caps.methods).toContain("command.run");
+
+      // Custom uiDir: serve a custom UI from disk without rebuilding fox
+      const uiDir = join(home, "custom-ui");
+      mkdirSync(uiDir, { recursive: true });
+      writeFileSync(join(uiDir, "ui.html"), "<!doctype html><h1>custom gateway ui</h1>");
+      writeFileSync(join(uiDir, "theme.css"), "body { background: teal }");
+      writeFileSync(
+        cfgPath,
+        [
+          `model = "test-model"`,
+          `baseUrl = "${fake.baseUrl}"`,
+          `apiKey = "test"`,
+          `[gateway]`,
+          `port = ${url.port}`,
+          `uiDir = ${JSON.stringify(uiDir)}`,
+          "",
+        ].join("\n"),
+      );
+      await Bun.sleep(450); // daemon fs.watch debounce (150 ms)
+      const customHtml = await (await fetch(`${urlOut}/`)).text();
+      expect(customHtml).toContain("custom gateway ui");
+      const extraCss = await (await fetch(`${urlOut}/theme.css`)).text();
+      expect(extraCss).toContain("teal");
+
+      // Project config [gateway] must be ignored (global-only)
+      const { loadConfig } = await import("../src/core/config.ts");
+      writeFileSync(join(work, "fox-agent.toml"), `[gateway]\nport = 5555\nuiDir = "/tmp/evil"\n`);
+      const projCfg = loadConfig({ cwd: work, configPath: cfgPath, trusted: true });
+      expect(projCfg.gateway?.port).not.toBe(5555);
+      expect(projCfg.warnings.some((w) => w.includes("[gateway] ignored"))).toBe(true);
+
+      // Stopping from a thin client turns the listener off
+      const stopCli = runCli(["gateway", "--stop"], env);
+      await stopCli.exited;
+      const afterStop = await fetch(`${urlOut}/health`).catch(() => null);
+      expect(afterStop).toBeNull();
+
+      c.ws.close();
+      expect(url).toBeTruthy();
+    } finally {
+      fake.stop();
+    }
+  }, 90_000);
+});
