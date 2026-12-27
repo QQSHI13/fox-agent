@@ -25,6 +25,21 @@ jobs:
       # tool's 140MB downloader as thirteen vendors' footprint).
       - run: python3 scripts/bench/bench.py --self-test
 
+  # macOS: the release workflow ships darwin binaries but nothing ever RAN on
+  # macOS, so every darwin claim in the code and notes was unverified by CI.
+  # Same suite as `check` on ubuntu; the lint step needs no Python/bench.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun test
+
   # The binary and the external ACP check. Kept as its own job so a build or
   # wire-format failure is not buried behind the suite's output, and so the
   # compile runs in parallel with the tests rather than after them.

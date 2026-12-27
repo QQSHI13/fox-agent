@@ -69,7 +69,8 @@ function fixtureCfg(name = "fix") {
 
 /** Live processes running THIS file's fixture, so a leak is observable. */
 function fixtureProcs(): number {
-  const p = Bun.spawnSync(["ps", "-eo", "args"]);
+  // `-ww` so a long socket path is not truncated — macOS ps truncates without it.
+  const p = Bun.spawnSync(["ps", "-ww", "-eo", "args"]);
   return p.stdout
     .toString()
     .split("\n")

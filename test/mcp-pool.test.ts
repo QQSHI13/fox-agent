@@ -60,7 +60,9 @@ function fixtureCfg() {
 
 /** Live fixture processes for THIS file: the observable form of "how many pools exist". */
 function fixtureProcs(): number {
-  return Bun.spawnSync(["ps", "-eo", "args"])
+  // `-ww` so a long socket path is not truncated to the terminal width — macOS
+  // ps truncates at 80 columns without it and every match would silently miss.
+  return Bun.spawnSync(["ps", "-ww", "-eo", "args"])
     .stdout.toString()
     .split("\n")
     .filter((l) => l.includes("mcp-server.ts") && l.includes(SCOPE)).length;

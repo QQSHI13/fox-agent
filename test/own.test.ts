@@ -17,9 +17,14 @@
 // Ownership redirects the process's REAL fd 1/2, and only when stdout is a TTY
 // (own.ts refuses otherwise — see the no-TTY case below). `bun test` gives the
 // runner a pipe, and a test that redirected fds would swallow the runner's own
-// report. So each case spawns a probe under `script -qec` (a real pty), where
-// the probe does the redirect and writes its JSON verdict to a FILE — console
-// output would be captured by the very mechanism under test.
+// report. So each case spawns a probe under a real pty, where the probe does
+// the redirect and writes its JSON verdict to a FILE — console output would be
+// captured by the very mechanism under test.
+//
+// The pty comes from Bun's own `terminal` spawn option, not the `script` binary:
+// `script -qec` is util-linux's syntax and macOS's BSD script takes neither `-q`
+// nor that flag shape, so the whole suite silently skipped on macOS once a
+// macOS CI job existed. Bun.Terminal is the same API on both POSIX platforms.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,8 +32,7 @@ import { join } from "node:path";
 import { canOwnTerminal, ownTerminal } from "../src/tui/own.ts";
 
 const hasLibc = canOwnTerminal();
-const hasScript = !!Bun.which("script");
-const probeTest = hasLibc && hasScript ? test : test.skip;
+const probeTest = hasLibc ? test : test.skip;
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -52,11 +56,11 @@ if (!own) { report({ owned: false }); process.exit(2); }
 ${body}
 `,
   );
-  // -q quiet, -e return the child's exit code; this gives the probe a real pty
-  Bun.spawnSync(
-    ["script", "-qec", `bun ${JSON.stringify(file)}`, "/dev/null"],
-    { stdout: "ignore", stderr: "ignore" },
-  );
+  const proc = Bun.spawn([process.execPath, file], {
+    terminal: { cols: 100, rows: 30, data: () => {} },
+  });
+  await proc.exited;
+  proc.terminal?.close();
   try {
     return JSON.parse(readFileSync(verdictFile, "utf8"));
   } catch {
@@ -139,23 +143,27 @@ report({ first: first.includes("PRE-RESTORE"), secondEmpty: second === "" });
   probeTest(
     "restore() hands back BOTH descriptors, so post-exit stderr is visible",
     async () => {
+      // `/dev/fd` names the open file on Linux but is fdescfs on macOS, and
+      // `/proc` does not exist there at all — so identity comes from stat(2):
+      // dev:ino is the same answer on both platforms.
       const v = await probe(`
-import { readlinkSync } from "node:fs";
-const readFd = (n) => { try { return readlinkSync("/proc/self/fd/" + n); } catch { return "(unreadable)"; } };
-const before = { fd1: readFd(1), fd2: readFd(2) };
+import { existsSync, fstatSync, statSync } from "node:fs";
+const idOf = (n) => { try { const s = fstatSync(n); return s.dev + ":" + s.ino; } catch { return "(unreadable)"; } };
+const capId = (() => { try { const s = statSync(own.capturePath); return s.dev + ":" + s.ino; } catch { return "(none)"; } })();
+const before = { fd1: idOf(1), fd2: idOf(2), cap: capId };
 own.restore();
-const after = { fd1: readFd(1), fd2: readFd(2) };
+const after = { fd1: idOf(1), fd2: idOf(2) };
 // post-restore stderr must not be swallowed: write a marker, then read the
 // capture file's size — a capped fd 2 would keep growing it
 console.error("POST-EXIT-MARKER");
-report({ before, after, capturedStillExists: (() => { try { return require("node:fs").existsSync(own.capturePath); } catch { return false; } })() });
+report({ before, after, capturedStillExists: existsSync(own.capturePath) });
 `);
       // both must be the SAME device after restore (the pty), not the capture file
-      const before = v.before as { fd1: string; fd2: string };
+      const before = v.before as { fd1: string; fd2: string; cap: string };
       const after = v.after as { fd1: string; fd2: string };
       expect(after.fd2).toBe(after.fd1);
-      expect(after.fd2).not.toContain("fox-capture");
-      expect(before.fd2).toContain("fox-capture");
+      expect(after.fd2).not.toBe(before.cap);
+      expect(before.fd2).toBe(before.cap);
       expect(v.capturedStillExists).toBe(false);
     },
   );
@@ -201,7 +209,7 @@ writeFileSync(${JSON.stringify(verdictFile)}, JSON.stringify({ took: own !== nul
 `,
     );
     // stdout/stderr piped (the default): the child sees no terminal
-    const proc = Bun.spawnSync(["bun", file], {
+    const proc = Bun.spawnSync([process.execPath, file], {
       stdout: "pipe",
       stderr: "pipe",
     });
