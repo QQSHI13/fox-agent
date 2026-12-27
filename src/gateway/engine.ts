@@ -113,7 +113,7 @@ export interface EngineHooks {
 export class GatewayEngine {
   private prompts = new Map<string, PromptSession>();
   private promptByToolKey = new Map<string, { clientId: number; resolve: (v: unknown) => void }>();
-  private attached = new Set<string>();
+  private attached = new Map<string, () => void>();
   private watchCount = new Map<string, number>();
 
   constructor(
@@ -127,9 +127,16 @@ export class GatewayEngine {
     this.watchCount.set(sessionId, n);
     if (n === 1) {
       const fn = (msg: Record<string, unknown>) => this.handleDaemonMsg(sessionId, msg);
-      this.bridge.localSubs.set(sessionId, new Set([fn]));
-      this.ensureHost(sessionId);
+      // localSubs is shared with other in-process listeners: add to the set, never replace it.
+      let set = this.bridge.localSubs.get(sessionId);
+      if (!set) {
+        set = new Set();
+        this.bridge.localSubs.set(sessionId, set);
+      }
+      set.add(fn);
+      this.hostListeners.set(sessionId, fn);
     }
+    this.ensureHost(sessionId);
   }
 
   unwatch(sessionId: string): void {
@@ -139,7 +146,15 @@ export class GatewayEngine {
       return;
     }
     this.watchCount.delete(sessionId);
-    this.bridge.localSubs.delete(sessionId);
+    const fn = this.hostListeners.get(sessionId);
+    const set = this.bridge.localSubs.get(sessionId);
+    if (fn && set) {
+      set.delete(fn);
+      if (set.size === 0) this.bridge.localSubs.delete(sessionId);
+    }
+    this.hostListeners.delete(sessionId);
+    this.attached.get(sessionId)?.();
+    this.attached.delete(sessionId);
   }
 
   // ---- session & model resolution ----------------------------------------
@@ -235,17 +250,26 @@ export class GatewayEngine {
     });
   }
 
+  private hostListeners = new Map<string, (msg: Record<string, unknown>) => void>();
+
   private ensureHost(sessionId: string): void {
     const s = getSession(sessionId);
-    if (!s) return;
-    if (this.attached.has(sessionId)) return;
-    this.attached.add(sessionId);
-    this.bridge.attachSessionHost({
+    if (!s || this.attached.has(sessionId)) return;
+    // Never take over a session's host when a TUI/ACP window already owns it —
+    // replacing it would redirect that window's steered turns and background
+    // wakes into the browser's (possibly unwatched) bridge.
+    if (this.bridge.owner.hasHost(sessionId)) return;
+    this.attached.set(
       sessionId,
-      provider: () => this.stateFor(sessionId).provider,
-      config: () => this.stateFor(sessionId).config,
-      ui: this.uiBridge(sessionId, undefined),
-    });
+      this.bridge.attachSessionHost({
+        sessionId,
+        provider: () => this.stateFor(sessionId).provider,
+        config: () => this.stateFor(sessionId).config,
+        // Steered continuations use this host only when no TUI window owns it;
+        // a client that sent a message also supplies its own turn's ui bridge.
+        ui: this.uiBridge(sessionId, undefined),
+      }),
+    );
   }
 
   // ---- daemon event fan-out ----------------------------------------------
@@ -268,6 +292,7 @@ export class GatewayEngine {
         event: "session.running",
         sessionId,
         running: msg.running === true,
+        queued: typeof msg.queued === "number" ? msg.queued : 0,
       });
     } else if (msg.type === "steers") {
       this.hooks.push(sessionId, {
@@ -342,6 +367,7 @@ export class GatewayEngine {
   sessionInfo(id: string): Record<string, unknown> | null {
     const s = getSession(id);
     if (!s) return null;
+    if (this.watchCount.get(id)) this.ensureHost(id);
     const st = this.stateFor(id);
     return {
       id: s.id,

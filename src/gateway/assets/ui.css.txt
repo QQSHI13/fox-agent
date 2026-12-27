@@ -242,6 +242,10 @@ kbd { font: 10.5px var(--font-mono); color: var(--text-4); background: var(--bg-
 .cc-effort::after { content: " ▾"; color: var(--text-4); }
 .send-btn { width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--bg); border: 0; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: transform 0.1s; }
 .send-btn:hover { transform: scale(1.06); }
+.send-btn.stop { background: var(--bad); color: #fff; }
+.send-btn.stop:hover { background: var(--bad); }
+.send-btn.running-send { background: var(--accent); color: #fff; }
+#btnEffortChip:disabled { opacity: 0.5; cursor: not-allowed; }
 .stop-sq { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 
 .context-chips { display: flex; align-items: center; gap: 14px; padding: 8px 10px 0; }

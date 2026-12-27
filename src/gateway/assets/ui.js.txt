@@ -23,6 +23,9 @@
     info: null,
     wsInfo: null,
     running: false,
+    queued: 0,
+    runningBy: new Map(), // sessionId -> { running: boolean, queued: number }
+    subs: new Set(),
     steers: [],
     queueMode: true, // true = queue plain text, false = steer into running turn
     liveText: "",
@@ -68,10 +71,37 @@
     $("daemonBadge").textContent = "reconnecting…";
   });
 
+  function setSessionRunning(sid, running, queued) {
+    if (!sid) return;
+    const prev = S.runningBy.get(sid) || { running: false, queued: 0 };
+    S.runningBy.set(sid, { running: !!running, queued: queued ?? prev.queued });
+    if (sid === S.sid) {
+      S.running = !!running;
+      S.queued = queued ?? prev.queued ?? 0;
+      updateRunningUI();
+    }
+    const row = S.sessions.find((x) => x.id === sid);
+    if (row) row.running = !!running;
+    renderSidebar();
+  }
+
+  function currentRunState() { return (S.sid && S.runningBy.get(S.sid)) || { running: false, queued: 0 }; }
+
+  // Keep subscriptions open for the visible session AND every running session,
+  // so switching chats never drops turn events or leaves stale running state.
+  function syncSubscriptions() {
+    const want = new Set(S.sid ? [S.sid] : []);
+    for (const [id, st] of S.runningBy) if (st.running) want.add(id);
+    for (const id of [...S.subs]) if (!want.has(id)) { S.subs.delete(id); rpc("sessions.unsubscribe", { id }).catch(() => {}); }
+    const add = [...want].filter((id) => !S.subs.has(id));
+    if (!add.length) return;
+    rpc("sessions.subscribe", { ids: add }).then(() => { for (const id of add) S.subs.add(id); }).catch(() => {});
+  }
+
   async function refreshAllOnConnect() {
     await Promise.allSettled([loadSessions(), loadCommands(), loadThemes()]);
+    syncSubscriptions();
     if (S.sid) {
-      subscribe([S.sid]);
       refreshTranscript();
       refreshStatus();
       refreshWorkspace();
@@ -131,15 +161,19 @@
 
   async function loadSessions() {
     try {
-      S.sessions = await rpc("sessions.list", { limit: 150 });
-      renderSidebar();
-      if (!S.sid) {
-        // Start on welcome/new-chat screen like Codex/ChatGPT if nothing selected yet,
-        // unless there is a running session we should show immediately.
-        const active = S.sessions.find((s) => s.running);
-        if (active) openSession(active.id);
-        else showWelcome();
+      const list = await rpc("sessions.list", { limit: 150 });
+      S.sessions = list;
+      for (const s of list) {
+        const prev = S.runningBy.get(s.id) || {};
+        S.runningBy.set(s.id, { running: !!s.running, queued: prev.queued || 0 });
       }
+      if (S.sid && !list.some((s) => s.id === S.sid) && S.info && S.info.title !== "New chat") {
+        showWelcome();
+      }
+      renderSidebar();
+      if (S.sid) S.running = !!currentRunState().running;
+      updateRunningUI();
+      syncSubscriptions();
     } catch (e) { console.error(e); }
   }
 
@@ -213,10 +247,12 @@
   }
 
   function showWelcome() {
-    if (S.sid) rpc("sessions.unsubscribe", { id: S.sid }).catch(() => {});
     S.sid = null;
     S.info = null;
     S.running = false;
+    S.queued = 0;
+    S.steers = [];
+    renderSteers();
     clearTranscript();
     $("welcome").classList.remove("hidden");
     if (!S.composerInWelcome) moveComposerIntoWelcome();
@@ -227,6 +263,7 @@
     $("ctxUsageText").textContent = "";
     renderSidebar();
     updateRunningUI();
+    syncSubscriptions();
   }
 
   function moveComposerIntoWelcome() {
@@ -244,8 +281,11 @@
 
   function createNewChat(cwd) {
     // Start on the new-chat screen with cwd preselected (lazy session create on first send)
-    if (S.sid) rpc("sessions.unsubscribe", { id: S.sid }).catch(() => {});
     S.sid = null;
+    S.running = false;
+    S.queued = 0;
+    S.steers = [];
+    renderSteers();
     S.info = cwd ? { cwd, model: "", title: "New chat", provider: "" } : { cwd: lastCwd() || "", model: "", title: "New chat", provider: "" };
     clearTranscript();
     $("welcome").classList.remove("hidden");
@@ -259,6 +299,7 @@
     $("ctxUsageText").textContent = "";
     renderSidebar();
     updateRunningUI();
+    syncSubscriptions();
     refreshWorkspace().catch(() => {});
     setTimeout(() => $("input").focus(), 40);
   }
@@ -266,18 +307,24 @@
   function lastCwd() { return S.sessions.find((s) => s.cwd)?.cwd || ""; }
 
   async function openSession(id) {
-    if (S.sid && S.sid !== id) rpc("sessions.unsubscribe", { id: S.sid }).catch(() => {});
     S.sid = id;
     clearTranscript();
+    S.steers = [];
+    renderSteers();
     moveComposerToDock();
     $("welcome").classList.add("hidden");
-    subscribe([id]);
+    renderSessionHeaderLoading(id);
     renderSidebar();
+    syncSubscriptions();
+    updateRunningUI();
     try {
       const data = await rpc("sessions.get", { id, limit: 120 });
       if (S.sid !== id) return;
       S.info = data.info;
-      S.running = !!data.info.running;
+      const rs = currentRunState();
+      S.running = data.info.running || rs.running;
+      S.runningBy.set(id, { running: S.running, queued: rs.queued || 0 });
+      S.queued = rs.queued || 0;
       S.steers = data.info.steers || [];
       const p = data.page;
       S.oldestSeq = p.oldestSeq;
@@ -287,12 +334,21 @@
       renderSessionHeader();
       updateRunningUI();
       renderSteers();
+      loadSessions().then(() => syncSubscriptions());
       scrollBottom(true);
       refreshWorkspace();
       $("sidebar").classList.add("hidden");
       if (window.innerWidth > 980) $("sidebar").classList.remove("hidden");
       else $("btnShowSb").classList.remove("hidden");
     } catch (e) { toast(e.message); }
+  }
+
+  function renderSessionHeaderLoading(id) {
+    const s = S.sessions.find((x) => x.id === id);
+    $("sessionTitle").textContent = s?.title || "Chat";
+    $("sessionProj").textContent = s?.cwd ? (s.cwd.split("/").filter(Boolean).pop() || s.cwd) : "";
+    $("sessionProj").title = s?.cwd || "";
+    $("ctxUsageText").textContent = "";
   }
 
   function renderSessionHeader() {
@@ -338,6 +394,13 @@
 
   function handlePush(m) {
     switch (m.event) {
+      case "hello":
+        for (const id of m.runningSessions || []) {
+          S.runningBy.set(id, { running: true, queued: S.runningBy.get(id)?.queued || 0 });
+        }
+        if (S.sid) S.running = !!currentRunState().running;
+        updateRunningUI();
+        break;
       case "sessions.changed":
         loadSessions();
         break;
@@ -350,13 +413,13 @@
           window.FoxEnv?.notify("fox-agent finished a turn", S.info?.title || "");
         }
         break;
-      case "session.running":
-        if (m.sessionId === S.sid) {
-          S.running = !!m.running;
-          updateRunningUI();
-          if (!m.running) scheduleRefresh();
-        }
+      case "session.running": {
+        const prev = S.runningBy.get(m.sessionId) || { running: false, queued: 0 };
+        setSessionRunning(m.sessionId, !!m.running, typeof m.queued === "number" ? m.queued : prev.queued);
+        if (m.sessionId === S.sid && !m.running) scheduleRefresh();
+        syncSubscriptions();
         break;
+      }
       case "session.steers":
         if (m.sessionId === S.sid) { S.steers = m.steers || []; renderSteers(); }
         break;
@@ -445,14 +508,17 @@
     switch (ev.type) {
       case "user":
         leaveWelcome();
+        consumeOptimistic(ev.text || "");
         if (!S.nodes.has(ev.seq)) insertPersisted({ seq: ev.seq, role: "user", text: ev.text || "" });
         break;
       case "reasoning":
+        setSessionRunning(S.sid, true);
         ensureThink();
         S.liveThinkText += ev.delta || "";
         flushLive();
         break;
       case "text":
+        setSessionRunning(S.sid, true);
         ensureBubble();
         S.liveText += ev.delta || "";
         flushLive();
@@ -478,6 +544,7 @@
         S.liveThink = null; S.liveThinkText = "";
         break;
       case "tool_start":
+        setSessionRunning(S.sid, true);
         upsertActRow({ id: String(ev.id), name: ev.name, args: ev.args, running: true });
         if (S.stick) scrollBottom();
         break;
@@ -496,7 +563,8 @@
         if (S.stick) scrollBottom();
         break;
       case "steered":
-        addNotice(ev.text || "", "Steered into turn");
+        leaveWelcome();
+        insertPersisted({ seq: nextTempSeq(), role: "user", text: ev.text || "" });
         break;
       case "warn":
         addNotice(ev.message || "", "warning", true);
@@ -505,9 +573,10 @@
         addNotice(`${ev.error || ""} (attempt ${ev.attempt}, retry in ${Math.round((ev.delay_ms || 0)/1000)}s)`, "retry");
         break;
       case "done":
+        // Keep S.running until the daemon's session.running=false arrives (a
+        // queued turn or steered continuation may start immediately after).
+        if (S.liveBubble) S.liveBubble.innerHTML = md(S.liveText);
         S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
-        S.running = false;
-        updateRunningUI();
         scheduleRefresh();
         break;
     }
@@ -667,11 +736,26 @@
   function renderRows(list, prepend) {
     const msgs = $("messages");
     if (!prepend) {
-      for (const ch of [...msgs.children]) {
-        if (ch.dataset?.live === "1" || ch.classList.contains("act-row") || ch.classList.contains("think-acc")) ch.remove();
+      for (const [seq, rec] of [...S.nodes]) {
+        if (seq < 0 && list.some((m) => m.role === "user" && m.text === rec.row.text)) {
+          rec.el.remove(); S.nodes.delete(seq);
+        }
       }
-      S.cards.clear();
-      S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
+      // Drop only live tool cards whose persisted result is now in the page,
+      // or non-running cards once the turn is idle. Running cards survive refresh.
+      const doneCallIds = new Set(list.filter((m) => m.role === "tool" && m.toolCallId).map((m) => m.toolCallId));
+      for (const [id, c] of [...S.cards]) {
+        const finished = !c.root.classList.contains("run");
+        if (doneCallIds.has(id) || (finished && !S.running)) {
+          c.root.remove();
+          S.cards.delete(id);
+        }
+      }
+      // Live streaming bubble survives refresh and stays at the bottom of the stream.
+      if (S.liveBubble) {
+        const wrap = S.liveBubble.closest(".mrow");
+        if (wrap) msgs.appendChild(wrap);
+      }
       const keep = new Set(list.map((m) => m.seq));
       for (const [seq, rec] of S.nodes) {
         if (!keep.has(seq)) { rec.el.remove(); S.nodes.delete(seq); }
@@ -707,9 +791,15 @@
       }
     }
     if (list.length && S.sid) {
-      // Only hide welcome if this session actually has messages
+        // Only hide welcome if this session actually has messages
       $("welcome").classList.add("hidden");
       moveComposerToDock();
+    }
+  }
+
+  function consumeOptimistic(text) {
+    for (const [seq, rec] of [...S.nodes]) {
+      if (seq < 0 && rec.row.text === text) { rec.el.remove(); S.nodes.delete(seq); return; }
     }
   }
 
@@ -909,12 +999,20 @@
   }
 
   function updateRunningUI() {
-    $("btnStop").classList.toggle("hidden", !S.running);
-    $("btnSend").classList.toggle("hidden", S.running && false);
-    $("workingRow").classList.toggle("hidden", !S.running);
-    $("btnSend").title = S.running && !S.queueMode ? "Steer into running turn" : "Send";
-    $("permChipLabel").textContent = S.queueMode ? "Queue" : "Steer";
+    const running = !!S.running;
+    $("btnStop").classList.toggle("hidden", !running);
+    $("btnSend").classList.remove("hidden");
+    $("btnSend").classList.toggle("running-send", running);
+    $("workingRow").classList.toggle("hidden", !running);
+    $("workingText").textContent = S.queued > 0 ? `Working… (${S.queued} queued)` : "Working…";
+    $("btnSend").title = running
+      ? (S.queueMode ? "Queue message after current turn" : "Steer into running turn")
+      : "Send";
+    $("btnPermChip").classList.toggle("hidden", !running);
+    $("permChipLabel").textContent = S.queueMode ? "Queue next" : "Steer now";
     $("btnPermChip").classList.toggle("active", !S.queueMode);
+    $("btnEffortChip").disabled = running;
+    $("btnEffortChip").title = running ? "Applies after the current turn" : "Reasoning effort";
   }
 
   function renderSteers() {
@@ -975,20 +1073,36 @@
       return;
     }
 
+    leaveWelcome();
     if (!S.sid) {
-      // Show user message immediately on the welcome->chat transition
-      await ensureSession();
-      if (!S.sid) return;
-      leaveWelcome();
-      insertPersisted({ seq: nextTempSeq(), role: "user", text: sendText });
-    } else {
-      leaveWelcome();
-      // Optimistic user bubble so there is zero perceived lag; replaced on server sync
-      if (!S.running) insertPersisted({ seq: nextTempSeq(), role: "user", text: sendText });
+      const cwd = S.info?.cwd;
+      try {
+        const r = await rpc("sessions.create", cwd ? { cwd } : {});
+        S.sid = r.id;
+        S.running = false;
+        S.queued = 0;
+        syncSubscriptions();
+        try {
+          const d = await rpc("sessions.get", { id: r.id, limit: 20 });
+          S.info = d.info;
+        } catch {}
+        renderSessionHeader();
+      } catch (e) {
+        toast(e.message);
+        input.value = sendText;
+        autoGrow();
+        return;
+      }
     }
+    insertPersisted({ seq: nextTempSeq(), role: "user", text: sendText });
     try {
       const r = await rpc("turn.send", { sessionId: S.sid, text: sendText, attachments: atts });
-      if (r.queued > 0) toast("Queued behind running turn");
+      if (r.queued > 0) toast("Queued behind current turn");
+      if (r.handled) { showCommandResult(r); refreshTranscript(); }
+      else if (!r.shell) {
+        setSessionRunning(S.sid, true, currentRunState().queued || 0);
+        refreshStatus();
+      }
     } catch (e) {
       toast(e.message);
       input.value = sendText;
@@ -1053,18 +1167,26 @@
   }
 
   $("btnSend").onclick = submitInput;
-  $("btnStop").onclick = () => { if (S.sid) rpc("turn.abort", { sessionId: S.sid }); };
+  $("btnStop").onclick = async () => {
+    if (!S.sid) return;
+    try {
+      const r = await rpc("turn.abort", { sessionId: S.sid });
+      $("workingText").textContent = "Stopping…";
+      if (!r.ok) refreshStatus();
+    } catch (e) { toast(e.message); }
+  };
   $("btnPermChip").onclick = () => { S.queueMode = !S.queueMode; updateRunningUI(); };
 
   $("btnEffortChip").onclick = async () => {
     const efforts = ["default", "off", "minimal", "low", "medium", "high", "xhigh"];
-    if (!S.sid) await ensureSession();
     openPickerModal({
       title: "Reasoning effort",
       subtitle: "Sets how much the model thinks before answering",
       placeholder: "Search effort…",
       items: efforts.map((e) => ({ id: e, label: effortLabel(e), sub: e === "default" ? "Provider default" : e, badge: effortLabel(e) === $("btnEffortChip").textContent ? "current" : undefined })),
       onPick: async (item) => {
+        if (!S.sid) await ensureSession();
+        if (!S.sid) return;
         const r = await rpc("command.run", { sessionId: S.sid, input: `/thinking ${item.id}` });
         $("btnEffortChip").textContent = effortLabel(item.id);
         toast(r.output || `Reasoning effort: ${item.label}`);
@@ -1340,15 +1462,20 @@
 
     function filter() {
       const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
-      st.shown = (opts.items || []).filter((it) => {
+      const pool = st.remoteItems || opts.items || [];
+      st.shown = (opts.remoteFilter ? pool : pool.filter((it) => {
         const hay = `${it.label} ${it.sub || ""} ${it.group || ""}`.toLowerCase();
         return words.every((w) => hay.includes(w));
-      });
+      }));
       if (st.sel >= st.shown.length) st.sel = Math.max(0, st.shown.length - 1);
     }
 
     function redraw() {
       filter();
+      redrawList();
+    }
+
+    function redrawList() {
       list.innerHTML = "";
       let lastG = null;
       st.shown.forEach((it, i) => {
@@ -1384,7 +1511,20 @@
     }
 
     redraw();
-    search.addEventListener("input", () => { st.q = search.value; st.sel = 0; redraw(); });
+    let filterSeq = 0;
+    search.addEventListener("input", async () => {
+      st.q = search.value; st.sel = 0; redraw();
+      if (opts.remoteFilter) {
+        const seq = ++filterSeq;
+        try {
+          const remote = await opts.remoteFilter(st.q);
+          if (seq !== filterSeq || !S.picker || S.picker !== st) return;
+          st.remoteItems = remote;
+          filter();
+          redrawList();
+        } catch {}
+      }
+    });
     search.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown") { e.preventDefault(); st.sel = Math.min(st.shown.length - 1, st.sel + 1); highlight(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); st.sel = Math.max(0, st.sel - 1); highlight(); }
@@ -1413,12 +1553,24 @@
       subtitle: `Step ${prompt.step} of ${prompt.total} · ${prompt.label}`,
       placeholder: prompt.hint || "Type to filter or press Enter to choose…",
       items,
+      remoteFilter: async (q) => {
+        const res = await rpc("prompt.answer", { promptId: prompt.id, filter: q, filterOnly: true });
+        if (!res.prompt || !res.prompt.options) return items;
+        return res.prompt.options.map((o) => ({ id: o.value, label: o.label, raw: o }));
+      },
       footerLeft: "Enter select · Esc cancel",
       onPick: async (it) => {
-        const res = await rpc("prompt.answer", { promptId: prompt.id, value: it.id });
+        // `value: "__other__"` is returned by PromptSession.answer for custom options;
+        // when the custom option is matched by id, pass index into current options.
+        const optsList = prompt.options || [];
+        const idx = optsList.findIndex((o) => o.value === it.id);
+        const payload = idx >= 0 ? { index: idx } : { value: it.id };
+        const res = await rpc("prompt.answer", { promptId: prompt.id, ...payload });
         handleWizardResult(res);
       },
       onCustom: async (q) => {
+        // Custom text typed without a matching option: answer with free text if the
+        // server opened its custom text box, else as a direct value.
         const res = await rpc("prompt.answer", { promptId: prompt.id, value: q });
         handleWizardResult(res);
       },

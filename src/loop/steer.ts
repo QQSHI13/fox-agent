@@ -245,6 +245,15 @@ export class TurnOwner {
     this.dispatching.delete(sessionId);
   }
 
+  hasHost(sessionId: string): boolean {
+    return this.hosts.has(sessionId);
+  }
+
+  /** Detach only when `host` is still the installed host (never tear down a newer client's). */
+  detachHostIf(sessionId: string, host: SessionHost): void {
+    if (this.hosts.get(sessionId) === host) this.detachHost(sessionId);
+  }
+
   /** Drop every pending wake for a session (tests, teardown). */
   resetWakes(sessionId: string): void {
     this.wakes.delete(sessionId);

@@ -47,14 +47,14 @@ export interface GatewayBridge {
     msg?: Record<string, unknown>;
     ui?: UiBridge;
   }): { turnId: string; queued: number };
-  /** Install this process's host for steered/continuation turns on `sessionId`. */
+  /** Install this process's host for steered/continuation turns; returns a disposer that only detaches if still current. */
   attachSessionHost(opts: {
     sessionId: string;
     provider: () => ProviderConfig;
     config: () => Config | undefined;
     ui?: UiBridge;
     excludeTools?: string[];
-  }): void;
+  }): () => void;
   detachSessionHost(sessionId: string): void;
   /** Abort running turn and clear queued turns on `sessionId`. */
   abortSession(sessionId: string): boolean;

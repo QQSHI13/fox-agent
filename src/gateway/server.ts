@@ -389,6 +389,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
         serverWebSockets.delete(ws);
         byClientId.delete(data.id);
         for (const sid of data.sessions) engine.unwatch(sid);
+        data.sessions.clear();
       },
       message(ws, raw) {
         void (async () => {
@@ -471,6 +472,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                     event: "session.running",
                     sessionId: sid,
                     running: bridge.owner.turnRunning(sid),
+                    queued: 0,
                   });
                   sendTo(ws, {
                     push: true,
@@ -663,6 +665,10 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     clients: () => clients.size,
     stop: async () => {
       server.stop(true);
+      for (const data of clients.values()) {
+        for (const sid of data.sessions) engine.unwatch(sid);
+        data.sessions.clear();
+      }
       serverWebSockets.clear();
       byClientId.clear();
       clients.clear();

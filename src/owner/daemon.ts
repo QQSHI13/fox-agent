@@ -261,9 +261,13 @@ export async function runOwnerDaemon(
   owner.onSteerChange = (sessionId, steers) =>
     publish(sessionId, { type: "steers", steers });
 
-  /** Push "a turn started/ended on this session" to every subscribed window. */
+  /** Push "a turn started/ended on this session" (plus queued count) to every subscribed window. */
   const pushRunning = (sessionId: string, running: boolean) =>
-    publish(sessionId, { type: "running", running });
+    publish(sessionId, {
+      type: "running",
+      running,
+      queued: turnQueue.get(sessionId)?.length ?? 0,
+    });
 
   /**
    * The turn bridge for a host-sink turn — one core dispatched from the steer
@@ -341,6 +345,7 @@ export async function runOwnerDaemon(
       const q = turnQueue.get(args.sessionId) ?? [];
       q.push(pending);
       turnQueue.set(args.sessionId, q);
+      pushRunning(args.sessionId, owner.turnRunning(args.sessionId));
       return { turnId, queued: q.length };
     }
     void startRemoteTurn(pending);
@@ -367,6 +372,7 @@ export async function runOwnerDaemon(
       const q = turnQueue.get(sessionId) ?? [];
       q.unshift(pending);
       turnQueue.set(sessionId, q);
+      pushRunning(sessionId, true);
       return;
     }
     const ctl = new AbortController();
@@ -696,6 +702,7 @@ export async function runOwnerDaemon(
             const q = turnQueue.get(sessionId) ?? [];
             q.push(pending);
             turnQueue.set(sessionId, q);
+            pushRunning(sessionId, true);
             return { ok: true, proto: OWNER_PROTO, queued: q.length };
           }
           void startRemoteTurn(pending);
@@ -904,30 +911,34 @@ export async function runOwnerDaemon(
           { type: "turn_end", turnId: p.turnId, reason: "aborted" },
           p.conn,
         );
+      pushRunning(sessionId, owner.turnRunning(sessionId));
     }
     return owner.abortTurn(sessionId, "cancelled");
   }
 
-  /** Attach a steered-turn host for `sessionId` — used by the in-process gateway. */
+  /** Attach a steered-turn host for `sessionId` — shared by gateway and socket attach. */
   function attachSessionHost(opts: {
     sessionId: string;
     provider: () => ProviderConfig;
     config: () => Config | undefined;
     ui?: UiBridge;
     excludeTools?: string[];
-  }): void {
+  }): () => void {
     const { sessionId } = opts;
-    owner.attachHost(sessionId, {
+    const bridge = hostTurnBridge(sessionId);
+    const host: SessionHost = {
       provider: opts.provider,
       config: opts.config,
       excludeTools: opts.excludeTools,
       ui: opts.ui,
-      sink: (ev) => publish(sessionId, { type: "event", event: ev }),
+      sink: (ev) => bridge.sink(ev),
       onTurnStart: () => {
+        bridge.next();
         activeTurns++;
         pushRunning(sessionId, true);
       },
-      onTurnEnd: () => {
+      onTurnEnd: (reason) => {
+        bridge.end(reason);
         activeTurns--;
         pushRunning(sessionId, false);
         pumpQueue(sessionId);
@@ -935,7 +946,9 @@ export async function runOwnerDaemon(
           setTimeout(() => process.exit(0), 10);
         maybeSwap();
       },
-    });
+    };
+    owner.attachHost(sessionId, host);
+    return () => owner.detachHostIf(sessionId, host);
   }
 
   function detachSessionHost(sessionId: string): void {
