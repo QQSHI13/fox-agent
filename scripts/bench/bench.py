@@ -416,7 +416,8 @@ def du_bytes(path, exclude_runtimes=True):
     excludes = _runtime_dirs_under(path) if exclude_runtimes else []
     base = ["du", "-sb"]
     if excludes:
-        base.append("--exclude=" + " --exclude=".join(excludes))
+        for ex in excludes:
+            base.append("--exclude=" + ex)
     try:
         p = subprocess.run(base + [path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
         return int(p.stdout.split()[0])

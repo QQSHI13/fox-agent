@@ -278,7 +278,7 @@ for ATTEMPT in 1 2 3; do
       STALL_SIZE=$CURRENT_SIZE
     elif (( NOW - LAST_GROWTH >= STALL_LIMIT )); then
       kill "$DL_PID" 2>/dev/null || true
-      wait "$DL_PID" 2>/dev/null
+      wait "$DL_PID" 2>/dev/null || true
       DL_EXIT=1
       printf "\r\033[2K"
       if (( ATTEMPT < MAX_RETRIES )); then
@@ -337,7 +337,9 @@ for ATTEMPT in 1 2 3; do
   sleep 0.08
 done
 
-  wait "$DL_PID" 2>/dev/null
+  # `|| true`: under `set -e` a bare `wait` on a failed curl aborted the script
+  # here, skipping the retry loop and the error message below.
+  wait "$DL_PID" 2>/dev/null || true
   DL_EXIT=$?
 
   FINAL_SIZE=$(stat -c%s "${TMP_DIR}/${ASSET}" 2>/dev/null || stat -f%z "${TMP_DIR}/${ASSET}" 2>/dev/null || echo 0)
@@ -401,7 +403,7 @@ echo ""
 # --- verify checksum (mandatory) ---
 
 printf "  ${ARROW} verifying checksum"
-wait "$CK_PID" 2>/dev/null
+wait "$CK_PID" 2>/dev/null || true
 CK_EXIT=$?
 
 if (( CK_EXIT != 0 )) || [[ ! -s "${TMP_DIR}/SHA256SUMS" ]]; then
