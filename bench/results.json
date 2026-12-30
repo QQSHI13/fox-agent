@@ -190,7 +190,7 @@
       },
       "idle_pss_mb": 157.857421875,
       "idle_pss_root_mb": null,
-      "procs": 1,
+      "procs": 2,
       "launches": 5,
       "failures": []
     },
