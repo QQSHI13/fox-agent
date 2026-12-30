@@ -288,7 +288,11 @@ export async function createAgent(
     headers: resolved.headers,
     sampling: resolved.sampling,
   };
-  const sessionId = createSession(cwd, config.model).id;
+  const sessionId = createSession(
+    cwd,
+    config.model,
+    resolved.label ?? config.provider ?? null,
+  ).id;
   getSession(sessionId);
 
   return {

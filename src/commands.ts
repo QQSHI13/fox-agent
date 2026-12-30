@@ -1002,16 +1002,18 @@ export function providerForModel(
 ): string | null {
   if (!cfg || !model) return null;
   const names = Object.keys(cfg.providers);
-  // One candidate is the answer. Several only help if the configured provider
-  // is among them — picking arbitrarily would be the same guess that made the
-  // pair incoherent in the first place.
+  // One candidate is the answer. Several prefer the configured provider when
+  // it is among them, else the first by config order — never nothing when
+  // evidence exists, because the caller would then fall back to the configured
+  // provider and form a mismatched pair (`kimi · deepseek-v4.1-flash`).
   const unique = (xs: string[]): string | null => {
+    if (xs.length === 0) return null;
     if (xs.length === 1) return xs[0] ?? null;
     if (xs.includes(cfg.provider)) return cfg.provider;
-    return null;
+    return xs[0] ?? null;
   };
   // 1. a profile that lists the model, or names it as its default
-  const declared = unique(
+  const declaredPick = unique(
     names.filter((n) => {
       const p = cfg.providers[n]!;
       return (
@@ -1020,15 +1022,15 @@ export function providerForModel(
       );
     }),
   );
-  if (declared) return declared;
+  if (declaredPick) return declaredPick;
   // 2. what the endpoint's own /models listing last said it serves
-  const advertised = unique(
+  const advertisedPick = unique(
     names.filter((n) => {
       const baseUrl = cfg.providers[n]!.baseUrl ?? cfg.baseUrl;
       return endpointModels(baseUrl)?.some((m) => m.id === model) ?? false;
     }),
   );
-  if (advertised) return advertised;
+  if (advertisedPick) return advertisedPick;
   // 3. the catalog, but only a provider the user has actually configured
   const inCatalog = providerPresets()
     .filter((p) => p.models.some((m) => m.id === model))
@@ -1051,7 +1053,10 @@ export function applySessionModel(
   const cfg = state.config;
   // A row with no provider routes to the profile that actually serves the
   // model, not to whichever provider happens to be configured — that produced
-  // displays like `opencode-go · k3.2-flash`.
+  // displays like `opencode-go · k3.2-flash` and `kimi · deepseek-v4.1-flash`.
+  // `providerForModel` now never returns null when any configured profile
+  // shows evidence for the model, so the configured-provider fallback only
+  // fires when there is no evidence at all (a hand-made model id).
   const name = s.provider ?? providerForModel(s.model, cfg) ?? cfg?.provider;
   if (cfg && name) {
     const r = resolveProfile({ ...cfg, provider: name, model: s.model });
@@ -1090,6 +1095,14 @@ export function newSessionSeed(fallback: {
   provider: string | null;
 } {
   const last = lastUsedModel();
+  // A row written before the provider column existed has a model but no
+  // endpoint. Seeding a new session from it leaves the pair incoherent and
+  // lets the configured provider pair with a model only another profile
+  // serves (`kimi-code-plan-cn · deepseek-v4.1-flash`). Prefer the live pair
+  // when it carries the same model, else the inferred one.
+  if (last && last.provider) return last;
+  if (last && fallback.provider && fallback.model === last.model)
+    return { model: last.model, provider: fallback.provider };
   if (last) return last;
   return { model: fallback.model, provider: fallback.provider ?? null };
 }

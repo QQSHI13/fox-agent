@@ -796,7 +796,7 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       },
     )
     .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
-      const s = createSession(params.cwd, provider.model);
+      const s = createSession(params.cwd, provider.model, providerId);
       const mcp = mcpServersFrom(params.mcpServers);
       if (Object.keys(mcp).length) sessionMcp.set(s.id, mcp);
       if (params.systemPrompt)

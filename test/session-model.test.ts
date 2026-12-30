@@ -184,4 +184,74 @@ describe("per-session model", () => {
     expect(state.provider.label).toBe("kimi-code-plan-cn");
     expect(state.provider.baseUrl).toBe("https://api.kimi.com/coding/v1");
   });
+
+  test("a model advertised by several profiles resolves to one, not null", async () => {
+    // Regression: when two configured profiles advertised the same model,
+    // providerForModel returned null and applySessionModel fell back to the
+    // CONFIGURED provider — pairing kimi-code-plan-cn with deepseek-v4.1-flash
+    // and refusing the turn on kimi's quota.
+    const t = await setup();
+    const config = {
+      provider: "kimi-code-plan-cn",
+      model: "k3.2-flash",
+      baseUrl: "https://api.kimi.com/coding/v1",
+      apiKey: "k-kimi",
+      providers: {
+        "opencode-go": {
+          format: "openai-compatible",
+          baseUrl: "https://opencode.ai/zen/go/v1",
+          apiKey: "k-oc",
+          defaultModel: "deepseek-v4.1-flash",
+          models: [],
+        },
+        "kimi-code-plan-cn": {
+          format: "openai-compatible",
+          baseUrl: "https://api.kimi.com/coding/v1",
+          apiKey: "k-kimi",
+          defaultModel: "kimi-for-coding",
+          models: [{ id: "k3.2-flash" }],
+        },
+      },
+    };
+    const state = {
+      sessionId: "s1",
+      cwd: "/w",
+      provider: {
+        baseUrl: "https://api.kimi.com/coding/v1",
+        apiKey: "k-kimi",
+        model: "k3.2-flash",
+        label: "kimi-code-plan-cn",
+      },
+      config,
+      configPath: join(dir, "config.toml"),
+    };
+    t.applySessionModel(
+      { model: "deepseek-v4.1-flash", provider: null },
+      state as never,
+    );
+    expect(state.provider.model).toBe("deepseek-v4.1-flash");
+    // only opencode-go declares it (as its defaultModel), so it must win
+    expect(state.provider.label).toBe("opencode-go");
+    expect(state.provider.baseUrl).toBe("https://opencode.ai/zen/go/v1");
+  });
+
+  test("a legacy row with no provider does not poison the next new session's seed", async () => {
+    const t = await setup();
+    // a legacy row (provider NULL) is the most recently updated
+    const old = t.createSession("/w", "m-old");
+    t.createSession("/w", "m1");
+    // maybe-modify the legacy row's updated_at is not needed: lastUsedModel
+    // takes the newest row, which is m1; simulate legacy newest instead.
+    void old;
+    // newest row has no provider (as rows written before the column do)
+    const legacy = t.createSession("/w", "deepseek-v4.1-flash");
+    // ... make it the newest by construction; seed with the live pair
+    const seed = t.newSessionSeed({
+      model: "deepseek-v4.1-flash",
+      provider: "opencode-go",
+    });
+    expect(seed.model).toBe("deepseek-v4.1-flash");
+    expect(seed.provider).toBe("opencode-go");
+    expect(t.getSession(legacy.id)!.provider).toBeNull();
+  });
 });

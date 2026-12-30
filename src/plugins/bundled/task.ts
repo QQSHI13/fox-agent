@@ -165,7 +165,21 @@ export async function executeTask(
       prompt: args.prompt!,
       signal: ctx.signal,
       sessionId: resumeId,
-      env: { ...spec.env, [DEPTH_ENV]: String(depth + 1) },
+      env: {
+        ...spec.env,
+        [DEPTH_ENV]: String(depth + 1),
+        // A child is a fresh fox process: without these it resolves the global
+        // config default and runs a different model/provider than the parent
+        // (a /model switch or per-session override never reaches it).
+        ...(ctx.providerCfg?.model
+          ? { FOX_AGENT_MODEL: ctx.providerCfg.model }
+          : {}),
+        ...(ctx.providerCfg?.label
+          ? { FOX_AGENT_PROVIDER: ctx.providerCfg.label }
+          : ctx.providerCfg?.provider
+            ? { FOX_AGENT_PROVIDER: ctx.providerCfg.provider }
+            : {}),
+      },
       // Forward the child's tool activity into the parent's stream so its work is
       // visible while it happens. Text is deliberately not forwarded: it is this
       // tool's return value, and echoing it live would report it twice.
