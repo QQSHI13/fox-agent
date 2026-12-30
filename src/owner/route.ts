@@ -59,6 +59,17 @@ function needsLocalHost(opts: TurnOptions): boolean {
   );
 }
 
+/**
+ * `FOX_AGENT_OWNER_DAEMON=0` (also false/off) is the documented escape hatch
+ * for a broken or mismatched owner: turns run in-process instead of dialling
+ * the daemon. `src/cli/err.ts` tells the user to set it, so it must be read
+ * here — the config field `ownerDaemon` is retired and ignored.
+ */
+function ownerDaemonDisabledByEnv(): boolean {
+  const v = process.env.FOX_AGENT_OWNER_DAEMON?.trim().toLowerCase();
+  return v === "0" || v === "false" || v === "off" || v === "no";
+}
+
 export async function* runTurnRouted(
   sessionId: string,
   provider: ProviderConfig,
@@ -72,7 +83,9 @@ export async function* runTurnRouted(
   // exceptions are not a "mode": a caller-supplied chat mock or an injected
   // registry cannot cross a socket, so those turns (tests, the SDK) run here.
   const remote =
-    (sockPath !== undefined || canSelfExec()) && !needsLocalHost(opts);
+    (sockPath !== undefined || canSelfExec()) &&
+    !needsLocalHost(opts) &&
+    !ownerDaemonDisabledByEnv();
   if (remote) {
     yield* runTurnRemote(
       sockPath ?? ownerSocketPath(),

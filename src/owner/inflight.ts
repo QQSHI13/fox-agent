@@ -14,6 +14,7 @@
  * turn, never data.
  */
 import {
+  chmodSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -48,12 +49,22 @@ const file = (sessionId: string) => join(dir(), `${safe(sessionId)}.json`);
 const queueFile = (sessionId: string) =>
   join(queueDir(), `${safe(sessionId)}.json`);
 
+/**
+ * 0600 file in a 0700 directory: the queue marker holds the whole wire `msg`
+ * (provider config incl. apiKey) and the inflight marker holds the user's
+ * prompt text. The default umask made both world-readable — the same reason
+ * config.toml is written 0600.
+ */
 function writeJson(path: string, text: string): void {
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, text);
+    writeFileSync(tmp, text, { mode: 0o600 });
     renameSync(tmp, path);
+    // mode only applies at CREATE, so repair a marker an older version wrote
+    try {
+      chmodSync(path, 0o600);
+    } catch {}
   } catch {}
 }
 

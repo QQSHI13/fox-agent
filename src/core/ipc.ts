@@ -38,16 +38,6 @@ export class Link {
   }
 
   /**
-   * Called once when the channel dies (peer closed, error, or local destroy).
-   *
-   * Pending REQUESTS already resolve with undefined on teardown, but a caller
-   * waiting for an unsolicited notification (a turn event stream) has nothing
-   * else to wake it — without this hook it would wait forever on a dead
-   * socket.
-   */
-  public onClose?: () => void;
-
-  /**
    * Multiple listeners, in registration order, each removable on its own.
    *
    * The old single `onEvent`/`onClose` slots forced every consumer to chain
@@ -87,9 +77,6 @@ export class Link {
     this.closed = true;
     for (const done of this.pending.values()) done(undefined);
     this.pending.clear();
-    try {
-      this.onClose?.();
-    } catch {}
     for (const fn of [...this.closeListeners]) {
       try {
         fn();

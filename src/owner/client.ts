@@ -421,7 +421,11 @@ export async function waitOwnerReload(
       prev.sock.destroy();
     } catch {}
   }
-  links.set(sockPath, link);
+  // adoptLink installs the config_changed listener every adopted link carries;
+  // a bare links.set() left the new link without one, so a config push after a
+  // reload was silently dropped in this process.
+  links.delete(sockPath);
+  adoptLink(sockPath, link);
   return true;
 }
 
@@ -626,6 +630,10 @@ export async function* runTurnRemote(
   const queue: AgentEvent[] = [];
   let ended = false;
   let endReason: string | undefined;
+  // A real `done` already crossed the wire: the terminator must not invent a
+  // second one (an aborted turn ends with done("aborted") AND turn_end("aborted"),
+  // which used to arrive as two done events, the second one "error: aborted").
+  let sawDone = false;
   // Set when the CHANNEL dies mid-turn (a reload, a killed owner): the events
   // will never arrive, so the generator must end with a clear error instead of
   // waiting on `wake` forever.
@@ -640,7 +648,9 @@ export async function* runTurnRemote(
   const offEvent = link.addEventListener((msg) => {
     if (msg.turnId !== turnId) return;
     if (msg.type === "event") {
-      queue.push(msg.event as AgentEvent);
+      const ev = msg.event as AgentEvent;
+      if (ev.type === "done") sawDone = true;
+      queue.push(ev);
       notify();
     } else if (msg.type === "turn_end") {
       ended = true;
@@ -703,11 +713,15 @@ export async function* runTurnRemote(
     // An error that arrived without a done event (a throw before the loop) is
     // reported the way an in-process turn would surface it. The body here was
     // empty, so the stream just ended and callers (ACP, `-p`, TUI) treated a
-    // failed turn as success. Synthesize a `done` carrying the error reason.
-    if (endReason && endReason !== "stop" && endReason !== "max_steps") {
+    // failed turn as success. Synthesize a `done` carrying the error reason —
+    // but only when the turn did not already send one.
+    if (!sawDone && endReason) {
       yield {
         type: "done",
-        reason: endReason.startsWith("error") ? endReason : `error: ${endReason}`,
+        reason:
+          endReason === "aborted" || endReason.startsWith("error")
+            ? endReason
+            : `error: ${endReason}`,
       } as AgentEvent;
     }
   } finally {
