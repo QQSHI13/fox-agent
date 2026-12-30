@@ -3938,6 +3938,14 @@ export async function startTui(
     // that frame, not the one the dismissal is about to trigger.
     const floats = dockFloats();
     const dismissedNotice = !!tui.notice;
+    // Capture the notice's height BEFORE dismissing — the hit-test must
+    // describe the frame that is still painted on screen (hints are stacked
+    // above the notice rows, same origin as paintFloats).
+    const noticeH = noticeLayout(
+      inputTop,
+      floats.queueH,
+      floats.cmdH,
+    ).rows.length;
     if (tui.notice) {
       tui.notice = null;
       bumpNotice();
@@ -3947,14 +3955,23 @@ export async function startTui(
       bumpCmdOut();
     }
 
-    // hint popup rows float above the input box AND above the queue/cmd stack —
-    // same budget and same origin as paintFloats, or the hit-test disagrees with
-    // the pixels (a click landed on a different row than the one it named).
+    // hint popup rows float above the input box AND above the queue/cmd/notice
+    // stack — same budget and same origin as paintFloats, or the hit-test
+    // disagrees with the pixels (a click landed on a different row than the
+    // one it named).
     const hints = hintText(
-      Math.min(5, Math.max(1, inputTop - floats.queueH - floats.cmdH - 1)),
+      Math.min(
+        5,
+        Math.max(1, inputTop - floats.queueH - floats.cmdH - noticeH - 1),
+      ),
     );
     if (hints.active && hints.rows.length) {
-      const hTop = inputTop - floats.queueH - floats.cmdH - hints.rows.length;
+      const hTop =
+        inputTop -
+        floats.queueH -
+        floats.cmdH -
+        noticeH -
+        hints.rows.length;
       if (y >= hTop && y < hTop + hints.rows.length) {
         const idx = (hints.start ?? 0) + (y - hTop);
         const target = hints.matches?.[idx];
@@ -4444,6 +4461,38 @@ export async function startTui(
     if (!rows) return 0;
     const avail = Math.max(1, inputTop - queueH - 1);
     return Math.min(rows, avail) + (rows > avail ? 1 : 0);
+  }
+
+  /**
+   * Wrapped rows of the transient notice box AND its top row, anchored to the
+   * dock: the box stacks directly on top of the cmd-output/queue rows rather
+   * than floating centered in the transcript. Capped to the space available so
+   * a long notice can never overrun the input box or paint off the top.
+   */
+  function noticeLayout(
+    inputTop: number,
+    queueH: number,
+    cmdH: number,
+  ): { rows: string[]; top: number } {
+    if (!tui.notice) return { rows: [], top: inputTop };
+    const boxW = Math.max(8, tui.W - 4);
+    const textW = Math.max(1, boxW - 2);
+    const all = tui.notice.text
+      .split("\n")
+      .flatMap((src) => (src.trim() ? wrapText(src, textW) : [""]));
+    const avail = inputTop - queueH - cmdH;
+    if (avail <= 0) return { rows: [], top: 0 };
+    const rows =
+      all.length > avail
+        ? [
+            ...all.slice(0, Math.max(0, avail - 1)),
+            `… ${all.length - avail + 1} more line${all.length - avail + 1 === 1 ? "" : "s"}`,
+          ]
+        : all;
+    return {
+      rows,
+      top: Math.max(0, inputTop - queueH - cmdH - rows.length),
+    };
   }
 
   function dockFloats(): { queueH: number; cmdH: number; top: number } {
@@ -5069,39 +5118,29 @@ export async function startTui(
 
     // Transient notice: an OVERLAY over the transcript, never a transcript
     // item — so the rows underneath do not shift when it appears or dies. No
-    // border: a themed filled block, painted last so it sits above the
-    // queue/cmd/hint stack.
-    if (tui.notice) {
-      const boxW = Math.max(8, tui.W - 4);
-      const textW = Math.max(1, boxW - 2);
-      const nRows = tui.notice.text
-        .split("\n")
-        .flatMap((src) => (src.trim() ? wrapText(src, textW) : [""]));
-      const nTop = Math.max(
-        0,
-        Math.min(
-          // never slide under the input dock: a tall notice stays inside the
-          // transcript area (the dock is a lower plane, so an overlap would
-          // paint the dock's rows over the box)
-          inputTop - nRows.length,
-          Math.floor(tui.H / 2) - Math.floor(nRows.length / 2),
-        ),
-      );
+    // border: a themed filled block anchored to the dock, stacked directly on
+    // top of the cmd-output/queue rows (it used to be centered in mid-air at
+    // H/2, reading as a floating box disconnected from the input).
+    const notice = noticeLayout(inputTop, queueRowsH, cmdRowsH);
+    const noticeH = notice.rows.length;
+    if (noticeH && tui.notice) {
+      const textW = Math.max(1, Math.max(8, tui.W - 4) - 2);
       const st = screen.sgr({
         fg: tui.notice.kind === "error" ? C.error : C.info,
         bg: C.panelBg ?? C.toolBg,
       });
-      for (let i = 0; i < nRows.length; i++) {
-        P.floats.fillRow(nTop + i, 0, tui.W, S.panelBgRow);
-        P.floats.text(2, nTop + i, clipW(nRows[i], textW), st);
+      for (let i = 0; i < noticeH; i++) {
+        P.floats.fillRow(notice.top + i, 0, tui.W, S.panelBgRow);
+        P.floats.text(2, notice.top + i, clipW(notice.rows[i], textW), st);
       }
     }
 
     const hints = hintText(
-      Math.min(5, Math.max(1, inputTop - queueRowsH - cmdRowsH - 1)),
+      Math.min(5, Math.max(1, inputTop - queueRowsH - cmdRowsH - noticeH - 1)),
     );
     if (hints.active && hints.rows.length) {
-      const hTop = inputTop - queueRowsH - cmdRowsH - hints.rows.length;
+      const hTop =
+        inputTop - queueRowsH - cmdRowsH - noticeH - hints.rows.length;
       for (let i = 0; i < hints.rows.length; i++) {
         P.floats.fillRow(hTop + i, 0, tui.W, S.barBgRow);
         P.floats.text(
