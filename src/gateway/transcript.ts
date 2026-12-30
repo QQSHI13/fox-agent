@@ -11,7 +11,7 @@
  */
 import { projectView, parseToolCalls, viewStamp } from "../context/view.ts";
 import type { ViewNode } from "../context/view.ts";
-import { getMessage, sessionDb, type MessageRow } from "../store/db.ts";
+import { getMessage, getSession, sessionDb, type MessageRow } from "../store/db.ts";
 import type { MediaPart } from "../providers/types.ts";
 
 export interface WireMedia {
@@ -159,7 +159,10 @@ export function transcriptPage(
     };
   }
 
-  const limit = Math.min(500, Math.max(1, Math.floor(opts.limit ?? 120)));
+  // Number.isFinite: `Math.floor(NaN)` is NaN, `Math.max(1, NaN)` is NaN, and
+  // `slice(-NaN)` is `slice(0)` — an unlimited whole transcript past the cap.
+  const asked = Number.isFinite(opts.limit) ? Math.floor(opts.limit!) : 120;
+  const limit = Math.min(500, Math.max(1, asked));
   const filtered = opts.before !== undefined
     ? pool.filter((m) => m.seq < opts.before!)
     : pool;
@@ -181,6 +184,9 @@ export function mediaBlob(
   ref: string,
 ): { mime: string; data: Buffer } | null {
   if (!/^[a-f0-9]{64}$/.test(ref)) return null;
+  // Reading an unknown session must not CREATE its sqlite file: sessionDb()
+  // opens (creating) the db, so every bogus id left an orphan .db on disk.
+  if (!getSession(sessionId)) return null;
   const row = sessionDb(sessionId)
     .prepare("SELECT mime, data FROM media_blobs WHERE hash = ?")
     .get(ref) as { mime: string; data: Uint8Array } | undefined;

@@ -1,6 +1,7 @@
 import {
   appendMessage,
   appendOps,
+  applyViewOps,
   getRef,
   getSession,
   kvDelete,
@@ -30,6 +31,13 @@ import {
 import type { AgentEvent } from "../core/events.ts";
 import type { Tool, ToolContext, ToolResult, PtyState } from "../core/tool.ts";
 import { validateArgs } from "../core/tool.ts";
+
+/**
+ * PTY state per SESSION, not per turn: the tmux shell outlives a turn, so a
+ * per-turn local made the next turn's `ctx.pty` undefined and ensurePty killed
+ * and recreated the live shell (losing cwd/env). Cleared by cleanupPty.
+ */
+const ptyStates = new Map<string, PtyState>();
 import { defaultOwner, type TurnOwner } from "./steer.ts";
 import type { Config } from "../core/config.ts";
 import { defaultConfig, effectiveConfigPath } from "../core/config.ts";
@@ -783,7 +791,8 @@ async function* turnBody(
     stepParentId = userNode.id;
   }
 
-  let ptyState: PtyState | undefined;
+  // PTY state lives in the module-level map (one per session).
+
   // 0 means no cap — a turn ends when the model stops calling tools, not when
   // a counter runs out. The guard below only fires for a positive limit.
   const maxSteps = opts.maxSteps ?? 0;
@@ -1027,7 +1036,11 @@ async function* turnBody(
             o.kind === "replace" ? { ...o, version: patch.policyVersion } : o,
           )
         : patch.ops;
-      appendOps(sessionId, ops);
+      // Route through applyViewOps so an auto-compaction lands on the undo
+      // stack: appendOps alone left /undo pointing at whatever unrelated edit
+      // came before it (or reporting nothing to undo) while the fold stayed
+      // applied. applyViewOps also clears the redo branch, as a new step must.
+      applyViewOps(sessionId, ops, "auto-compaction");
     }
 
     const messages = renderContext(sessionId, sysPrompt, {
@@ -1377,10 +1390,11 @@ async function* turnBody(
               delete: (key) => kvDelete(sessionId, `${call.name}:${key}`),
             },
             get pty() {
-              return ptyState;
+              return ptyStates.get(sessionId);
             },
             set pty(v: PtyState | undefined) {
-              ptyState = v;
+              if (v === undefined) ptyStates.delete(sessionId);
+              else ptyStates.set(sessionId, v);
             },
           } satisfies ToolContext);
 

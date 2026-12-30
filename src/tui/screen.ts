@@ -141,7 +141,9 @@ export class Screen {
   }
 
   sgr(s: Style): number {
-    const key = `${s.fg ?? ""}|${s.bg ?? ""}|${s.bold ? 1 : 0}|${s.italic ? 1 : 0}|${s.strike ? 1 : 0}|${s.href ?? ""}`;
+    // `faint` must be in the interning key (sgrOf emits \x1b[2m for it), or the
+    // two styles collapse to one and the last one painted wins for both.
+    const key = `${s.fg ?? ""}|${s.bg ?? ""}|${s.bold ? 1 : 0}|${s.italic ? 1 : 0}|${s.strike ? 1 : 0}|${s.faint ? 1 : 0}|${s.href ?? ""}`;
     let i = this.styleIdx.get(key);
     if (i === undefined) {
       i = this.styles.push(s) - 1;
@@ -403,9 +405,19 @@ export class Screen {
     let m1st = -1;
     let m2bg: string | undefined;
     let m2st = -1;
+    // Cell that received the last base character: a zero-width follow-up
+    // (combining mark, VS16, ZWJ) belongs ON that cell, not dropped — dropping
+    // it turned "é" into "e" and "❤️" into "❤".
+    let lastCell = -1;
     for (const ch of str) {
       const cw = charWidth(ch.codePointAt(0)!);
-      if (cw === 0) continue;
+      if (cw === 0) {
+        if (lastCell >= 0) {
+          this.chars[lastCell] += ch;
+          wrote = true;
+        }
+        continue;
+      }
       if (cx >= this.w) break;
       const i = y * this.w + cx;
       // Text painted over a filled row keeps the fill's background: compositing
@@ -427,6 +439,7 @@ export class Screen {
       }
       this.chars[i] = ch;
       this.sty[i] = finalSt;
+      lastCell = i;
       wrote = true;
       if (cw === 2 && cx + 1 < this.w) {
         this.chars[i + 1] = "";
@@ -543,7 +556,11 @@ export class Screen {
         }
         const stId = this.sty[base + x];
         const s = this.styles[stId] ?? {};
-        const href = s.href ?? "";
+        // Strip C0/C1/DEL from the href: model output like
+        // `[x](https://ok/\x07\x1b]52;c;…)` would otherwise terminate OSC 8
+        // early and inject arbitrary OSC bytes (clipboard, title) into the
+        // terminal stream.
+        const href = (s.href ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, "");
         const sgr = this.sgrStr[stId] ?? sgrOf(s);
         if (sgr !== runSgr || href !== this.lastHref) {
           // sgrOf only ever ADDS attributes — a style that drops bg/bold/italic
@@ -889,9 +906,16 @@ export class Plane {
     let m1st = -1;
     let m2bg: string | undefined;
     let m2st = -1;
+    let lastCell = -1;
     for (const ch of str) {
       const cw = charWidth(ch.codePointAt(0)!);
-      if (cw === 0) continue;
+      if (cw === 0) {
+        if (lastCell >= 0) {
+          this.chars[lastCell] += ch;
+          wrote = true;
+        }
+        continue;
+      }
       if (cx >= xLimit) break;
       // cursor still advances left of the clip (the caller tracks position),
       // but no cell is written outside the region
@@ -917,6 +941,7 @@ export class Plane {
       if (cx >= xStart) {
         this.chars[i] = ch;
         this.sty[i] = finalSt;
+        lastCell = i;
         wrote = true;
       }
       if (cw === 2 && cx + 1 < w) {

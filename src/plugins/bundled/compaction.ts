@@ -158,8 +158,15 @@ async function buildFold(
   nodes.forEach((n, i) => {
     if (n.role === "user") starts.push(i);
   });
-  if (starts.length <= keepTurns) return null; // nothing older than the keep window
-  const anchor = starts[starts.length - keepTurns]!; // index of the first KEPT user turn
+  // A short session (fewer user turns than the keep window) still has a way
+  // out at the hard stage: the emergency truncation of oversized tool results
+  // in the kept set must run even when nothing can be folded. The old
+  // `return null` here skipped it and left a short session stuck at ctxOnly.
+  if (starts.length <= keepTurns && !hard) return null; // nothing older than the keep window
+  const anchor =
+    starts.length <= keepTurns
+      ? 0
+      : starts[starts.length - keepTurns]!; // index of the first KEPT user turn
   const oldSet = nodes.slice(0, anchor); // everything before the anchor folds
   const kept = nodes.slice(anchor);
   const ops: ViewOp[] = [];

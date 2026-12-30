@@ -22,7 +22,7 @@
  * No idle exit: the owner is meant to be always on.
  */
 import { createServer, type Socket } from "node:net";
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { connectIpc, Link, socketAnswers } from "../core/ipc.ts";
@@ -890,7 +890,21 @@ export async function runOwnerDaemon(
           return { ok: true, ...(await gateway().stop()) };
 
         if (method === "shutdown") {
-          setTimeout(() => process.exit(0), 10);
+          // Close the MCP children and language servers before exiting: a
+          // hard process.exit left wedged MCP children orphaned (the reload
+          // path does close them first).
+          setTimeout(() => {
+            void (async () => {
+              try {
+                const { closeMcpAwait } = await import("../mcp/client.ts");
+                await closeMcpAwait();
+              } catch {}
+              try {
+                await shutdownLsp();
+              } catch {}
+              process.exit(0);
+            })();
+          }, 10);
           return { ok: true };
         }
 
@@ -971,6 +985,12 @@ export async function runOwnerDaemon(
     // could not take the name: we are unusable, let the winner serve
     process.exit(0);
   }
+  // Owner-only: the socket allows full tool access and config.get returns the
+  // provider apiKey. umask 022 gives 0755 (safe only on Linux where connect
+  // requires write, ignored on macOS/BSD), 002 gives 0775 (group-connectable).
+  try {
+    chmodSync(sockPath, 0o600);
+  } catch {}
 
   /** Step down: we lost the public socket path to a younger owner. Finish the
    *  turns we hold (their clients are still connected to us) and then exit, so

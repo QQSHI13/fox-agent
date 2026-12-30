@@ -69,6 +69,10 @@
   transport.onClose(() => {
     $("connBanner").classList.remove("hidden");
     $("daemonBadge").textContent = "reconnecting…";
+    // The next socket starts with an empty subscription set server-side, but
+    // S.subs still lists the old ones, so syncSubscriptions() sends nothing
+    // and live turn events stop after a reconnect.
+    S.subs.clear();
   });
 
   function setSessionRunning(sid, running, queued) {
@@ -1505,9 +1509,13 @@
     }
 
     function choose(i) {
+      // closeModal(true): skip the cancel callback. Calling closeModal() here
+      // sent prompt.cancel right before prompt.answer, so the server deleted
+      // the prompt and the answer arrived with nothing to answer (every select
+      // wizard step resolved as cancelled).
       const it = st.shown[i];
-      if (it) { closeModal(); opts.onPick(it); }
-      else if (opts.onCustom && st.q.trim()) { const q = st.q.trim(); closeModal(); opts.onCustom(q); }
+      if (it) { closeModal(true); opts.onPick(it); }
+      else if (opts.onCustom && st.q.trim()) { const q = st.q.trim(); closeModal(true); opts.onCustom(q); }
     }
 
     redraw();
@@ -1560,18 +1568,22 @@
       },
       footerLeft: "Enter select · Esc cancel",
       onPick: async (it) => {
-        // `value: "__other__"` is returned by PromptSession.answer for custom options;
-        // when the custom option is matched by id, pass index into current options.
-        const optsList = prompt.options || [];
-        const idx = optsList.findIndex((o) => o.value === it.id);
-        const payload = idx >= 0 ? { index: idx } : { value: it.id };
-        const res = await rpc("prompt.answer", { promptId: prompt.id, ...payload });
+        // Send the VALUE, never an index: the server indexes its current
+        // (filtered) options, while `prompt.options` here is the original
+        // unfiltered list, so an index picked 2 commits a different row after
+        // filtering.
+        const res = await rpc("prompt.answer", { promptId: prompt.id, value: it.id });
         handleWizardResult(res);
       },
       onCustom: async (q) => {
-        // Custom text typed without a matching option: answer with free text if the
-        // server opened its custom text box, else as a direct value.
-        const res = await rpc("prompt.answer", { promptId: prompt.id, value: q });
+        // Custom text typed without a matching option: `value` alone only
+        // matches an existing option server-side; `custom: true` tells the
+        // server this is the typed answer.
+        const res = await rpc("prompt.answer", {
+          promptId: prompt.id,
+          value: q,
+          custom: true,
+        });
         handleWizardResult(res);
       },
     });
@@ -1583,6 +1595,12 @@
 
   function openWizardText(prompt) {
     S.modal = { kind: "wizard", prompt };
+    // Unlike the select step, this modal has no custom openPickerModal; set
+    // the cancel hook here or Cancel/Esc on a text step only hides the modal
+    // and leaves the server PromptSession open forever.
+    S.modalCancelFn = () => {
+      rpc("prompt.cancel", { promptId: prompt.id }).catch(() => {});
+    };
     const card = $("modalCard");
     card.innerHTML = "";
     const h = el("div", "mcard-head");
@@ -1626,7 +1644,8 @@
   }
 
   function cancelWizard() {
-    if (S.modal?.kind === "wizard") rpc("prompt.cancel", { promptId: S.modal.prompt.id }).catch(() => {});
+    // closeModal runs S.modalCancelFn once; sending prompt.cancel here AND
+    // there doubled the cancel on the select step.
     closeModal();
   }
 
