@@ -187,17 +187,31 @@ describe("runTurnRemote termination", () => {
   });
 });
 
-describe("FOX_AGENT_OWNER_DAEMON=0", () => {
-  test("keeps a routed turn in-process instead of dialling the owner", async () => {
-    // Regression: cli/err.ts tells the user to set FOX_AGENT_OWNER_DAEMON=0 to
-    // keep turns in-process, and cli.test sets it, but nothing in src read it:
-    // route.ts still dialled (and spawned) the owner daemon.
+describe("no in-process escape hatch", () => {
+  test("FOX_AGENT_OWNER_DAEMON=0 no longer switches the daemon off", async () => {
+    // There is no flag or env var to turn the owner daemon off any more: a
+    // turn that can cross a socket always goes to the owner, even when the
+    // old escape-hatch variable is set.
     const fake = startFakeProvider("text");
     const prevHome = process.env.FOX_AGENT_HOME;
     const prevConfig = process.env.FOX_AGENT_CONFIG;
     const prevEnv = process.env.FOX_AGENT_OWNER_DAEMON;
     try {
-      const { turns } = await startFakeOwner(() => {});
+      const { turns } = await startFakeOwner((sock, msg) => {
+        const turnId = msg.turnId;
+        push(sock, {
+          sessionId: "sess-1",
+          type: "event",
+          turnId,
+          event: { type: "done", reason: "stop" },
+        });
+        push(sock, {
+          sessionId: "sess-1",
+          type: "turn_end",
+          turnId,
+          reason: "stop",
+        });
+      });
       process.env.FOX_AGENT_HOME = home;
       process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
       process.env.FOX_AGENT_OWNER_DAEMON = "0";
@@ -212,21 +226,18 @@ describe("FOX_AGENT_OWNER_DAEMON=0", () => {
         provider: "openai-compatible",
       });
       const seen: string[] = [];
-      let text = "";
       for await (const ev of runTurnRouted(
         session.id,
         { ...provider, baseUrl: fake.baseUrl, model: "test-model" },
-        "in-process hello",
+        "still routed",
         undefined,
         { config, source: "owner", ownerSockPath: sockPath },
       )) {
         seen.push(ev.type);
-        if (ev.type === "text") text += ev.delta;
       }
       expect(seen.at(-1)).toBe("done");
-      expect(text).toContain(FAKE_TEXT_REPLY);
-      // the fake owner was never asked to run anything
-      expect(turns).toHaveLength(0);
+      // the owner ran it, not this process
+      expect(turns).toHaveLength(1);
       db.closeAll();
     } finally {
       fake.stop();

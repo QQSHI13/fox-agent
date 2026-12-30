@@ -158,14 +158,6 @@ export interface Config {
    * an explicit `false` opts out.
    */
   mcpSharedPool?: boolean;
-  /**
-   * Retired: there is no non-daemon mode. Turns always run on the shared owner
-   * daemon (`src/owner/daemon.ts`) — one owner per FOX_AGENT_HOME owns every
-   * turn, which is what keeps two windows from interleaving one transcript.
-   * Kept in the known-key list so an old config file does not warn; a value of
-   * `false` is ignored.
-   */
-  ownerDaemon?: boolean;
   /** external agents (ACP `command`) available to the `task` tool, by name */
   agents: Record<string, ExternalAgentConfig>;
   /** language servers for post-edit diagnostics; overrides the built-in table by extension */
@@ -518,7 +510,6 @@ const KNOWN_KEYS = new Set([
   "diagnostics",
   "mcpServers",
   "mcpSharedPool",
-  "ownerDaemon",
   "agents",
   "lsp",
   "plugins",
