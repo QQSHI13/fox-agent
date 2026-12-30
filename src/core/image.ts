@@ -60,7 +60,9 @@ export async function shrinkImage(
     const src = new Bun.Image(raw);
     const pipeline = lossy
       ? src
-          .resize(LONG_EDGE, undefined, {
+          // Both edges: `undefined` height disabled resizing for portrait
+          // images, leaving a tall screenshot above the long-edge cap.
+          .resize(LONG_EDGE, LONG_EDGE, {
             fit: "inside",
             withoutEnlargement: true,
           })

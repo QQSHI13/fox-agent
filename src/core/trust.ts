@@ -56,10 +56,16 @@ export function findProjectConfig(cwd: string): string | null {
 
 /** Never prompt in scripts/tests: explicit opt-out or missing TTY. */
 export function shouldSkipTrustCheck(): boolean {
-  const v =
-    process.env.FOX_AGENT_NO_TRUST_CHECK ?? process.env.FOX_AGENT_TRUST_CHECK;
-  if (v === "0" || v === "false" || v === "no" || v === "off") return true;
-  if (process.env.FOX_AGENT_NO_TRUST_CHECK === "1") return true;
+  // Two independent variables, each with its own truth direction. Collapsing
+  // them meant `FOX_AGENT_NO_TRUST_CHECK=false` hit the "falsy" branch of
+  // FOX_AGENT_TRUST_CHECK and *skipped* the check — the opposite of its name.
+  const noCheck = process.env.FOX_AGENT_NO_TRUST_CHECK?.trim().toLowerCase();
+  if (noCheck === "1" || noCheck === "true" || noCheck === "yes" || noCheck === "on")
+    return true;
+  const trustCheck =
+    process.env.FOX_AGENT_TRUST_CHECK?.trim().toLowerCase();
+  if (trustCheck === "0" || trustCheck === "false" || trustCheck === "no" || trustCheck === "off")
+    return true;
   return false;
 }
 

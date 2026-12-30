@@ -17,8 +17,15 @@
   const qs = new URLSearchParams(location.search);
   const urlToken = qs.get("token");
   if (urlToken) localStorage.setItem("fox.gw.token", urlToken);
-  if (qs.get("daemon")) localStorage.setItem("fox.daemonUrl", qs.get("daemon"));
+  // `?daemon=` is NOT honored: any page could send the logged-in user a link
+  // that redirects the stored token to an attacker's WebSocket. A custom
+  // daemon URL must come from the injected desktop env or be set on purpose.
+  // Drop the token from the address bar once stored (history/referrer leak).
+  if (urlToken) {
+    try { history.replaceState(null, "", location.pathname + location.hash); } catch {}
+  }
 
+  const isLoopback = (h) => h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
   const token = () => localStorage.getItem("fox.gw.token") || "";
 
   function daemonWsUrl() {
@@ -71,7 +78,15 @@
     connectWs() {
       const url = daemonWsUrl();
       const tok = token();
-      const ws = new WebSocket(url + (tok ? (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(tok) : ""));
+      // Only attach the stored token when the WS goes to the page's own origin
+      // (or loopback); a custom daemon URL set by window.FOX_DAEMON_URL on a
+      // remote host must never receive the gateway token.
+      let attach = false;
+      try {
+        const u = new URL(url, location.href);
+        attach = u.host === location.host || isLoopback(u.hostname);
+      } catch {}
+      const ws = new WebSocket(url + (tok && attach ? (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(tok) : ""));
       this.ws = ws;
       ws.onopen = () => {
         this.open = true;

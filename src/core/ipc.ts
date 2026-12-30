@@ -30,7 +30,7 @@ export class Link {
       while ((i = this.buf.indexOf("\n")) >= 0) {
         const line = this.buf.slice(0, i);
         this.buf = this.buf.slice(i + 1);
-        if (line) void this.dispatch(line);
+        if (line) void this.dispatch(line).catch(() => {});
       }
     });
     sock.on("close", () => this.teardown());
@@ -92,7 +92,12 @@ export class Link {
       error?: unknown;
     };
     try {
-      msg = JSON.parse(line);
+      let parsed: unknown = JSON.parse(line);
+      // `null`, numbers and strings are valid JSON but not messages: reading
+      // `.method` off null threw inside this async function, and the unawaited
+      // call turned that into an unhandled rejection that killed the process.
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      msg = parsed as typeof msg;
     } catch {
       return; // one garbled line is one bad message, not a broken channel
     }
@@ -116,7 +121,7 @@ export class Link {
     const waiting = this.pending.get(msg.id);
     if (waiting) {
       this.pending.delete(msg.id);
-      return waiting(msg.error ? { error: String(msg.error) } : msg.result);
+      return waiting(msg.error !== undefined && msg.error !== null ? { error: String(msg.error) } : msg.result);
     }
   }
 

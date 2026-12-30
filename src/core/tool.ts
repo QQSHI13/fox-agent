@@ -210,7 +210,9 @@ export function validateArgs(
   const props = params.properties ?? {};
   const obj = args as Record<string, unknown>;
   if (params.additionalProperties !== true) {
-    const extra = Object.keys(obj).filter((k) => !(k in props));
+    const extra = Object.keys(obj).filter(
+      (k) => !Object.prototype.hasOwnProperty.call(props, k),
+    );
     if (extra.length) {
       const list = extra.map((k) => `"${k}"`).join(", ");
       const known = Object.keys(props);
