@@ -6,7 +6,6 @@ import { setLongTimeout } from "../core/timers.ts";
 import { childEnv } from "../core/childenv.ts";
 import { shellName, shellPath } from "../core/shell.ts";
 import { cutTail } from "../core/text.ts";
-import { chattyCap } from "../context/truncate.ts";
 
 export const execDef: ToolDef = {
   name: "exec",
