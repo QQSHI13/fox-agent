@@ -349,7 +349,11 @@ export function buildInputLayout(text: string, maxCols: number): InputLayout {
   let idx = 0;
   for (let li = 0; li < logical.length; li++) {
     lineStarts.push(idx);
-    idx += logical[li].length + 1;
+    // Count CODE POINTS, like the buffer (`tui.buf` is one entry per code
+    // point) and `rowBufRange`'s `[...text]` indexing — UTF-16 length made
+    // every line past an astral character (emoji) start too far right, so
+    // clicks, up/down and selection landed on the wrong character.
+    idx += [...logical[li]].length + 1;
     const parts = wrapText(logical[li], maxCols, {
       lossless: true,
       exactWidth: true,
