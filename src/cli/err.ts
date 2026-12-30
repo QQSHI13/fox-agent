@@ -123,13 +123,10 @@ export function hintsFor(message: string): string[] {
     add("wait for it to finish, or fork the session with /fork");
   }
   if (/owner daemon|owner speaks protocol|no owner|owner refused/i.test(head)) {
-    // the protocol-mismatch error already tells the reader to restart both;
-    // adding the in-process escape hatch is the one new thing left to say
-    add(
-      /restart both/i.test(message)
-        ? "or set FOX_AGENT_OWNER_DAEMON=0 to keep turns in-process"
-        : "restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0",
-    );
+    // There is no in-process escape hatch any more: the owner is the only turn
+    // runner, so the fix for a wedged or mismatched owner is to restart it —
+    // the next fox starts a fresh one on demand.
+    add("restart the owner daemon: pkill -f -- --owner-daemon, then retry");
   }
   if (
     /ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|socket hang up/i.test(

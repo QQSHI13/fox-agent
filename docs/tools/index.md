@@ -43,9 +43,9 @@ These are the harness itself (`src/tools/index.ts` → `baseRegistry`):
 | [`mcp`](mcp.md)           | `bundled:mcp`      | Tools from every configured MCP server                                         |
 
 Three bundled plugins contribute no tool. `cost` adds a `/cost` command plus a
-status segment; `compaction` adds a `beforeContext` hook (auto-fold older turns
-into a reversible summary, see [ctx](ctx.md#auto-compaction-reversible-and-still-the-agents))
-and `/compact`; `restart` adds `/restart`. The web gateway is built into the owner
+status segment; `compaction` adds `/compact` (fold older turns into a reversible
+summary on demand, see [ctx](ctx.md#compaction-reversible-and-still-the-agents));
+`restart` adds `/restart`. The web gateway is built into the owner
 daemon (`fox gateway` is a built-in command that starts its listener).
 
 Every name above — plus `compaction`, `restart` and the four provider formats

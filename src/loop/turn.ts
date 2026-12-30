@@ -960,17 +960,16 @@ async function* turnBody(
     // re-walking the view here would compute the same number twice.
     if (!quiet) yield { type: "step", n: step };
 
-    // The context measure for the header and the ctx-only rail. Auto-compaction
-    // now lives in the bundled compaction plugin's `beforeContext` hook (below),
-    // which folds older turns and applies its ops before renderContext, so the
-    // request that goes out is already compacted. This is the pre-fold measure
-    // the stage is decided on; a fold lifts the rail the NEXT step, once the
-    // provider report catches up to the smaller view.
+    // The context measure for the header and the ctx-only rail. Nothing here
+    // compacts on its own: the harness reports the window and, past
+    // ctxOnlyAt, takes tools away. A plugin's `beforeContext` hook (below) may
+    // still return view ops — they are applied before renderContext, so the
+    // request that goes out already reflects them. This is the pre-patch measure
+    // the stage is decided on.
     const ctxTokens = sessionContextTokens(sessionId);
 
-    // Past the warn threshold the header says so; past the ctx-only threshold the
-    // tool list is cut to `ctx` alone. With compaction on this rail is the rare
-    // fallback for when summarizing could not keep up (or is disabled).
+    // With no auto-fold the ctxOnly rail is the enforcement point: every tool
+    // except `ctx` is disabled until the agent shrinks the window itself.
     const budget = checkBudget(sessionId, cfg.model, thresholds, ctxTokens);
     const ctxOnly = budget.stage === "ctxOnly";
     // `ctx` is the way out, so it is the one tool that survives the gate. A
@@ -1036,11 +1035,9 @@ async function* turnBody(
             o.kind === "replace" ? { ...o, version: patch.policyVersion } : o,
           )
         : patch.ops;
-      // Route through applyViewOps so an auto-compaction lands on the undo
-      // stack: appendOps alone left /undo pointing at whatever unrelated edit
-      // came before it (or reporting nothing to undo) while the fold stayed
-      // applied. applyViewOps also clears the redo branch, as a new step must.
-      applyViewOps(sessionId, ops, "auto-compaction");
+      // Route through applyViewOps so the ops land on the undo stack.
+      // applyViewOps also clears the redo branch, as a new step must.
+      applyViewOps(sessionId, ops, "plugin");
     }
 
     const messages = renderContext(sessionId, sysPrompt, {

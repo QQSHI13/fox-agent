@@ -50,24 +50,13 @@ export interface RoutedTurnOptions extends TurnOptions {
   ownerSockPath?: string;
 }
 
-/** True when this turn must run in-process regardless of `ownerDaemon`. */
+/** True when this turn must run in-process regardless of the owner daemon. */
 function needsLocalHost(opts: TurnOptions): boolean {
   return (
     (opts.chat !== undefined && opts.chat !== resolveChat) ||
     opts.registryOverride !== undefined ||
     opts.pluginsOverride !== undefined
   );
-}
-
-/**
- * `FOX_AGENT_OWNER_DAEMON=0` (also false/off) is the documented escape hatch
- * for a broken or mismatched owner: turns run in-process instead of dialling
- * the daemon. `src/cli/err.ts` tells the user to set it, so it must be read
- * here — the config field `ownerDaemon` is retired and ignored.
- */
-function ownerDaemonDisabledByEnv(): boolean {
-  const v = process.env.FOX_AGENT_OWNER_DAEMON?.trim().toLowerCase();
-  return v === "0" || v === "false" || v === "off" || v === "no";
 }
 
 export async function* runTurnRouted(
@@ -78,14 +67,13 @@ export async function* runTurnRouted(
   opts: RoutedTurnOptions = {},
 ): AsyncGenerator<AgentEvent> {
   const sockPath = opts.ownerSockPath;
-  // There is no in-process mode any more: every front end talks to the owner
-  // daemon, which is what keeps one transcript writer per session. The two
-  // exceptions are not a "mode": a caller-supplied chat mock or an injected
-  // registry cannot cross a socket, so those turns (tests, the SDK) run here.
+  // There is no in-process mode: every front end talks to the owner daemon,
+  // which is what keeps one transcript writer per session. The only exception
+  // is a turn that cannot cross a socket — a caller-supplied chat mock or an
+  // injected registry/plugins (tests, the SDK) — which runs here. There is no
+  // flag or environment variable to turn the daemon off.
   const remote =
-    (sockPath !== undefined || canSelfExec()) &&
-    !needsLocalHost(opts) &&
-    !ownerDaemonDisabledByEnv();
+    (sockPath !== undefined || canSelfExec()) && !needsLocalHost(opts);
   if (remote) {
     yield* runTurnRemote(
       sockPath ?? ownerSocketPath(),

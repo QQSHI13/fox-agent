@@ -85,16 +85,17 @@ Every message carries a stable `[N]` marker.
 
 ## Compaction and pruning
 
-Compaction ships as the bundled `compaction` plugin. Past `compactWarnAt`
-(default 0.8 of the window) its `beforeContext` hook folds the oldest whole turns
-into one LLM-written summary node — a reversible `replace` + `delete` op pair, so
-nothing is destroyed and `/undo` restores the originals. `compactKeepTurns`
-(default 10) is how many recent turns stay verbatim. Past `compactCtxOnlyAt`
-(default 0.9) every tool except `ctx` is disabled until the window comes down,
-and the fold runs in a harder stage that keeps only the last couple of turns.
+Compaction ships as the bundled `compaction` plugin — `/compact [keepTurns]`
+folds the oldest whole turns into one LLM-written summary node: a reversible
+`replace` + `delete` op pair, so nothing is destroyed and `/undo` restores the
+originals. `compactKeepTurns` (default 10) is how many recent turns stay
+verbatim. There is no automatic trigger: past `compactWarnAt` (default 0.8) the
+runtime header only tells the agent the window is filling; past
+`compactCtxOnlyAt` (default 0.9) every tool except `ctx` is disabled until the
+window comes down.
 
-`/compact [keepTurns]` runs the same fold on demand. `compaction = false` keeps
-the plugin loaded but inert; `disabledPlugins = ["compaction"]` removes it.
+`compaction = false` keeps the plugin loaded but inert;
+`disabledPlugins = ["compaction"]` removes it.
 
 `/prune` reclaims the disk that leaves behind:
 

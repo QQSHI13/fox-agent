@@ -13,7 +13,7 @@ Core (`src/tools/index.ts` → `baseRegistry`): `read`, `write`, `edit`, `glob`,
 Bundled plugins (`src/plugins/bundled.ts` + `src/plugins/bundled/*.ts`): `pty`,
 `todo`, `fetch`, `repl`, `task`, `question`, `lsp`, `mcp` (bridge), `cost` (no
 tool — one `/cost` command + status segment), `compaction` (no tool — a
-`beforeContext` hook that auto-folds old turns, plus `/compact`), `restart` (no
+`/compact` command that folds old turns on demand), `restart` (no
 tool — `/restart`), the four provider formats (`bundled:openai-compatible` …),
 and `bundled:providers`. `gateway` is NOT a plugin: it is built into the owner
 daemon (`fox gateway`).
@@ -60,12 +60,11 @@ are changing them.
   to decide itself. Never blocks on an answer that cannot come.
 - **`fetch`** — refuses loopback/private/link-local/metadata, re-checks **every**
   redirect hop, caps bodies mid-stream. `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` overrides.
-- **`compaction`** — `beforeContext` hook: past `compactWarnAt` (warn) or
-  `compactCtxOnlyAt` (ctxOnly) it folds the oldest whole turns into one LLM
-  summary node via a reversible `replace` + `delete` ops pair; the raw log is
-  untouched so `/undo` restores it. `compaction = false` keeps the plugin loaded
-  but inert; `compactKeepTurns` (default 10) is how many recent turns stay
-  verbatim in the warn stage (the hard ctxOnly stage keeps 2).
+- **`compaction`** — `/compact [keepTurns]`: folds the oldest whole turns into
+  one LLM summary node via a reversible `replace` + `delete` ops pair; the raw
+  log is untouched so `/undo` restores it. There is no automatic trigger.
+  `compaction = false` keeps the plugin loaded but inert; `compactKeepTurns`
+  (default 10) is how many recent turns stay verbatim.
 
 ## Adding a tool
 

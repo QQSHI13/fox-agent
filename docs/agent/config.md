@@ -39,7 +39,7 @@ retryLimit = 3                         # 429/5xx retries
 requestTimeoutMs = 120000              # time WITHOUT progress, re-armed per chunk
 compactWarnAt = 0.8                    # header tells the agent to compact at this fraction
 compactCtxOnlyAt = 0.9                 # every tool except ctx disabled at this fraction
-compaction = true                      # bundled plugin: auto-fold older turns into a reversible summary at the warn line
+compaction = true                      # bundled plugin: /compact folds older turns into a reversible summary on demand
 compactKeepTurns = 10                  # recent turns kept verbatim when compaction folds the rest
 # compactModel = "..."                 # model for the summary call (defaults to the session model)
 toolOutputCap = 30000                  # per-tool-result character cap
@@ -82,8 +82,6 @@ There is no `[plugins]` table — `plugins` is a plain array of paths.
 `[gateway]` (`port`, `hostname`, `autoStart`, `authToken`, `uiDir`) is global-only
 too: a project `fox-agent.toml` cannot bind a socket (ignored with a warning).
 
-`ownerDaemon` is retired — turns always run on the owner daemon. Kept in
-`KNOWN_KEYS` so an old config does not warn; the value is ignored.
 
 ## Skills
 

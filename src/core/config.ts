@@ -137,10 +137,10 @@ export interface Config {
    */
   compactCtxOnlyAt: number;
   /**
-   * Automatic summarization compaction. When on, the harness folds older turns
-   * into a summary (a reversible view op) once the window passes `compactWarnAt`,
-   * and harder once it passes `compactCtxOnlyAt` — instead of relying on the
-   * agent to trim its own window with `ctx` (which only ever shaves <1%).
+   * The bundled compaction plugin's `/compact` command. There is no automatic
+   * trigger: the harness never summarizes behind the agent's back, it only
+   * tells the agent the window is filling (`compactWarnAt`) and takes tools
+   * away past `compactCtxOnlyAt`. Set false to keep the plugin loaded but inert.
    */
   compaction: boolean;
   /** recent turns kept verbatim when compaction summarizes the rest */
@@ -158,14 +158,6 @@ export interface Config {
    * an explicit `false` opts out.
    */
   mcpSharedPool?: boolean;
-  /**
-   * Retired: there is no non-daemon mode. Turns always run on the shared owner
-   * daemon (`src/owner/daemon.ts`) — one owner per FOX_AGENT_HOME owns every
-   * turn, which is what keeps two windows from interleaving one transcript.
-   * Kept in the known-key list so an old config file does not warn; a value of
-   * `false` is ignored.
-   */
-  ownerDaemon?: boolean;
   /** external agents (ACP `command`) available to the `task` tool, by name */
   agents: Record<string, ExternalAgentConfig>;
   /** language servers for post-edit diagnostics; overrides the built-in table by extension */
@@ -518,7 +510,6 @@ const KNOWN_KEYS = new Set([
   "diagnostics",
   "mcpServers",
   "mcpSharedPool",
-  "ownerDaemon",
   "agents",
   "lsp",
   "plugins",

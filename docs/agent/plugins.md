@@ -55,7 +55,7 @@ Lifecycle hooks:
 
 - `onSessionStart` — session metadata; a place to set up state.
 - `beforeInput` — before the user's message is stored; the one hook that can rewrite input (`text`) or refuse the turn (`abort`).
-- `beforeContext` — before the step's context is assembled; returns view ops (same primitives `ctx` uses) applied before projection, so a fold lands on this step. This is what the bundled `compaction` plugin uses; ops are undoable like any `ctx` edit.
+- `beforeContext` — before the step's context is assembled; returns view ops (same primitives `ctx` uses) applied before projection, so an edit lands on this step. Ops are undoable like any `ctx` edit.
 - `onTurnStart` / `onTurnEnd` — once per turn, before the first request and after the loop ends (any outcome).
 - `beforeTool` / `afterTool` — around each tool call. `afterTool` runs **between the tool and the transcript write**, so its patched text is the only version in the system.
 - `beforeLLMCall` — inspect/patch the outgoing request; may only **append** to the system prompt.

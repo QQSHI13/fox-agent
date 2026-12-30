@@ -196,7 +196,7 @@ export interface AfterLLMCallContext {
  *
  * ## What this unlocks
  *
- * Auto-compaction and every custom compaction policy (summarize old turns, keep
+ * A custom compaction policy (summarize old turns, keep
  * a recent tail), branch projection (re-root the transcript at an earlier
  * point), and selective redaction — all with the harness's own undo and replay
  * intact, because ops are appended rather than applied destructively.
