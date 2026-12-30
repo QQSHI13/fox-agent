@@ -44,6 +44,8 @@ interface Manifest {
   id: string;
   cwd: string;
   model: string;
+  /** profile/preset the model lives on (absent in archives from older foxes) */
+  provider?: string | null;
   title: string | null;
   created_at: number;
   updated_at: number;
@@ -87,6 +89,7 @@ export async function exportSession(
       id: s.id,
       cwd: s.cwd,
       model: s.model,
+      provider: s.provider ?? null,
       title: s.title,
       created_at: s.created_at,
       updated_at: s.updated_at,
@@ -246,12 +249,13 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
   // re-importing refreshes, including the cwd so the session "moved" devices.
   indexDb()
     .prepare(
-      "INSERT OR REPLACE INTO sessions (id, cwd, model, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       mf.id,
       mf.cwd,
       mf.model,
+      mf.provider ?? null,
       mf.title,
       mf.created_at,
       mf.updated_at,
@@ -260,5 +264,15 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
       0,
       null,
     );
+  // The file on disk was replaced: every per-session projection is stale and
+  // must be dropped, or a warm process serves the OLD transcript for this id.
+  const { dropViewCache } = await import("../context/view.ts");
+  const { dropDisplayCache } = await import("../context/display.ts");
+  const { dropRenderCache } = await import("../context/render.ts");
+  const { dropViewEstimateCache } = await import("../context/budget.ts");
+  dropViewCache(mf.id);
+  dropDisplayCache(mf.id);
+  dropRenderCache();
+  dropViewEstimateCache(mf.id);
   return { id: mf.id, messages: mf.messages, replaced: existed };
 }

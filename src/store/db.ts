@@ -693,7 +693,43 @@ export function forkSession(
       fork.id,
       fork.id,
     );
-    prep(d, "UPDATE ops SET session_id = ?").run(fork.id);
+    // A partial fork must not inherit ops that point past the cut: the prep
+    // renumbers rows 1..cap, and later appends reuse the same seqs, so an old
+    // `delete [4,5,6]` would hide the fork's own new messages 4..6. Drop ops
+    // referring past the cut (and a full fork keeps its whole log).
+    if (uptoSeq !== undefined) {
+      const kept: ViewOp[] = [];
+      for (const row of d
+        .query("SELECT seq, payload FROM ops WHERE session_id = ? ORDER BY seq")
+        .all(sourceId) as { seq: number; payload: string }[]) {
+        let op: ViewOp;
+        try {
+          op = JSON.parse(row.payload) as ViewOp;
+        } catch {
+          continue;
+        }
+        const ids =
+          op.kind === "replace"
+            ? [op.id]
+            : op.kind === "delete"
+              ? op.ids
+              : op.ids;
+        if (ids.some((id) => id > cap)) continue;
+        kept.push(op);
+      }
+      d.exec("DELETE FROM ops");
+      const ins = d.prepare(
+        "INSERT INTO ops (seq, session_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+      );
+      kept.forEach((op, i) =>
+        ins.run(i + 1, fork.id, op.kind, JSON.stringify(op), Date.now()),
+      );
+      // the undo/redo stacks hold seq-keyed inverses of the source's history;
+      // they would replay against renumbered rows in the fork
+      d.exec("DELETE FROM kv WHERE key IN ('undoStack', 'redoStack')");
+    } else {
+      prep(d, "UPDATE ops SET session_id = ?").run(fork.id);
+    }
     prep(d, "UPDATE kv SET session_id = ?").run(fork.id);
     // usage is billing history for the source's calls, not the fork's
     d.exec("DELETE FROM usage");
@@ -966,10 +1002,9 @@ export function appendOps(sessionId: string, ops: ViewOp[]): void {
   const d = sessionDb(sessionId);
   d.exec("BEGIN IMMEDIATE");
   try {
-    const row = d
-      .query("SELECT COALESCE(MAX(seq),0)+1 AS n FROM ops WHERE session_id = ?")
-      .get(sessionId) as { n: number };
-    let seq = row.n;
+    // Monotonic high-water mark, not MAX(seq)+1: prune bakes and deletes op
+    // rows, so MAX would reuse a seq a warm projection has already passed.
+    let seq = nextOpSeq(sessionId);
     const ins = prep(
       d,
       "INSERT INTO ops (seq, session_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -990,6 +1025,23 @@ export function allOps(sessionId: string): OpRow[] {
     sessionDb(sessionId),
     "SELECT * FROM ops WHERE session_id = ? ORDER BY seq",
   ).all(sessionId) as OpRow[];
+}
+
+/**
+ * Next op seq for a session. After `pruneSession` bakes and deletes ops,
+ * `MAX(seq)+1` reuses numbers that a warm projection has already passed as its
+ * `lastOpSeq`, so the new ops are invisible to `opsAfter` — callers must use a
+ * monotonic high-water mark (kept in `kv`) instead of the table maximum.
+ */
+export function nextOpSeq(sessionId: string): number {
+  const row = prep(
+    sessionDb(sessionId),
+    "SELECT COALESCE(MAX(seq),0)+1 AS n FROM ops WHERE session_id = ?",
+  ).get(sessionId) as { n: number };
+  const hw = kvGet<number>(sessionId, "opsHighWater") ?? 0;
+  const next = Math.max(row.n, hw + 1);
+  if (next > hw) kvSet(sessionId, "opsHighWater", next);
+  return next;
 }
 
 /**

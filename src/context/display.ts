@@ -104,6 +104,13 @@ function applyOp(c: DisplayCache, op: ViewOp, opSeq: number): void {
       n.hidden = false;
       n.summary = undefined;
       n.deleted = !!n.orphan;
+      // restore undoes a harness-derived presentation truncation too (the
+      // marker's "ctx restore" promise): clear the excerpt flag so the node
+      // is not shown as "model saw an excerpt".
+      if (n.replaceVersion !== undefined) {
+        n.replaceVersion = undefined;
+        n.contentRev = opSeq;
+      }
       const calls = c.callsOf.get(n.seq);
       if (calls) {
         for (const cid of calls) c.visibleCalls.add(cid);
@@ -237,9 +244,20 @@ export function replacedContent(sessionId: string): Map<number, string> {
         kind?: string;
         id?: number;
         content?: string;
+        version?: number;
+        ids?: number[];
       };
       if (p.kind === "replace" && typeof p.id === "number")
         map.set(p.id, p.content ?? "");
+      else if (p.kind === "restore" && Array.isArray(p.ids)) {
+        // A restore of a harness-derived presentation truncation brings the
+        // original back (projectView resets content for it); drop the map
+        // entry so the transcript shows the stored row again. A restored
+        // ctx-authored edit stays an explicit replacement.
+        for (const id of p.ids) {
+          if (map.has(id)) map.delete(id);
+        }
+      }
     } catch {
       /* skip a malformed op rather than fail the whole render */
     }

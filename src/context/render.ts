@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../providers/types.ts";
 import { estimateTokens } from "../providers/models.ts";
 import {
+  currentViewGeneration,
   projectView,
   parseToolCalls,
   pairedCallIds,
@@ -196,11 +197,13 @@ export function renderContext(
   opts: { markers?: boolean; trailing?: string } = {},
 ): ChatMessage[] {
   const markers = opts.markers ?? true;
-  // assembled-history hit: same session, same watermark, same markers — the
-  // walk below would rebuild byte-identical messages. The outer array is
-  // always fresh so a caller mutating it can't corrupt the cache; only the
-  // per-node construction is skipped, which is the O(view) part.
-  const hKey = `${sessionId}:${viewStamp(sessionId)}:${markers ? 1 : 0}`;
+  // Project FIRST: the cache key must be the watermark AFTER the projection is
+  // up to date, not before. On a cold session `viewStamp` read "0:0", matched
+  // an empty-history entry cached under the same "0:0" key, and returned only
+  // [system] — omitting every message. The stamp read here is then the stamp
+  // stored below, so the entry is never filed under a stale watermark.
+  const view = projectView(sessionId);
+  const hKey = `${sessionId}:${viewStamp(sessionId)}:${currentViewGeneration()}:${markers ? 1 : 0}`;
   const cached = historyCache?.key === hKey ? historyCache.out : null;
   if (cached) {
     const out: ChatMessage[] = [
@@ -211,7 +214,6 @@ export function renderContext(
     return out;
   }
   const out: ChatMessage[] = [{ role: "system", content: systemPrompt }];
-  const view = projectView(sessionId);
   // "visible" is not enough for a tool result: the provider also requires it to
   // sit immediately after the call it answers (see pairedCallIds). An aborted
   // step leaves both halves in the transcript, minutes apart and with a steer

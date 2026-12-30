@@ -42,7 +42,10 @@ export function parseToolCalls(msg: MessageRow): ParsedCall[] {
   if (hit && hit.raw === msg.tool_calls) return hit.parsed;
   let parsed: ParsedCall[] = [];
   try {
-    parsed = JSON.parse(msg.tool_calls) as ParsedCall[];
+    const v: unknown = JSON.parse(msg.tool_calls);
+    // A corrupt row (`{}`, `"x"`) used to be cast to ParsedCall[] and blow up
+    // on `.map` during projection; only an array is a tool-call list.
+    if (Array.isArray(v)) parsed = v as ParsedCall[];
   } catch {}
   callCache.set(msg.id, { raw: msg.tool_calls, parsed });
   return parsed;
@@ -87,6 +90,13 @@ function applyOp(c: ViewCache, op: ViewOp): void {
         n.hidden = false;
         n.summary = undefined;
         n.deleted = !!n.orphan;
+        // A harness-derived replace (presentation truncation) is a view op
+        // too: restoring the node must bring the stored original back, which
+        // is what the truncation marker's "ctx restore" promise says.
+        if (n.replaceVersion !== undefined) {
+          n.content = n.msg.content;
+          n.replaceVersion = undefined;
+        }
         const calls = c.callsOf.get(n.msg.seq);
         if (calls) {
           for (const cid of calls) c.visibleCalls.add(cid);
@@ -303,6 +313,18 @@ export function dropViewCache(sessionId?: string): void {
     for (const c of views.values()) dropCallCacheFor(c);
     views.clear();
   }
+  // Bump the generation so cache keys in other modules (renderContext's
+  // assembled-history cache is keyed off this projection's watermark and has
+  // no session dimension) can never match a stale entry filed under the same
+  // stamp after a view was dropped.
+  viewGeneration++;
+}
+
+let viewGeneration = 0;
+
+/** Monotonic counter bumped whenever any cached projection is dropped. */
+export function currentViewGeneration(): number {
+  return viewGeneration;
 }
 
 /**

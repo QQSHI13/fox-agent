@@ -16,6 +16,8 @@
 import { sessionDb, rid } from "./db.ts";
 import { projectView, dropViewCache } from "../context/view.ts";
 import { dropRenderCache } from "../context/render.ts";
+import { dropDisplayCache } from "../context/display.ts";
+import { dropViewEstimateCache } from "../context/budget.ts";
 import type { DeleteOp, ReplaceOp, ViewOp } from "./db.ts";
 import { allOps } from "./db.ts";
 
@@ -118,7 +120,10 @@ function dbBytes(sessionId: string): number {
 function summarySpans(
   sessionId: string,
 ): { anchor: number; summary: string }[] {
-  const out: { anchor: number; summary: string }[] = [];
+  // Keyed by anchor so a later `restore` removes the summary the delete op
+  // attached — otherwise compact spliced a summary from a span that had been
+  // undone back into visible history.
+  const byAnchor = new Map<number, string>();
   const hidden = new Set<number>();
   for (const row of allOps(sessionId)) {
     let op: ViewOp;
@@ -128,7 +133,10 @@ function summarySpans(
       continue;
     }
     if (op.kind === "restore") {
-      for (const id of op.ids) hidden.delete(id);
+      for (const id of op.ids) {
+        hidden.delete(id);
+        byAnchor.delete(id);
+      }
       continue;
     }
     if (op.kind !== "delete") continue;
@@ -138,12 +146,14 @@ function summarySpans(
       if (hidden.has(id)) continue;
       hidden.add(id);
       if (del.summary && first) {
-        out.push({ anchor: id, summary: del.summary });
+        byAnchor.set(id, del.summary);
         first = false;
       }
     }
   }
-  return out.sort((a, b) => a.anchor - b.anchor);
+  return [...byAnchor]
+    .map(([anchor, summary]) => ({ anchor, summary }))
+    .sort((a, b) => a.anchor - b.anchor);
 }
 
 /** Seqs that must survive as stubs: the anchor of every summarized delete span. */
@@ -320,6 +330,11 @@ export function pruneSession(
       // renumbered rows could un-delete the WRONG row, so the log goes and
       // projection becomes "everything visible"
       d.prepare("DELETE FROM ops WHERE session_id = ?").run(sessionId);
+      // the undo/redo stacks hold inverses keyed by the OLD seqs: replaying
+      // one onto the renumbered rows corrupts unrelated messages
+      d.prepare(
+        "DELETE FROM kv WHERE session_id = ? AND key IN ('undoStack', 'redoStack')",
+      ).run(sessionId);
 
       // a tip pointer at a pruned row would dangle; repoint at the new last row
       const tip = d
@@ -345,6 +360,11 @@ export function pruneSession(
   // dropping both keeps the two caches from ever disagreeing about the view.
   dropViewCache(sessionId);
   dropRenderCache();
+  // The transcript's metadata projection and the budget estimate are keyed
+  // off watermarks that prune moves; leaving either cached left the TUI
+  // painting pre-prune rows the model no longer saw.
+  dropDisplayCache(sessionId);
+  dropViewEstimateCache(sessionId);
   return {
     mode,
     messages: toDelete.length,
