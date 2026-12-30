@@ -92,7 +92,7 @@ export class Link {
       error?: unknown;
     };
     try {
-      let parsed: unknown = JSON.parse(line);
+      const parsed: unknown = JSON.parse(line);
       // `null`, numbers and strings are valid JSON but not messages: reading
       // `.method` off null threw inside this async function, and the unawaited
       // call turned that into an unhandled rejection that killed the process.
