@@ -205,8 +205,24 @@ describe("gateway hosted inside the owner daemon", () => {
       // Stopping from a thin client turns the listener off
       const stopCli = runCli(["gateway", "--stop"], env);
       await stopCli.exited;
-      const afterStop = await fetch(`${urlOut}/health`).catch(() => null);
-      expect(afterStop).toBeNull();
+      // Probe the port directly: `fetch` honors HTTP_PROXY in some
+      // environments (this repo's CI/dev shells often set one), which turned
+      // "connection refused" into a 502 Response and failed the assertion.
+      const stillListening = await new Promise<boolean>((resolve) => {
+        const sock = require("node:net").connect(
+          { host: "127.0.0.1", port: url.port },
+          () => {
+            sock.destroy();
+            resolve(true);
+          },
+        );
+        sock.on("error", () => resolve(false));
+        sock.setTimeout(1000, () => {
+          sock.destroy();
+          resolve(false);
+        });
+      });
+      expect(stillListening).toBe(false);
 
       c.ws.close();
       expect(url).toBeTruthy();
