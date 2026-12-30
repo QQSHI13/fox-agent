@@ -181,7 +181,11 @@ export async function execRun(
   };
   let code: number;
   try {
-    await Promise.all([
+    // A backgrounded grandchild inherits stdout/stderr, so the reads can stay
+    // open long after the shell itself exited (`sleep 300 &` blocked for 300 s
+    // and ESC was a no-op). Race the drain against process exit with a short
+    // grace window for output still in flight.
+    const drain = Promise.all([
       read(
         proc.stdout as ReadableStream,
         (s) => (stdout = capAppend(stdout, s)),
@@ -191,14 +195,22 @@ export async function execRun(
         (s) => (stderr = capAppend(stderr, s)),
       ),
     ]);
+    const exited = proc.exited.then(async (c) => {
+      await Promise.race([
+        drain,
+        new Promise<void>((r) => setTimeout(r, 150)),
+      ]);
+      return c;
+    });
+    code = await exited;
+    void drain.catch(() => {});
     flushStream();
     timer?.clear();
-    // The listener stays attached through this wait. A command can close its
-    // own stdout/stderr and then keep running, so the reads finish while the
-    // process is still alive; removing the listener here made an ESC during
-    // that window unable to kill it, and the tool sat until the child exited.
-    code = await proc.exited;
-    kill.cancel?.(); // child is gone; don't leave a SIGKILL timer pending
+    // Do not clear `kill.cancel` here: `kill.cancel` only cancels the pending
+    // SIGKILL timer. Once the leader exits we still give the group a moment to
+    // die — a grandchild that ignored SIGTERM must not survive because the
+    // leader happened to exit first. The timer is unref'd, so it never holds
+    // the loop open.
   } finally {
     ctx.signal?.removeEventListener("abort", onAbort);
   }
@@ -207,7 +219,12 @@ export async function execRun(
   if (stdout.trim()) s += stdout;
   if (stderr.trim()) s += (s ? "\n[stderr]\n" : "") + stderr;
   s = s.trimEnd();
-  if (dropped > 0) s = chattyCap(s, s.length);
+  // The cap dropped the head of the stream before it was ever stored: say so
+  // explicitly. `chattyCap(s, s.length)` used to be called here where
+  // cap === length, so it always returned the text unchanged — a >5 MB output
+  // looked complete while its head was gone for good.
+  if (dropped > 0)
+    s = `… (${dropped} chars dropped from the start of the output — too chatty; re-run with a narrower request)\n${s}`;
   // The turn loop stores the whole result and applies the presentation cap as a
   // revertible view op (ctx restore brings back the full text). full:true still
   // marks uncapped so the presentation pass skips it.

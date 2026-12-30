@@ -159,6 +159,15 @@ describe("read", () => {
     expect(r.ok).toBe(false);
   });
 
+  test("a FIFO is refused instead of blocking the event loop", async () => {
+    const p = join(dir, "pipe");
+    const made = Bun.spawnSync(["mkfifo", p]);
+    if (made.exitCode !== 0) return; // no mkfifo on this host
+    const r = await F.readRun({ path: "pipe" }, ctx);
+    expect(r.ok).toBe(false);
+    expect(r.output).toMatch(/not a regular file/);
+  });
+
   test("a pdf attaches as media only when the model accepts the pdf modality", async () => {
     writeFileSync(join(dir, "doc.pdf"), Buffer.from("%PDF-1.4\n%fake\n"));
     // `pdf` is its own catalog modality, not a flavour of vision — a model with
@@ -238,6 +247,33 @@ describe("edit", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/not found/);
+  });
+
+  test("a newline-only oldString is refused instead of corrupting the file", async () => {
+    // Regression: stripTrailingNl("\n") -> "" and replaceAll on "" inserted the
+    // replacement between every character ("aXbXcX\nX").
+    const p = write("n.ts", "abc\n");
+    const r = await F.editRun(
+      { path: "n.ts", oldString: "\n", newString: "X", replaceAll: true },
+      ctx,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.output).toMatch(/empty oldString/);
+    expect(await Bun.file(p).text()).toBe("abc\n");
+  });
+
+  test("non-UTF-8 files are refused instead of rewritten with U+FFFD", async () => {
+    const p = join(dir, "latin1.txt");
+    writeFileSync(p, Buffer.from([0x68, 0x69, 0xe9, 0x0a]));
+    const r = await F.editRun(
+      { path: "latin1.txt", oldString: "hi", newString: "ho" },
+      ctx,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.output).toMatch(/not UTF-8/);
+    expect(Array.from(await Bun.file(p).bytes())).toEqual([
+      0x68, 0x69, 0xe9, 0x0a,
+    ]);
   });
 });
 

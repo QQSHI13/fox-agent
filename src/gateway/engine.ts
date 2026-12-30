@@ -566,7 +566,13 @@ export class GatewayEngine {
         detached: true,
         env: childEnv(),
       });
-      const timer = setTimeout(() => killTree(proc.pid)(), 120_000);
+      // killTree() sends TERM and returns the canceller for its pending KILL;
+      // calling `killTree(pid)()` here invoked that canceller immediately and
+      // cancelled the SIGKILL, so `!cmd` timeouts never killed a process that
+      // ignored TERM. The KILL timer is unref'd, so it never holds the loop open.
+      const timer = setTimeout(() => {
+        killTree(proc.pid);
+      }, 120_000);
       timer.unref?.();
       const [out, err] = await Promise.all([
         new Response(proc.stdout).text(),
