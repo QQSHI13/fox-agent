@@ -50,12 +50,14 @@ describe("rowCells: screen columns are not string indices", () => {
     expect(c.start).toEqual([0, 1, 2, 3]);
   });
 
-  test("zero-width marks are dropped, exactly as the painter drops them", () => {
-    // screen.text skips combining marks/variation selectors, so selection and
-    // copy must skip them too — visible text and copied text stay identical
+  test("zero-width marks attach to their base cell, as the painter keeps them", () => {
+    // screen.text now appends combining marks/variation selectors to the
+    // previous cell instead of dropping them, so selection and copy keep the
+    // accented character on the same column span.
     const c = rowCells(row("e\u0301x"));
     expect(c.start.length).toBe(2);
-    expect(c.text).toBe("ex");
+    expect(c.text).toBe("e\u0301x");
+    expect(c.text.slice(c.start[0], c.end[0])).toBe("e\u0301");
     expect(c.text.slice(c.start[1], c.end[1])).toBe("x");
   });
 });
