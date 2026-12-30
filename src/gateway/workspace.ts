@@ -6,7 +6,7 @@
  * Never runs mutating git commands.
  */
 import { execFile } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve, relative, sep } from "node:path";
 import { promisify } from "node:util";
 
@@ -104,7 +104,13 @@ export function workspaceTree(cwd: string, subdir = ""): TreeEntry[] {
     const full = join(target, e.name);
     let isDir = e.isDirectory();
     try {
-      if (e.isSymbolicLink()) isDir = statSync(full).isDirectory();
+      if (e.isSymbolicLink()) {
+        // A symlink pointing outside the root must not be listed as a
+        // traversable directory (following it escaped the workspace).
+        const real = realpathSync(full);
+        if (real !== root && !real.startsWith(root + sep)) continue;
+        isDir = statSync(full).isDirectory();
+      }
     } catch {}
     out.push({
       name: e.name,
@@ -118,6 +124,16 @@ export function workspaceTree(cwd: string, subdir = ""): TreeEntry[] {
 
 export async function workspaceDiff(cwd: string, filePath?: string): Promise<{ diff: string }> {
   if (filePath && (filePath.startsWith("-") || filePath.includes("\0"))) throw new Error("invalid path");
+  // Confine the asked-for path to the workspace: `git diff --no-index /dev/null
+  // <path>` below reads any path it is given, including `../secret` or an
+  // absolute one, so without this the Review panel could read arbitrary files.
+  if (filePath) {
+    const root = resolve(cwd);
+    const target = resolve(root, filePath);
+    if (target !== root && !target.startsWith(root + sep))
+      throw new Error("path outside workspace");
+    filePath = relative(root, target);
+  }
   const args = ["diff", "--no-color", "--unified=3"];
   if (filePath) args.push("--", filePath);
   else args.push("HEAD");

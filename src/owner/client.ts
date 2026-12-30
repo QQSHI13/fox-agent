@@ -713,9 +713,14 @@ export async function* runTurnRemote(
     }
     while (queue.length) yield queue.shift()!;
     // An error that arrived without a done event (a throw before the loop) is
-    // reported the way an in-process turn would surface it.
-    if (endReason && endReason !== "stop" && !endReason.startsWith("error")) {
-      // a normal terminal reason (max_steps/aborted) already came as `done`
+    // reported the way an in-process turn would surface it. The body here was
+    // empty, so the stream just ended and callers (ACP, `-p`, TUI) treated a
+    // failed turn as success. Synthesize a `done` carrying the error reason.
+    if (endReason && endReason !== "stop" && endReason !== "max_steps") {
+      yield {
+        type: "done",
+        reason: endReason.startsWith("error") ? endReason : `error: ${endReason}`,
+      } as AgentEvent;
     }
   } finally {
     opts.signal?.removeEventListener("abort", onAbort);

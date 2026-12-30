@@ -10,7 +10,7 @@
 <text x="394" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">22 measured</text>
 <rect x="28" y="139" width="366" height="1" fill="#2e2b25"/>
 <text x="47" y="166.0" text-anchor="end" fill="#8a8578" font-size="11.5">1</text>
-<text x="56" y="166.0" fill="#e6e1d8" font-size="14">jcode</text>
+<text x="56" y="166.0" fill="#e6e1d8" font-size="14">pi-bolt</text>
 <rect x="190" y="155.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="155.0" width="8.6" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="166.0" text-anchor="end" fill="#8a8578" font-size="13">9.6 ms</text>
@@ -25,22 +25,22 @@
 <rect x="190" y="211.0" width="11.5" height="14" rx="3" fill="#e0803c"/>
 <text x="394" y="222.0" text-anchor="end" fill="#e6e1d8" font-size="13">17 ms</text>
 <text x="47" y="250.0" text-anchor="end" fill="#8a8578" font-size="11.5">4</text>
-<text x="56" y="250.0" fill="#8a8578" font-size="14">codex</text>
+<text x="56" y="250.0" fill="#8a8578" font-size="14">devin</text>
 <rect x="190" y="239.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="239.0" width="15.4" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="250.0" text-anchor="end" fill="#8a8578" font-size="13">31 ms</text>
 <text x="47" y="278.0" text-anchor="end" fill="#8a8578" font-size="11.5">5</text>
-<text x="56" y="278.0" fill="#8a8578" font-size="14">devin</text>
+<text x="56" y="278.0" fill="#8a8578" font-size="14">claude code</text>
 <rect x="190" y="267.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="267.0" width="18.7" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="278.0" text-anchor="end" fill="#8a8578" font-size="13">45 ms</text>
 <text x="47" y="306.0" text-anchor="end" fill="#8a8578" font-size="11.5">6</text>
-<text x="56" y="306.0" fill="#8a8578" font-size="14">claude code</text>
+<text x="56" y="306.0" fill="#8a8578" font-size="14">kimi code</text>
 <rect x="190" y="295.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="295.0" width="19.9" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="306.0" text-anchor="end" fill="#8a8578" font-size="13">52 ms</text>
 <text x="47" y="334.0" text-anchor="end" fill="#8a8578" font-size="11.5">7</text>
-<text x="56" y="334.0" fill="#8a8578" font-size="14">kimi code</text>
+<text x="56" y="334.0" fill="#8a8578" font-size="14">jcode</text>
 <rect x="190" y="323.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="323.0" width="23.7" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">73 ms</text>
@@ -169,7 +169,7 @@
 <rect x="578" y="379.0" width="43.7" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">122 MB</text>
 <text x="435" y="418.0" text-anchor="end" fill="#8a8578" font-size="11.5">10</text>
-<text x="444" y="418.0" fill="#8a8578" font-size="14">pi</text>
+<text x="444" y="418.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="578" y="407.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="407.0" width="44.2" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">125 MB</text>

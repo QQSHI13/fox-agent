@@ -46,10 +46,16 @@ export function rowCells(segs: Seg[]): RowCells {
   for (const seg of segs) {
     for (const ch of seg.t) {
       const cw = charWidth(ch.codePointAt(0)!);
-      // Zero-width (combining marks, variation selectors) are DROPPED by the
-      // painter (screen.text skips them), so they must drop here too —
-      // keeping them would make the copied text disagree with the visible text
-      if (cw === 0) continue;
+      // Zero-width code points (combining marks, VS16, ZWJ) attach to the
+      // previous cell in the painter now, so they stay on this cell's text
+      // span too — the copied text keeps the accented/emoji character intact.
+      if (cw === 0) {
+        if (text.length > 0) {
+          text += ch;
+          if (start.length) end[end.length - 1] = text.length;
+        }
+        continue;
+      }
       const from = text.length;
       text += ch;
       for (let i = 0; i < cw; i++) {
