@@ -1,7 +1,10 @@
 import {
+  chmodSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
+  rmSync,
   statSync,
   lstatSync,
   realpathSync,
@@ -20,6 +23,27 @@ import { diagnose } from "../lsp/client.ts";
 
 const execFileP = promisify(execFile);
 export const MAX_READ_BYTES = 10_000_000;
+
+/** Temp-file + rename so a crash or ENOSPC never truncates the original. */
+let atomicSeq = 0;
+function writeFileAtomic(path: string, content: string): void {
+  const tmp = `${path}.fox-tmp-${process.pid}-${++atomicSeq}`;
+  try {
+    writeFileSync(tmp, content);
+    try {
+      const st = statSync(path);
+      if (st.isFile()) chmodSync(tmp, st.mode & 0o7777);
+    } catch {
+      // new file: leave the default mode
+    }
+    renameSync(tmp, path);
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {}
+    throw e;
+  }
+}
 
 /**
  * What to append to an edit/write result about the state of the file afterwards.
@@ -98,6 +122,10 @@ export async function readRun(
   try {
     const st = statSync(p);
     if (st.isDirectory()) return fail(`error: ${args.path} is a directory`);
+    // A FIFO or character device reports size 0 and has no EOF: readFileSync
+    // would block the event loop forever (or read without bound for /dev/zero).
+    if (!st.isFile())
+      return fail(`error: ${args.path} is not a regular file`);
     // full=true bypasses the byte cap: the caller explicitly asked for everything
     if (!full && st.size > MAX_READ_BYTES)
       return fail(
@@ -218,7 +246,7 @@ export async function writeRun(
 ): Promise<ToolResult> {
   const p = resolve(ctx.cwd, args.path);
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, args.content);
+  writeFileAtomic(p, args.content);
   // write used to report nothing about what it produced, so a newly created file
   // with a type error looked identical to a clean one
   return ok(
@@ -288,14 +316,25 @@ export async function editRun(
 
   let raw: string;
   try {
-    raw = readFileSync(p, "utf8");
+    const buf = readFileSync(p);
+    // Reading as UTF-8 and writing the string back replaces every byte it could
+    // not decode with U+FFFD — one edit destroyed a Latin-1/UTF-16 file. Refuse
+    // files that do not round-trip losslessly instead of corrupting them.
+    raw = buf.toString("utf8");
+    if (!Buffer.from(raw, "utf8").equals(buf))
+      return fail(
+        `error: ${args.path} is not UTF-8 text — refusing to edit (a write would corrupt it)`,
+      );
+    if (sniffBinary(buf))
+      return fail(`error: ${args.path} is binary (${buf.length} bytes)`);
   } catch (e) {
     return fail(`error: ${(e as Error).message}`);
   }
 
   try {
     const { content, applied, fuzzy } = applyEdits(raw, ops);
-    writeFileSync(p, content);
+    // Atomic replace: a crash or ENOSPC mid-write must not truncate the original.
+    writeFileAtomic(p, content);
     return ok(
       `edited ${args.path} (${applied} replacement${applied === 1 ? "" : "s"}${fuzzy ? `, ${fuzzy} via whitespace-tolerant match` : ""})${await afterWrite(args.path, p, content, ctx)}`,
     );

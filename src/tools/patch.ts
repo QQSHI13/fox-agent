@@ -138,6 +138,10 @@ export function applyEdits(
       throw new ToolError("edit: oldString equals newString");
 
     const needle = stripTrailingNl(op.oldString);
+    // stripTrailingNl can empty the needle (oldString "\n" or "\r\n"). An empty
+    // needle makes split("") / replace("", …) insert between every character —
+    // corrupting the whole file — so refuse it up front.
+    if (!needle) throw new ToolError("edit: empty oldString");
     const replacement = op.newString;
     // The model writes the text it read, and `read` does not rewrite line
     // endings, so a "}\n" needle must still find a file whose lines end "}\r\n".
