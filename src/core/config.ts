@@ -137,10 +137,10 @@ export interface Config {
    */
   compactCtxOnlyAt: number;
   /**
-   * Automatic summarization compaction. When on, the harness folds older turns
-   * into a summary (a reversible view op) once the window passes `compactWarnAt`,
-   * and harder once it passes `compactCtxOnlyAt` — instead of relying on the
-   * agent to trim its own window with `ctx` (which only ever shaves <1%).
+   * The bundled compaction plugin's `/compact` command. There is no automatic
+   * trigger: the harness never summarizes behind the agent's back, it only
+   * tells the agent the window is filling (`compactWarnAt`) and takes tools
+   * away past `compactCtxOnlyAt`. Set false to keep the plugin loaded but inert.
    */
   compaction: boolean;
   /** recent turns kept verbatim when compaction summarizes the rest */

@@ -46,8 +46,8 @@ of a turn rather than a reduced view of one.
 `src/loop/turn.ts` (`runTurnCore`) is the only turn implementation. It owns step
 caps, retry/backoff on 429/5xx, parallel tool execution, abort-safe partial
 persistence and hook dispatch. Every surface in the table above is a
-thin adapter over it. Automatic compaction is not here — it is the bundled
-`compaction` plugin, driven by the `beforeContext` hook this loop dispatches.
+thin adapter over it. Compaction is not here — it is the bundled `compaction`
+plugin's `/compact` command, on demand only.
 
 The system prompt is **static** — built once from the live tool registry and
 project instructions — and everything per-step (cwd, todos, context figure) rides

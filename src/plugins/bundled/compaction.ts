@@ -1,20 +1,14 @@
-// Compaction as a bundled plugin, not core. The loop already exposes exactly
-// the seam this needs: `beforeContext` hands a plugin the projected view + the
-// budget stage and accepts undoable view ops back, applied the same step. So
-// auto-compaction is a `beforeContext` hook that, when the context fills, folds
-// the oldest whole turns into one LLM-written summary — a reversible `replace`
-// of the first folded node plus a `delete` of the rest. The raw log is
-// untouched; `/undo` restores it. `/compact` is the same fold on demand.
+// Compaction as a bundled plugin, not core: an on-demand fold behind the
+// `/compact` command. There is no automatic trigger — the harness never
+// summarizes behind the agent's back, it only tells the agent the window is
+// filling (see contract/budget rails). Fold the oldest whole turns into one
+// LLM-written summary — a reversible `replace` of the first folded node plus a
+// `delete` of the rest. The raw log is untouched; `/undo` restores it.
 //
-// Nothing here is special-cased in the loop: it is an ordinary plugin using the
-// ordinary hook, which is the whole point. Disable it like any plugin, or set
-// `compaction = false` to keep it loaded but inert.
+// Disable it like any plugin, or set `compaction = false` to keep it loaded
+// but inert.
 
-import type {
-  FoxPlugin,
-  BeforeContextContext,
-  PluginCommandContext,
-} from "../types.ts";
+import type { FoxPlugin, PluginCommandContext } from "../types.ts";
 import type {
   ChatFn,
   ChatMessage,
@@ -35,8 +29,6 @@ const COMPACTION_VERSION = 1;
 
 /** Turns kept verbatim after a fold, so the current task's recent context stays intact. */
 const DEFAULT_KEEP_TURNS = 10;
-/** Hard stage folds deeper — keep only the last couple of turns. */
-const KEEP_TURNS_HARD = 2;
 /** Cap on the generated summary: a fold must always shrink the window, but a
  *  long-running session's record needs room for the durable detail (goal,
  *  decisions, facts, open items) — not a 300-word sketch. */
@@ -46,8 +38,6 @@ const SUMMARY_MAX_CHARS = 10000;
  *  mission and first decisions — which is exactly the part a rolling fold would
  *  otherwise never re-see. The recent turns stay verbatim outside the fold. */
 const SUMMARY_INPUT_CHARS = 24000;
-/** In the hard stage, a single tool result larger than this is truncated so the rail lifts. */
-const EMERGENCY_TOOL_CHARS = 4000;
 
 /**
  * Written for a long-running, multi-domain session, not a single coding task.
@@ -96,8 +86,7 @@ interface Node {
 }
 
 /** One cheap completion that condenses a run of nodes. Throws on a failed call
- *  so the caller decides: the auto hook swallows it (never breaks a turn), the
- *  command reports it. */
+ *  so the command can report it. */
 async function summarize(
   chat: ChatFn,
   provider: ProviderConfig,
@@ -141,34 +130,24 @@ function summaryHeader(
 }
 
 /** Fold everything older than the last `keepTurns` user turns into one summary
- *  node. In hard mode, also truncate oversized tool results in the KEPT set so a
- *  single huge result can't hold the rail up. Returns null when there aren't
- *  enough turns to fold; throws if the summary call fails. Replace ops carry
- *  COMPACTION_VERSION so both the hook and the command path mark them derived. */
+ *  node. Returns null when there aren't enough turns to fold; throws if the
+ *  summary call fails. Replace ops carry COMPACTION_VERSION so the fold is
+ *  marked derived. */
 async function buildFold(
   chat: ChatFn,
   provider: ProviderConfig,
   model: string,
   nodes: readonly Node[],
   keepTurns: number,
-  hard: boolean,
 ): Promise<{ ops: ViewOp[]; foldedTurns: number } | null> {
   // turn boundaries are user messages; keep the last `keepTurns` of them
   const starts: number[] = [];
   nodes.forEach((n, i) => {
     if (n.role === "user") starts.push(i);
   });
-  // A short session (fewer user turns than the keep window) still has a way
-  // out at the hard stage: the emergency truncation of oversized tool results
-  // in the kept set must run even when nothing can be folded. The old
-  // `return null` here skipped it and left a short session stuck at ctxOnly.
-  if (starts.length <= keepTurns && !hard) return null; // nothing older than the keep window
-  const anchor =
-    starts.length <= keepTurns
-      ? 0
-      : starts[starts.length - keepTurns]!; // index of the first KEPT user turn
+  if (starts.length <= keepTurns) return null; // nothing older than the keep window
+  const anchor = starts[starts.length - keepTurns]!; // index of the first KEPT user turn
   const oldSet = nodes.slice(0, anchor); // everything before the anchor folds
-  const kept = nodes.slice(anchor);
   const ops: ViewOp[] = [];
   let foldedTurns = 0;
   if (oldSet.length) {
@@ -186,54 +165,11 @@ async function buildFold(
     const rest = oldSet.slice(1).map((n) => n.seq);
     if (rest.length) ops.push({ kind: "delete", ids: rest });
   }
-  // hard stage: a single oversized tool result can dominate the window; truncate
-  // it in the kept set so the budget rail actually lifts
-  if (hard) {
-    for (const n of kept) {
-      if (n.role === "tool" && n.content.length > EMERGENCY_TOOL_CHARS) {
-        ops.push({
-          kind: "replace",
-          id: n.seq,
-          content:
-            n.content.slice(0, EMERGENCY_TOOL_CHARS) +
-            `\n\n…[truncated by compaction to relieve context pressure; full output in /ctx or /undo]`,
-          version: COMPACTION_VERSION,
-        });
-      }
-    }
-  }
   return ops.length ? { ops, foldedTurns } : null;
 }
 
 export const compactionPlugin: FoxPlugin = {
   name: "bundled:compaction",
-  hooks: {
-    // Auto-compaction. Fires only when the budget stage says the context is
-    // filling (warn) or over (ctxOnly); otherwise it returns nothing and costs
-    // one cheap check. The returned ops are applied by the loop this step, so
-    // the request that goes out is already compacted.
-    async beforeContext(ctx: BeforeContextContext) {
-      if (ctx.config.compaction === false) return;
-      const stage = ctx.budget.stage;
-      if (stage !== "warn" && stage !== "ctxOnly") return;
-      const hard = stage === "ctxOnly";
-      const keepTurns = hard
-        ? KEEP_TURNS_HARD
-        : (ctx.config.compactKeepTurns ?? DEFAULT_KEEP_TURNS);
-      const model = ctx.config.compactModel ?? ctx.provider.model;
-      // a failed summary must never break the turn — just skip compaction this step
-      const plan = await buildFold(
-        ctx.chat,
-        ctx.provider,
-        model,
-        ctx.nodes,
-        keepTurns,
-        hard,
-      ).catch(() => null);
-      if (!plan) return;
-      return { ops: plan.ops };
-    },
-  },
   commands: [
     {
       name: "/compact",
@@ -248,7 +184,7 @@ export const compactionPlugin: FoxPlugin = {
             output: "compaction is disabled (compaction = false in config)",
           };
         // optional keepTurns override, so a short session can be folded by hand
-        // even under the auto default that protects the last N turns
+        // even under the default that protects the last N turns
         const parsed = parseInt(arg.trim(), 10);
         const keepTurns =
           Number.isFinite(parsed) && parsed >= 1
@@ -287,7 +223,6 @@ export const compactionPlugin: FoxPlugin = {
                 model,
                 nodes,
                 keepTurns,
-                false,
               );
             } catch (e) {
               return `compaction failed — ${(e as Error).message}`;

@@ -114,7 +114,7 @@ by default; press `a` there to widen to all directories.
 - **TUI on a custom ANSI renderer**: streaming markdown, inline `[N]` message markers, slash commands, `!` shell mode, esc interrupt, mouse selection, themes.
 - **Headless**: `-p`, `fox json`, stdin piping, `fox mini`, plus a library API (`createAgent`).
 - **SQLite event-sourced sessions**: one database per session; append-only log + view ops + refs, so reverts and forks are queries rather than rewrites.
-- **Production turn loop**: step caps, retry/backoff on 429/5xx, parallel tool execution, abort-safe partial persistence. **Reversible auto-compaction** ships as a bundled plugin: past `compactWarnAt` it folds older turns into one summary node (`/undo` restores the originals); past `compactCtxOnlyAt` every tool except `ctx` is disabled as a fallback, because the agent's one useful move then is context surgery, not another call.
+- **Production turn loop**: step caps, retry/backoff on 429/5xx, parallel tool execution, abort-safe partial persistence. **Reversible compaction on demand** ships as a bundled plugin (`/compact` folds older turns into one summary node, `/undo` restores the originals) — never automatic; past `compactCtxOnlyAt` every tool except `ctx` is disabled, because the agent's one useful move then is context surgery, not another call.
 
 ---
 

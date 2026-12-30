@@ -249,7 +249,7 @@ step, and what the `tool_end` event reports are the same string.
 | `onTurnStart`    | Once per turn, after the user message is stored          | Prepare per-turn state       |
 | `beforeTool`     | Before each tool call                                    | Patch the call (or veto it by supplying an output) |
 | `afterTool`      | After each tool, before the transcript write             | Patch the output text        |
-| `beforeContext`  | Before a step's context is assembled                     | Return view ops (compaction) — the only hook that changes what the model sees on THIS step |
+| `beforeContext`  | Before a step's context is assembled                     | Return view ops — the only hook that changes what the model sees on THIS step |
 | `beforeLLMCall`  | Before each provider request                             | Append to the system prompt  |
 | `afterLLMCall`   | After the model replies for a step                       | Observe only (reply, calls, usage) |
 | `onTurnEnd`      | Once per turn — any outcome, including errors and aborts | Clean up                     |
