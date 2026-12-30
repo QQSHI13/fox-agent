@@ -212,9 +212,12 @@ export async function executeTask(
     });
 
     // A resume re-uses the id, so appending again would grow the ledger once per
-    // follow-up; membership is the only thing it is read for.
-    if (!children.includes(res.sessionId))
-      kvSet(ctx.sessionId, "children", [...children, res.sessionId]);
+    // follow-up. Re-read the ledger at write time: two `task` calls in one step
+    // run concurrently (Promise.all in the turn loop), and writing back the
+    // pre-await snapshot dropped the other call's child id.
+    const latest = kvGet<string[]>(ctx.sessionId, "children") ?? children;
+    if (!latest.includes(res.sessionId))
+      kvSet(ctx.sessionId, "children", [...latest, res.sessionId]);
 
     if (res.stopReason === "cancelled")
       return fail(

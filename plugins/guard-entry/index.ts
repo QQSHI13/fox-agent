@@ -41,6 +41,7 @@
  * `/etc/hosts`).
  */
 import { realpathSync, globSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   fail,
   type FoxPlugin,
@@ -259,7 +260,13 @@ export function guardTool(inner: Tool): Tool {
     async run(args: any, ctx: ToolContext) {
       const cmd = args?.cmd;
       if (typeof cmd !== "string") return inner.run(args, ctx);
-      const cwd = args.workdir ? `${ctx.cwd}/${args.workdir}` : ctx.cwd;
+      // Resolve the same way exec does: `resolve(ctx.cwd, args.workdir)`.
+      // String concatenation turned an absolute `workdir: "/etc"` into
+      // `<cwd>//etc`, so the guard checked a nonexistent path while exec
+      // actually ran in /etc.
+      const cwd = args.workdir
+        ? resolve(ctx.cwd, String(args.workdir))
+        : ctx.cwd;
       // ---- the check, at the entry, on resolved paths ---------------------
       const refused = refusedBy(cmd, cwd);
       if (refused) {
