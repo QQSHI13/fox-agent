@@ -83,12 +83,20 @@ export function ensureAgentDocs(): string {
   try {
     const stamp = join(dir, ".version");
     const expected = docsFingerprint();
+    // Verify content, not just existence: a tampered or half-written doc with
+    // a matching stamp was served as authoritative forever. Seven small files
+    // read synchronously is cheap next to the correctness claim.
     const fresh =
       existsSync(stamp) &&
       readFileSync(stamp, "utf-8").trim() === expected &&
-      Object.keys(EMBEDDED).every((name) =>
-        existsSync(join(dir, `${name}.md`)),
-      );
+      Object.entries(EMBEDDED).every(([name, content]) => {
+        const p = join(dir, `${name}.md`);
+        try {
+          return readFileSync(p, "utf-8") === content;
+        } catch {
+          return false;
+        }
+      });
     if (fresh) return dir;
     // stale or partial: replace wholesale — a doc removed from the source tree
     // must not linger on disk claiming to be current

@@ -236,8 +236,16 @@ export function promoteBinary(target: string, tmp: string, tag: string): void {
 
 /** Ordering-safe semver compare: positive when a > b. Prereleases rank below their release. */
 export function versionCmp(a: string, b: string): number {
-  const [ra, preA] = a.replace(/^v/, "").split("-");
-  const [rb, preB] = b.replace(/^v/, "").split("-");
+  // Split at the FIRST hyphen only: a prerelease may contain hyphens itself
+  // ("1.0.0-beta-1"), and splitting on "-" discarded everything after the
+  // second hyphen, so beta-1 and beta-2 compared equal.
+  const split = (s: string): [string, string | undefined] => {
+    const t = s.replace(/^v/, "");
+    const i = t.indexOf("-");
+    return i < 0 ? [t, undefined] : [t.slice(0, i), t.slice(i + 1)];
+  };
+  const [ra, preA] = split(a);
+  const [rb, preB] = split(b);
   const pa = ra.split(".").map(Number);
   const pb = rb.split(".").map(Number);
   for (let i = 0; i < 3; i++) {
@@ -353,9 +361,15 @@ export async function upgrade(
     );
   }
 
-  const wantLine = sumsText
-    .split("\n")
-    .find((l) => l.trim().endsWith(` ${asset}`));
+  // SHA256SUMS lines come as "<hash>  <name>", "<hash> *<name>" (binary mode)
+  // and sometimes "./<name>"; match the filename field after stripping those
+  // markers rather than only the " name" spelling.
+  const wantLine = sumsText.split("\n").find((l) => {
+    const parts = l.trim().split(/\s+/);
+    if (parts.length < 2) return false;
+    const name = parts.slice(1).join(" ").replace(/^\*/, "").replace(/^\.\//, "");
+    return name === asset;
+  });
   if (!wantLine)
     throw new Error(
       `SHA256SUMS has no entry for ${asset} — release ${rel.tag} may be corrupt`,
