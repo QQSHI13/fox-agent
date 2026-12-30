@@ -142,16 +142,14 @@ function adoptLink(sockPath: string, link: Link): Link {
     } catch {}
     return existing;
   }
-  const prev = link.onEvent;
-  link.onEvent = (msg) => {
-    prev?.(msg);
+  link.addEventListener((msg) => {
     if (msg.type !== "config_changed") return;
     for (const fn of [...configListeners]) {
       try {
         fn(msg);
       } catch {}
     }
-  };
+  });
   links.set(sockPath, link);
   return link;
 }
@@ -562,26 +560,22 @@ export async function subscribeSession(
   // working window. The caller decides how to surface it.
   if (!link) throw new Error("no owner daemon to subscribe to");
   const release = link.hold();
-  const prev = link.onEvent;
-  const onEvent = (msg: Record<string, unknown>) => {
-    prev?.(msg);
+  // Independent listener registration: removal is exact and LIFO-independent
+  // (the old saved-and-restored single slot resurrected unsubscribed handlers
+  // when an outer subscriber left while an inner handler sat on top).
+  const offEvent = link.addEventListener((msg) => {
     if (msg.sessionId === sessionId) onMessage(msg);
-  };
-  link.onEvent = onEvent;
-  const prevOnClose = link.onClose;
-  const onClose = () => {
-    prevOnClose?.();
-    if (link.onClose === onClose) link.onClose = prevOnClose;
+  });
+  const offClose = link.addCloseListener(() => {
     opts.onLinkClosed?.();
-  };
-  link.onClose = onClose;
+  });
   const res = (await link.request(
     { method: "subscribe", sessionId },
     2_000,
   )) as { ok?: boolean; running?: boolean; steers?: string[] } | undefined;
   if (!res?.ok) {
-    if (link.onEvent === onEvent) link.onEvent = prev;
-    if (link.onClose === onClose) link.onClose = prevOnClose;
+    offEvent();
+    offClose();
     release();
     throw new Error("owner refused the subscription");
   }
@@ -594,8 +588,8 @@ export async function subscribeSession(
     steers: Array.isArray(res.steers) ? res.steers : [],
   });
   return () => {
-    if (link.onEvent === onEvent) link.onEvent = prev;
-    if (link.onClose === onClose) link.onClose = prevOnClose;
+    offEvent();
+    offClose();
     void link.request({ method: "unsubscribe", sessionId }, 2_000);
     release();
   };
@@ -643,9 +637,7 @@ export async function* runTurnRemote(
     w?.();
   };
 
-  const prevOnEvent = link.onEvent;
-  const onEvent = (msg: Record<string, unknown>) => {
-    prevOnEvent?.(msg);
+  const offEvent = link.addEventListener((msg) => {
     if (msg.turnId !== turnId) return;
     if (msg.type === "event") {
       queue.push(msg.event as AgentEvent);
@@ -659,15 +651,11 @@ export async function* runTurnRemote(
       endReason = typeof msg.message === "string" ? msg.message : "error";
       notify();
     }
-  };
-  link.onEvent = onEvent;
-  const prevOnClose = link.onClose;
-  const onClose = () => {
-    prevOnClose?.();
+  });
+  const offClose = link.addCloseListener(() => {
     linkClosed = true;
     notify();
-  };
-  link.onClose = onClose;
+  });
 
   const onAbort = () => {
     // fire-and-forget: the owner's abortTurn ends the turn and a turn_end
@@ -724,8 +712,8 @@ export async function* runTurnRemote(
     }
   } finally {
     opts.signal?.removeEventListener("abort", onAbort);
-    if (link.onEvent === onEvent) link.onEvent = prevOnEvent;
-    if (link.onClose === onClose) link.onClose = prevOnClose;
+    offEvent();
+    offClose();
     release();
   }
 }

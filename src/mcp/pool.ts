@@ -341,10 +341,11 @@ export async function poolTools(
       // effects twice. That case fails honestly instead.
       const attempt = async (live: Link): Promise<ToolResult | "retry"> => {
         if (live.closed) return "retry";
-        const prevEvent = live.onEvent;
-        const onEvent = tag
-          ? (msg: Record<string, unknown>) => {
-              prevEvent?.(msg);
+        // Independent listener registration (removal is exact and
+        // LIFO-independent) — the old chained single-slot handler could be
+        // lost or resurrected by a concurrently finishing turn/subscription.
+        const offProgress = tag
+          ? live.addEventListener((msg: Record<string, unknown>) => {
               if (
                 msg.method === "mcpProgress" &&
                 msg.tag === tag &&
@@ -357,12 +358,8 @@ export async function poolTools(
                   delta: String(msg.delta ?? ""),
                 });
               }
-            }
+            })
           : undefined;
-        // CHAINED, never replacing: the same link carries turn events and the
-        // session subscription. A second handler that overwrote onEvent would
-        // silently stop the window streaming.
-        if (onEvent) live.onEvent = onEvent;
         try {
           const out = (await live.request(
             {
@@ -386,7 +383,7 @@ export async function poolTools(
             ...(out.media ? { media: out.media } : {}),
           };
         } finally {
-          if (onEvent && live.onEvent === onEvent) live.onEvent = prevEvent;
+          offProgress?.();
         }
       };
 

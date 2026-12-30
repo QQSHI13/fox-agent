@@ -43,10 +43,44 @@ export class Link {
    * Pending REQUESTS already resolve with undefined on teardown, but a caller
    * waiting for an unsolicited notification (a turn event stream) has nothing
    * else to wake it — without this hook it would wait forever on a dead
-   * socket. At most one owner: both current users (runTurnRemote) chain any
-   * previous handler themselves.
+   * socket.
    */
   public onClose?: () => void;
+
+  /**
+   * Multiple listeners, in registration order, each removable on its own.
+   *
+   * The old single `onEvent`/`onClose` slots forced every consumer to chain
+   * by saving the previous function and restoring it in a `finally` — and that
+   * is only correct while unsubscribes happen LIFO. An outer subscriber leaving
+   * while an inner turn/progress handler sat on top left its handler installed,
+   * and the inner one finishing put the unsubscribed handler back on top
+   * (a dead window kept receiving events).
+   */
+  private eventListeners = new Set<(msg: Record<string, unknown>) => void>();
+  private closeListeners = new Set<() => void>();
+
+  /** Register a listener for unsolicited messages. Returns its unsubscribe. */
+  addEventListener(fn: (msg: Record<string, unknown>) => void): () => void {
+    this.eventListeners.add(fn);
+    return () => {
+      this.eventListeners.delete(fn);
+    };
+  }
+
+  /** Register a listener for channel teardown. Returns its unsubscribe. */
+  addCloseListener(fn: () => void): () => void {
+    if (this.closed) {
+      try {
+        fn();
+      } catch {}
+      return () => {};
+    }
+    this.closeListeners.add(fn);
+    return () => {
+      this.closeListeners.delete(fn);
+    };
+  }
 
   private teardown() {
     if (this.closed) return;
@@ -56,6 +90,12 @@ export class Link {
     try {
       this.onClose?.();
     } catch {}
+    for (const fn of [...this.closeListeners]) {
+      try {
+        fn();
+      } catch {}
+    }
+    this.closeListeners.clear();
   }
 
   /**
@@ -116,6 +156,11 @@ export class Link {
     }
     if (typeof msg.id !== "number") {
       this.onEvent?.(msg);
+      for (const fn of [...this.eventListeners]) {
+        try {
+          fn(msg);
+        } catch {}
+      }
       return;
     }
     const waiting = this.pending.get(msg.id);
