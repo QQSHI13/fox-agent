@@ -97,7 +97,6 @@ globally.
 | `[agents.<name>]`     | —        | `task` delegation targets: `command` (+ `args`, `env`) spawns an ACP child. `default` is fox-agent itself and is always available             |
 | `[mcpServers.<name>]` | —        | MCP servers to spawn; their tools join the registry                                                                                           |
 | `mcpSharedPool`       | `true`   | Share one long-lived MCP pool across turns instead of re-spawning servers per turn                                                            |
-| `ownerDaemon`         | —        | **Retired.** Turns always run on the long-lived owner daemon (one per `FOX_AGENT_HOME`); the key is still accepted so an old config does not warn, and its value is ignored |
 | `[lsp.<name>]`        | —        | Extra language servers beyond the three built in                                                                                              |
 | `[gateway]`           | —        | Web UI hosted inside the owner daemon: `port`, `hostname`, `autoStart`, `authToken`, `uiDir`. **Global config only** — a project file cannot bind a socket (see [CLI › Gateway](../reference/cli.md#gateway-gateway)) |
 

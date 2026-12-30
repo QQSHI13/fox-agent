@@ -82,8 +82,6 @@ There is no `[plugins]` table — `plugins` is a plain array of paths.
 `[gateway]` (`port`, `hostname`, `autoStart`, `authToken`, `uiDir`) is global-only
 too: a project `fox-agent.toml` cannot bind a socket (ignored with a warning).
 
-`ownerDaemon` is retired — turns always run on the owner daemon. Kept in
-`KNOWN_KEYS` so an old config does not warn; the value is ignored.
 
 ## Skills
 

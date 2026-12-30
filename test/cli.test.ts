@@ -19,6 +19,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // There is no in-process mode any more: a CLI run that reaches a turn spawns
+  // the owner daemon for this tmp home, and it has no idle exit. Kill it
+  // before the home is deleted, or daemons pile up across runs.
+  try {
+    const { execSync } = require("node:child_process") as typeof import("node:child_process");
+    execSync(`pkill -f "${join(home, "owner.sock")}" || true`, {
+      stdio: "ignore",
+    });
+  } catch {}
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -34,11 +43,6 @@ function runCli(args: string[], env: Record<string, string> = {}) {
       // at a path in the tmp home that does not exist (see CLAUDE.md).
       FOX_AGENT_CONFIG: join(home, "config.toml"),
       FOX_AGENT_API_KEY: "test-key",
-      // The owner daemon is ON by default and has no idle exit: a `-p` run in a
-      // tmp home would leave a daemon behind pointing at a directory afterEach
-      // deletes, and they would pile up across runs. These tests are about the
-      // CLI's own answers, so turns stay in-process.
-      FOX_AGENT_OWNER_DAEMON: "0",
       // a closed port: an unintended turn shows up as a connection error, and a
       // silently-passing test cannot be hiding a real provider call
       FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
@@ -118,7 +122,6 @@ describe("headless slash commands", () => {
         FOX_AGENT_HOME: home,
         FOX_AGENT_CONFIG: join(home, "config.toml"),
         FOX_AGENT_API_KEY: "test-key",
-        FOX_AGENT_OWNER_DAEMON: "0",
         FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
         FOX_AGENT_MODEL: "test-model",
       },
@@ -138,7 +141,6 @@ describe("headless slash commands", () => {
         FOX_AGENT_HOME: home,
         FOX_AGENT_CONFIG: join(home, "config.toml"),
         FOX_AGENT_API_KEY: "test-key",
-        FOX_AGENT_OWNER_DAEMON: "0",
         FOX_AGENT_BASE_URL: "http://127.0.0.1:1",
         FOX_AGENT_MODEL: "test-model",
       },
@@ -421,7 +423,7 @@ describe("session selection from the CLI", () => {
       "wait for it to finish, or fork the session with /fork",
     );
     expect(hintsFor("the owner daemon restarted mid-turn")).toContain(
-      "restart other fox windows and the owner daemon, or set FOX_AGENT_OWNER_DAEMON=0",
+      "restart the owner daemon: pkill -f -- --owner-daemon, then retry",
     );
     expect(hintsFor("fetch failed: ECONNREFUSED")).toContain(
       "check baseUrl / FOX_AGENT_BASE_URL and your network",

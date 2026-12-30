@@ -767,7 +767,7 @@ describe("owner control helpers", () => {
 });
 
 describe("turn routing", () => {
-  test("runTurnRouted sends the turn to the owner when ownerDaemon is on", async () => {
+  test("runTurnRouted sends the turn to the owner", async () => {
     const fake = startFakeProvider("text");
     try {
       await startOwner();
@@ -784,7 +784,6 @@ describe("turn routing", () => {
         provider: "openai-compatible",
       };
       const config = defaultConfig({
-        ownerDaemon: true,
         baseUrl: fake.baseUrl,
         apiKey: "test",
         model: "test-model",
@@ -829,14 +828,14 @@ describe("turn routing", () => {
     }
   }, 60_000);
 
-  test("an injected chat keeps the turn in-process even with ownerDaemon on", async () => {
+  test("an injected chat keeps the turn in-process", async () => {
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
     const db = await import("../src/store/db.ts");
     const { defaultConfig } = await import("../src/core/config.ts");
     const { runTurnRouted } = await import("../src/owner/route.ts");
     const session = db.createSession(work, "test-model");
-    const config = defaultConfig({ ownerDaemon: true });
+    const config = defaultConfig({});
     const provider = {
       baseUrl: "http://127.0.0.1:1",
       apiKey: "test",
@@ -1345,7 +1344,6 @@ describe("owner reload", () => {
         provider: "openai-compatible",
       };
       const config = defaultConfig({
-        ownerDaemon: true,
         baseUrl: fake.baseUrl,
         apiKey: "test",
         model: "test-model",
