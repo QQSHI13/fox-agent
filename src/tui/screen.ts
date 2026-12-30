@@ -29,7 +29,12 @@ export function charWidth(cp: number): number {
     (cp >= 0x200b && cp <= 0x200f) ||
     (cp >= 0xfe00 && cp <= 0xfe0f) ||
     cp === 0x20d7 ||
-    cp === 0xfe0f
+    cp === 0xfe0f ||
+    // Emoji modifiers (skin tones), the combining enclosing keycap and the
+    // variation selector-16 attach to the preceding glyph — counting them as
+    // their own cells made 👍🏽 4 columns and 1️⃣ 3 columns.
+    (cp >= 0x1f3fb && cp <= 0x1f3ff) ||
+    cp === 0x20e3
   )
     return 0;
   if (
@@ -44,7 +49,9 @@ export function charWidth(cp: number): number {
     // …) was tried here and is WRONG: those are East-Asian-AMBIGUOUS — most
     // terminals render them narrow, so counting them wide desyncs the grid
     // (the "❯ " prompt prefix collapsed and every dock x was off by one).
-    (cp >= 0x1f1e6 && cp <= 0x1f1ff) || // regional indicators (flags)
+    // Regional indicators (U+1F1E6..1F1FF) are NOT listed: each is width 1 and
+    // a flag pair is 2 total, matching terminals; hard-coding them wide gave
+    // every flag 4 columns.
     (cp >= 0x1f300 && cp <= 0x1f5ff) || // misc symbols and pictographs
     (cp >= 0x1f600 && cp <= 0x1f64f) || // emoticons
     (cp >= 0x1f680 && cp <= 0x1f6ff) || // transport + map

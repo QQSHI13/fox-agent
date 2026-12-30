@@ -3629,7 +3629,10 @@ export async function startTui(
           Math.min(tui.inSelAnchor, tui.cur),
           Math.max(tui.inSelAnchor, tui.cur),
         ];
-        void copyText(it.slice(a, b));
+        // a/b are CODE-POINT indices (the buffer is one entry per code point);
+        // UTF-16 `slice` on a selection spanning an emoji tore the surrogate
+        // pair and copied a lone half.
+        void copyText([...it].slice(a, b).join(""));
       }
       bumpBuf();
       return;
