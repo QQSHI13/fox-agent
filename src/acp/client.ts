@@ -244,11 +244,13 @@ class TerminalHost {
 }
 
 /**
- * Live terminal hosts, so an exiting connection can kill what it spawned.
+ * Live terminal hosts, kept per connection so one delegation finishing never
+ * kills another concurrent delegation's terminals (and a `buildClient` caller
+ * that never closes leaves only its own host behind).
  *
  * `ClientApp` has no close hook, and `connectWith` resolving is the only signal
- * that the connection is done — so `runAcpAgent` calls `closeAllTerminals()` in
- * its finally rather than this module inventing a lifecycle the SDK lacks.
+ * that the connection is done — so `runAcpAgent` closes ITS host in its finally
+ * rather than this module inventing a lifecycle the SDK lacks.
  */
 const liveHosts = new Set<TerminalHost>();
 
@@ -259,15 +261,20 @@ export function closeAllTerminals(): void {
 }
 
 /**
- * The client half fox-agent presents to a child agent. Exported so tests can pair it
- * against an in-process agent app with no subprocess.
+ * The client half fox-agent presents to a child agent. Exported so tests can
+ * pair it against an in-process agent app with no subprocess; `close()` shuts
+ * down only the terminals this client created.
  */
-export function buildClient(
+function buildClientWith(
   cwd: string,
   onSessionUpdate?: (n: acp.SessionNotification) => void,
-): acp.ClientApp {
+): { app: acp.ClientApp; close: () => void } {
   const terminals = new TerminalHost(cwd);
   liveHosts.add(terminals);
+  const close = () => {
+    terminals.closeAll();
+    liveHosts.delete(terminals);
+  };
 
   const app = acp
     .client({ name: "fox-agent" })
@@ -356,7 +363,15 @@ export function buildClient(
       // do, and throwing here would break the child's stream for no reason.
     });
 
-  return app;
+  return { app, close };
+}
+
+/** The client app alone; callers that own a connection use `clientForTurn`. */
+export function buildClient(
+  cwd: string,
+  onSessionUpdate?: (n: acp.SessionNotification) => void,
+): acp.ClientApp {
+  return buildClientWith(cwd, onSessionUpdate).app;
 }
 
 /**
@@ -442,15 +457,16 @@ export async function runAcpAgent(
   // helpers created by `session/new`. Its router declines the notification
   // (`Handled.no`), so an ordinary `onNotification` handler still sees every
   // update — that is the queue a resumed turn reads from.
-  const { app, queue } = clientForTurn(opts.cwd, opts.sessionId);
+  const { app, queue, close } = clientForTurn(opts.cwd, opts.sessionId);
 
   try {
     return await app.connectWith(childStream(proc), (agent) =>
       runAcpTurn(agent, opts, queue),
     );
   } finally {
-    // the child is gone, so anything it asked this host to run dies with it
-    closeAllTerminals();
+    // the child is gone, so anything it asked THIS host to run dies with it —
+    // only this connection's terminals, never another concurrent delegation's
+    close();
     kill();
   }
 }
@@ -463,6 +479,8 @@ export interface ResumeQueue {
   next: () => Promise<acp.ActiveSessionMessage>;
   /** End the turn: the `session/prompt` response, which is its `stop` message. */
   stop: (r: acp.PromptResponse) => void;
+  /** Terminal failure: a `session/prompt` JSON-RPC error wakes `next()`. */
+  fail: (err: unknown) => void;
   /** Discard everything queued so far. */
   drain: () => void;
 }
@@ -478,9 +496,10 @@ export interface ResumeQueue {
 export function clientForTurn(
   cwd: string,
   sessionId?: string,
-): { app: acp.ClientApp; queue: ResumeQueue } {
+): { app: acp.ClientApp; queue: ResumeQueue; close: () => void } {
   const pending: acp.ActiveSessionMessage[] = [];
   let wake: (() => void) | null = null;
+  let fatal: unknown = null;
   const enqueue = (m: acp.ActiveSessionMessage) => {
     pending.push(m);
     wake?.();
@@ -493,7 +512,7 @@ export function clientForTurn(
       enqueue({ kind: "session_update", notification: n, update: n.update });
     },
     async next() {
-      while (!pending.length) {
+      while (!pending.length && fatal === null) {
         await new Promise<void>((r) => {
           wake = () => {
             wake = null;
@@ -501,16 +520,25 @@ export function clientForTurn(
           };
         });
       }
-      return pending.shift()!;
+      if (pending.length) return pending.shift()!;
+      throw fatal;
     },
     stop(r) {
       enqueue({ kind: "stop", response: r, stopReason: r.stopReason });
+    },
+    fail(err) {
+      // A rejected `session/prompt` (resumed sessions use a bare request, not
+      // ActiveSession.prompt, so no `stop` message is ever enqueued) used to be
+      // swallowed, leaving next() pending forever — a hung delegation.
+      if (fatal === null) fatal = err ?? new Error("session/prompt failed");
+      wake?.();
     },
     drain() {
       pending.length = 0;
     },
   };
-  return { app: buildClient(cwd, (n) => queue.push(n)), queue };
+  const { app, close } = buildClientWith(cwd, (n) => queue.push(n));
+  return { app, queue, close };
 }
 
 /**
@@ -619,11 +647,6 @@ export async function runAcpTurn(
   // the history a follow-up depends on is dropped on the floor. The reloaded
   // turns are then discarded — they are the child's memory, not this turn's
   // output, and `onUpdate` is documented as the live turn only.
-  // Resuming: the transcript comes back as a replay of `session/update`
-  // notifications, so the queue has to exist BEFORE `session/load` is sent or
-  // the history a follow-up depends on is dropped on the floor. The reloaded
-  // turns are then discarded — they are the child's memory, not this turn's
-  // output, and `onUpdate` is documented as the live turn only.
   await agent.request(acp.methods.agent.session.load, {
     sessionId: resumeId,
     cwd: opts.cwd,
@@ -638,12 +661,17 @@ export async function runAcpTurn(
     // without this the read waits on a notification that never comes and the
     // delegation hangs until the turn is cancelled.
     async (t) => {
-      const res = await agent.request(acp.methods.agent.session.prompt, {
-        sessionId: resumeId,
-        prompt: [{ type: "text" as const, text: t }],
-      });
-      queue.stop(res);
-      return res;
+      try {
+        const res = await agent.request(acp.methods.agent.session.prompt, {
+          sessionId: resumeId,
+          prompt: [{ type: "text" as const, text: t }],
+        });
+        queue.stop(res);
+        return res;
+      } catch (e) {
+        queue.fail(e);
+        throw e;
+      }
     },
   );
 }
