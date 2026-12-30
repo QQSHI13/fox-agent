@@ -63,17 +63,19 @@ describe("build stubs", () => {
     ).toThrow(/not bundled/);
   });
 
-  test("mcp-ajv-validator: accepts every input, which is the honest no-op", async () => {
+  test("mcp-ajv-validator: accepts every input in the SDK's {valid,data} shape", async () => {
     const m = await import("../build/stubs/mcp-ajv-validator.ts");
     const v = new m.AjvJsonSchemaValidator();
     const validate = v.getValidator({ type: "object" });
-    // fox never consumed the validator's verdict, so "accepts everything" is the
-    // behavior nothing was ever derived from — but the shape must hold, or the
-    // MCP client's cacheToolMetadata throws while registering a tool.
-    expect(validate({ anything: true })).toBe(true);
-    expect(validate(undefined)).toBe(true);
-    // a boolean, never undefined — the SDK branches on the return value, so a
-    // falsy-but-not-false return would read as "invalid" instead of "accepted"
-    expect(typeof validate(null)).toBe("boolean");
+    // MCP SDK's Client.callTool reads `validationResult.valid` and throws
+    // -32602 on a falsy value. A bare boolean return (what this stub used to
+    // do) is `true.valid === undefined`, so every tool with an outputSchema
+    // failed in the compiled binary.
+    const ok = validate({ anything: true });
+    expect(ok.valid).toBe(true);
+    expect(ok.data).toEqual({ anything: true });
+    expect(ok.errorMessage).toBeUndefined();
+    expect(validate(undefined).valid).toBe(true);
+    expect(validate(null).valid).toBe(true);
   });
 });

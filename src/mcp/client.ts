@@ -45,6 +45,8 @@ interface LiveClient {
   pid?: number;
   /** false the moment the transport reports the child went away */
   alive: boolean;
+  /** set when the client was dropped from the pool's tracked list */
+  dropped?: boolean;
 }
 interface ServerTool {
   /** the tool name as the server reports it (no mcp__ prefix) */
@@ -235,6 +237,31 @@ export async function mcpTools(
 async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
   if (slot.dialing) return slot.dialing;
   const attempt = (async () => {
+    // Declared outside try so the catch can reap a half-dialed child: a
+    // failed connect or listTools used to leave the spawned process alive
+    // with no owner (slot.client stays null, so closeMcp can never reach it).
+    let attemptTransport:
+      | ({
+          close?: () => Promise<void>;
+        } & Record<string, unknown>)
+      | undefined;
+    let attemptClient: { close: () => Promise<void> } | undefined;
+    const reapAttempt = () => {
+      const pid =
+        (attemptTransport as { pid?: number | null } | undefined)?.pid ??
+        undefined;
+      try {
+        void Promise.resolve(attemptClient?.close()).catch(() => {});
+      } catch {}
+      try {
+        void Promise.resolve(attemptTransport?.close?.()).catch(() => {});
+      } catch {}
+      if (typeof pid === "number" && pid > 0) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
+    };
     try {
       const sdk =
         await import("@modelcontextprotocol/sdk/client/index.js").catch((e) => {
@@ -247,6 +274,7 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
           );
         });
       const client = new sdk.Client({ name: "fox-agent", version: VERSION });
+      attemptClient = client;
       // Our own progress tokens, not the SDK's `onprogress` option: the SDK
       // deletes its progress handler synchronously in `_onresponse`, while it
       // dispatches notifications one microtask LATER in `_onnotification` —
@@ -293,6 +321,7 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
         }) as never;
       }
 
+      attemptTransport = transport;
       // created after connect so the pid is real: the pre-connect value is
       // always undefined (stdio spawns in start()), which used to quietly
       // disable closeClients' SIGKILL fallback for wedged children
@@ -304,6 +333,12 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       const markDead = () => {
         live.alive = false;
         if (slot.client === live) slot.client = null;
+        // Drop the dead client from the tracked list: retries push a new
+        // LiveClient every time, and closeClients SIGKILLs `pid`
+        // unconditionally — so keeping dead entries would let a later
+        // idle-close kill an unrelated process whose OS pid was recycled.
+        const i = pool.clients.indexOf(live);
+        if (i >= 0) pool.clients.splice(i, 1);
       };
       transport.onclose = markDead;
       transport.onerror = markDead;
@@ -450,6 +485,7 @@ async function dialSlot(pool: McpPool, slot: ServerSlot): Promise<boolean> {
       rebuildToolFace(pool);
       return true;
     } catch (e) {
+      reapAttempt();
       slot.client = null;
       slot.tools = [];
       slot.failures++;
