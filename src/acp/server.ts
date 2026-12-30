@@ -48,7 +48,7 @@ import {
   waitQuiescent,
   adoptTurnController,
 } from "../loop/steer.ts";
-import { shutdownTools } from "../tools/index.ts";
+import { sessionTeardown } from "../tools/index.ts";
 import { lookupModel } from "../providers/models.ts";
 import { VERSION } from "../core/version.ts";
 import { REASONING_EFFORTS, type ReasoningEffort } from "../core/reasoning.ts";
@@ -882,10 +882,13 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
     .onRequest(acp.methods.agent.session.delete, async ({ params }) => {
       checkId(params.sessionId);
       // a turn still running for a deleted session must not keep appending to
-      // its DB — same teardown close does, before the row disappears
+      // its DB — same teardown close does, before the row disappears.
+      // sessionTeardown (per-session), NOT shutdownTools: the latter closes the
+      // process-wide MCP pool and LSP servers, which would take every other
+      // live ACP session's tools down with it.
       abortTurn(params.sessionId, "session deleted");
       releaseSteer(params.sessionId);
-      await shutdownTools(params.sessionId);
+      await sessionTeardown(params.sessionId);
       if (!deleteSession(params.sessionId))
         throw RequestError.resourceNotFound(params.sessionId);
       forget(params.sessionId);
@@ -896,7 +899,7 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       abortTurn(params.sessionId, "session closed");
       detachHost(params.sessionId);
       releaseSteer(params.sessionId);
-      await shutdownTools(params.sessionId);
+      await sessionTeardown(params.sessionId);
       forget(params.sessionId);
       return {};
     })
