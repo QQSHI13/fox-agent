@@ -50,7 +50,12 @@ jobs:
           git commit -m "release v${{ steps.bump.outputs.version }}" || echo "tree already bumped"
           # Also tolerate the tag already existing from a prior attempt.
           git tag "v${{ steps.bump.outputs.version }}" 2>/dev/null || echo "tag already present"
-          git push origin HEAD --tags
+          # Push the branch explicitly: actions/checkout leaves a detached HEAD
+          # and `git push origin HEAD --tags` fails when the commit was skipped.
+          # Push the tag alone too: --tags re-pushes every tag and rejects when
+          # one already exists from a prior attempt.
+          git push origin HEAD:refs/heads/main
+          git push origin "refs/tags/v${{ steps.bump.outputs.version }}" || true
 
   build:
     needs: tag
