@@ -66,6 +66,8 @@ interface Session {
   ready: Promise<boolean>;
   /** latest diagnostics per file URI, replaced wholesale as LSP specifies */
   diagnostics: Map<string, Diagnostic[]>;
+  /** document version the latest publish reported (undefined: not stated) */
+  diagnosticsVersion: Map<string, number | undefined>;
   /** URIs already sent as didOpen, so later edits use didChange + a version bump */
   open: Map<string, number>;
   /** woken on every publishDiagnostics so a waiter can re-check its file */
@@ -112,6 +114,7 @@ function start(name: string, cfg: LspServerConfig, root: string): Session {
     name,
     ready: Promise.resolve(false),
     diagnostics: new Map(),
+    diagnosticsVersion: new Map(),
     open: new Map(),
     waiters: new Set(),
     nextId: 1,
@@ -204,10 +207,15 @@ function handle(s: Session, msg: unknown, resolveReady: (ok: boolean) => void) {
   if (m.method === "textDocument/publishDiagnostics" && m.params?.uri) {
     // LSP replaces the whole set for a URI on every publish; an empty array is
     // meaningful (the file is now clean) and must overwrite, not be ignored.
-    s.diagnostics.set(
-      m.params.uri,
-      (m.params.diagnostics ?? []) as Diagnostic[],
-    );
+    // A publish carrying an OLDER document version than the one we last sent
+    // must be dropped: a delayed v1 error arriving after our v2 didChange was
+    // reported as the current error and told the model its fix did not take.
+    const uri = m.params.uri as string;
+    const ver = typeof m.params.version === "number" ? m.params.version : undefined;
+    const current = s.open.get(uri);
+    if (ver !== undefined && current !== undefined && ver < current) return;
+    s.diagnostics.set(uri, (m.params.diagnostics ?? []) as Diagnostic[]);
+    s.diagnosticsVersion.set(uri, ver);
     wake(s);
     return;
   }
@@ -473,12 +481,22 @@ async function waitForPublish(
   const deadline = Date.now() + budget;
   const seenBefore = s.diagnostics.has(uri);
   const initial = s.diagnostics.get(uri);
+  const initialVersion = s.diagnosticsVersion.get(uri);
   let sawEmpty = false;
+  const fresh = () => {
+    const v = s.diagnosticsVersion.get(uri);
+    // A publish with no version field is accepted as today's (servers that do
+    // not echo it); a publish from an older document version is not.
+    return v === undefined || v >= version;
+  };
 
   for (;;) {
     const current = s.diagnostics.get(uri);
     const changed =
-      current !== initial || (!seenBefore && current !== undefined);
+      (current !== initial ||
+        s.diagnosticsVersion.get(uri) !== initialVersion ||
+        (!seenBefore && current !== undefined)) &&
+      fresh();
     if (changed) {
       if (current && current.length) return true;
       // Empty result: plausibly "clean", plausibly "not analyzed yet". Give the
@@ -496,7 +514,16 @@ async function waitForPublish(
     }
     if (s.dead) return false;
     const left = deadline - Date.now();
-    if (left <= 0) return version > 1 && s.diagnostics.has(uri); // stale beats nothing on a re-edit
+    if (left <= 0) {
+      // Stale diagnostics only if they describe THIS version; an older
+      // version's errors would be phantom errors from the previous edit.
+      const v = s.diagnosticsVersion.get(uri);
+      return (
+        version > 1 &&
+        s.diagnostics.has(uri) &&
+        (v === undefined || v >= version)
+      );
+    }
     await sleepOrWake(s, Math.min(250, left));
   }
 }
@@ -551,6 +578,7 @@ async function pullDiagnostics(
   const items = (result as { items?: unknown }).items;
   if (!Array.isArray(items)) return false;
   s.diagnostics.set(uri, items as Diagnostic[]);
+  s.diagnosticsVersion.set(uri, s.open.get(uri));
   return true;
 }
 
@@ -615,14 +643,36 @@ export async function shutdownLsp(): Promise<void> {
         killSession(s);
         return;
       }
+      // Dead to callers NOW: in-flight requests reject instead of waiting out
+      // the full timeout, and waiters wake to observe it.
+      s.dead = true;
+      for (const [, p] of s.pending) p.reject(new Error("lsp server shut down"));
+      s.pending.clear();
+      wake(s);
       // Ask politely first: a server killed mid-write can leave a stale lock or
-      // cache. Then stop waiting.
+      // cache. The spec requires `exit` only AFTER the `shutdown` response, so
+      // await it briefly before sending exit.
+      const sid = s.nextId++;
+      const ack = new Promise<void>((resolve) => {
+        s.pending.set(sid, {
+          resolve: () => resolve(),
+          reject: () => resolve(),
+        });
+      });
       send(s, {
         jsonrpc: "2.0",
-        id: s.nextId++,
+        id: sid,
         method: "shutdown",
         params: null,
       });
+      await Promise.race([
+        ack,
+        new Promise<void>((r) => {
+          const t = setTimeout(r, 500);
+          t.unref?.();
+        }),
+      ]);
+      s.pending.delete(sid);
       send(s, { jsonrpc: "2.0", method: "exit", params: null });
       if (await exitedWithin(s.proc, 1_000)) return;
       try {

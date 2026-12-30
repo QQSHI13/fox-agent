@@ -422,6 +422,9 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
         byClientId.delete(data.id);
         for (const sid of data.sessions) engine.unwatch(sid);
         data.sessions.clear();
+        // Prompts owned by this socket can never be answered now — cancel them
+        // so their PromptSession/closure do not leak in the engine map.
+        engine.dropClient(data.id);
       },
       message(ws, raw) {
         void (async () => {
@@ -626,7 +629,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 );
                 break;
               case "prompt.cancel":
-                engine.cancelPrompt(String(p.promptId ?? ""));
+                engine.cancelPrompt(String(p.promptId ?? ""), data.id);
                 reply({ ok: true });
                 break;
               case "context.apply":

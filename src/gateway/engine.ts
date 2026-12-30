@@ -113,6 +113,10 @@ export interface EngineHooks {
 
 export class GatewayEngine {
   private prompts = new Map<string, PromptSession>();
+  /** Which WS client owns each prompt (absent: broadcast/bridge prompt). */
+  private promptOwners = new Map<string, number>();
+  /** Session each prompt belongs to, for cleanup on abort. */
+  private promptSessions = new Map<string, string>();
   private promptByToolKey = new Map<string, { clientId: number; resolve: (v: unknown) => void }>();
   private attached = new Map<string, () => void>();
   private watchCount = new Map<string, number>();
@@ -225,6 +229,8 @@ export class GatewayEngine {
       const id = `p${randomBytes(6).toString("hex")}`;
       const p = new PromptSession(id, sessionId, title, steps, (ans) => {
         this.prompts.delete(id);
+        this.promptOwners.delete(id);
+        this.promptSessions.delete(id);
         // A UiBridge prompt pushes its result to the caller as an event AND resolves.
         if (clientId !== undefined) {
           this.hooks.pushClient(clientId, {
@@ -237,6 +243,8 @@ export class GatewayEngine {
         resolve(ans ?? undefined);
       });
       this.prompts.set(id, p);
+      this.promptSessions.set(id, sessionId);
+      if (clientId !== undefined) this.promptOwners.set(id, clientId);
       const view = p.view();
       if (clientId !== undefined) {
         this.hooks.pushClient(clientId, {
@@ -494,7 +502,19 @@ export class GatewayEngine {
 
   abort(sessionId: string): { ok: boolean } {
     const ok = this.bridge.abortSession(sessionId);
+    // Any prompt this session had open can never be answered by the aborted
+    // turn now — drop them so the PromptSession and its closure do not leak.
+    for (const [id, sid] of [...this.promptSessions]) {
+      if (sid === sessionId) this.cancelPrompt(id);
+    }
     return { ok };
+  }
+
+  /** A WS client went away: cancel prompts it owned so they never leak. */
+  dropClient(clientId: number): void {
+    for (const [id, owner] of [...this.promptOwners]) {
+      if (owner === clientId) this.cancelPrompt(id);
+    }
   }
 
   // ---- context surgery (`ctx` tool semantics for the human) ---------------
@@ -720,9 +740,20 @@ export class GatewayEngine {
     }));
   }
 
-  cancelPrompt(promptId: string): void {
+  cancelPrompt(promptId: string, clientId?: number): void {
+    const owner = this.promptOwners.get(promptId);
+    // A prompt is answered/cancelled only by the client that opened it (when
+    // it has an owner); another tab or a cross-origin caller must not drive it.
+    if (
+      clientId !== undefined &&
+      owner !== undefined &&
+      owner !== clientId
+    )
+      return;
     const p = this.prompts.get(promptId);
     this.prompts.delete(promptId);
+    this.promptOwners.delete(promptId);
+    this.promptSessions.delete(promptId);
     this.promptFollowUps.delete(promptId);
     p?.cancel();
   }
@@ -807,7 +838,11 @@ export class GatewayEngine {
     const pid = `q${randomBytes(6).toString("hex")}`;
     const ps = new PromptSession(pid, sessionId, req.title, req.steps, () => {
       this.prompts.delete(pid);
+      this.promptOwners.delete(pid);
+      this.promptSessions.delete(pid);
     });
+    this.promptSessions.set(pid, sessionId);
+    if (clientId !== undefined) this.promptOwners.set(pid, clientId);
     this.promptFollowUps.set(pid, (answers) => {
       if (!answers) return { handled: true };
       try {
@@ -873,9 +908,14 @@ export class GatewayEngine {
   ): { done: boolean; prompt?: PromptView; result?: CommandReply } {
     const p = this.prompts.get(promptId);
     if (!p) return { done: true };
+    const owner = this.promptOwners.get(promptId);
+    // Ownership: a prompt opened by one client is driven only by that client.
+    if (owner !== undefined && owner !== clientId) return { done: true };
     const finished = p.answer(input);
     if (!finished) return { done: false, prompt: p.view() };
     this.prompts.delete(promptId);
+    this.promptOwners.delete(promptId);
+    this.promptSessions.delete(promptId);
     const follow = this.promptFollowUps.get(promptId);
     if (follow) {
       this.promptFollowUps.delete(promptId);
