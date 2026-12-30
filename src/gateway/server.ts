@@ -335,12 +335,40 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     return new Response("not found", { status: 404 });
   }
 
+  /**
+   * Same-origin only. A browser request carries `Origin`; it is allowed when
+   * it matches this listener's own host or is loopback (localhost dev shells).
+   * Native clients (CLI, curl, desktop shells) send no Origin at all and pass
+   * through. Reflecting an arbitrary Origin is what enabled any visit to a
+   * malicious page to POST /api/sessions and open a WS against localhost.
+   */
+  function allowedOrigin(req: Request): boolean {
+    const origin = req.headers.get("origin");
+    if (!origin) return true;
+    if (origin === "null") return false;
+    try {
+      const o = new URL(origin);
+      const host = req.headers.get("host") ?? "";
+      if (host && o.host === host) return true;
+      return (
+        o.hostname === "127.0.0.1" ||
+        o.hostname === "localhost" ||
+        o.hostname === "::1" ||
+        o.hostname === "[::1]"
+      );
+    } catch {
+      return false;
+    }
+  }
+
   function withCors(res: Response, req: Request): Response {
-    const origin = req.headers.get("origin") || "*";
-    res.headers.set("access-control-allow-origin", origin);
-    res.headers.set("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
-    res.headers.set("access-control-allow-headers", "authorization, content-type");
-    res.headers.set("vary", "origin");
+    const origin = req.headers.get("origin");
+    if (origin && allowedOrigin(req)) {
+      res.headers.set("access-control-allow-origin", origin);
+      res.headers.set("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+      res.headers.set("access-control-allow-headers", "authorization, content-type");
+      res.headers.set("vary", "origin");
+    }
     return res;
   }
 
@@ -350,6 +378,10 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     idleTimeout: 0,
     async fetch(req, srv) {
       const url = new URL(req.url);
+      // A cross-origin request has no business reaching a localhost daemon:
+      // reject before the route handler (and before the WS upgrade) runs.
+      if (!allowedOrigin(req))
+        return new Response("forbidden origin", { status: 403 });
       if (req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), req);
       if (url.pathname === "/ws") {
         if (!tokenOk(req, url)) return new Response("unauthorized", { status: 401 });
@@ -396,7 +428,12 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           const data = ws.data as WsClientData;
           let frame: { id?: number | string; method?: string; params?: Record<string, unknown> };
           try {
-            frame = JSON.parse(String(raw));
+            const parsed: unknown = JSON.parse(String(raw));
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              sendTo(ws, { id: null, error: "invalid frame" });
+              return;
+            }
+            frame = parsed as typeof frame;
           } catch {
             sendTo(ws, { id: null, error: "invalid JSON" });
             return;
@@ -700,25 +737,57 @@ export function createGatewayController(opts: {
     };
   };
 
+  /** The auth token the live listener was created with. */
+  let liveAuthToken: string | undefined;
+
   return {
     async start(o = {}) {
       if (o.port !== undefined || o.hostname !== undefined)
         explicitBind = { port: o.port, hostname: o.hostname };
       const want = effective({ port: o.port, hostname: o.hostname });
       if (handle) {
-        if (handle.port === want.port && handle.hostname === want.hostname) return this.status();
-        // Port or bind changed: restart the listener on the new address.
-        await handle.stop();
-        handle = null;
+        if (
+          handle.port === want.port &&
+          handle.hostname === want.hostname &&
+          liveAuthToken === want.authToken
+        )
+          return this.status();
+        // Port, bind or token changed: restart the listener on the new
+        // address/credentials. Create the new one BEFORE stopping the old so a
+        // failed bind (EADDRINUSE) leaves the working listener up instead of
+        // taking the whole gateway down.
+        const old = handle;
+        try {
+          handle = await createGatewayServer({
+            bridge: opts.bridge,
+            port: want.port,
+            hostname: want.hostname,
+            authToken: want.authToken,
+            uiDir: want.uiDir,
+            getUiDir: () => opts.getConfig().gateway?.uiDir,
+          });
+          liveAuthToken = want.authToken;
+        } catch (e) {
+          handle = old;
+          throw e;
+        }
+        await old.stop();
+      } else {
+        try {
+          handle = await createGatewayServer({
+            bridge: opts.bridge,
+            port: want.port,
+            hostname: want.hostname,
+            authToken: want.authToken,
+            uiDir: want.uiDir,
+            getUiDir: () => opts.getConfig().gateway?.uiDir,
+          });
+          liveAuthToken = want.authToken;
+        } catch (e) {
+          handle = null;
+          throw e;
+        }
       }
-      handle = await createGatewayServer({
-        bridge: opts.bridge,
-        port: want.port,
-        hostname: want.hostname,
-        authToken: want.authToken,
-        uiDir: want.uiDir,
-        getUiDir: () => opts.getConfig().gateway?.uiDir,
-      });
       startedAt = Date.now();
       return this.status();
     },
@@ -742,15 +811,25 @@ export function createGatewayController(opts: {
     },
     onConfigChange() {
       if (!handle) return;
-      // Restart listener if global bind config changed underneath us.
+      // Restart the listener when the global bind or auth config changed
+      // underneath us — a rotated authToken that the live listener never sees
+      // silently leaves the old (or no) token in force.
       const g = opts.getConfig().gateway ?? {};
-      if (
+      const portChanged =
         g.port !== undefined &&
         handle.port !== g.port &&
-        explicitBind?.port === undefined
-      ) {
-        void this.start();
-      }
+        explicitBind?.port === undefined;
+      const hostChanged =
+        g.hostname !== undefined &&
+        handle.hostname !== g.hostname &&
+        explicitBind?.hostname === undefined;
+      const tokenChanged = (g.authToken ?? undefined) !== liveAuthToken;
+      if (!portChanged && !hostChanged && !tokenChanged) return;
+      void this.start().catch((e) => {
+        console.error(
+          `fox-agent: gateway restart failed: ${(e as Error)?.message ?? e}\n`,
+        );
+      });
     },
     async close() {
       if (handle) {

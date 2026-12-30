@@ -440,20 +440,28 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
   else if (/^claude/i.test(env.FOX_AGENT_MODEL ?? ""))
     cfg.provider = "anthropic";
   else if (/^gemini/i.test(env.FOX_AGENT_MODEL ?? "")) cfg.provider = "google";
-  const steps = Number(env.FOX_AGENT_MAX_STEPS);
-  if (Number.isFinite(steps) && steps >= 0) cfg.maxSteps = Math.floor(steps);
-  const warnAt = Number(env.FOX_AGENT_COMPACT_WARN_AT);
-  if (Number.isFinite(warnAt) && warnAt > 0 && warnAt <= 1)
+  // Number("") is 0 — an exported-but-empty wrapper variable must not look
+  // like a deliberate 0 (which disables the request timeout / step cap).
+  const numEnv = (key: string): number | undefined => {
+    const s = env[key]?.trim();
+    if (!s) return undefined;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const steps = numEnv("FOX_AGENT_MAX_STEPS");
+  if (steps !== undefined && steps >= 0) cfg.maxSteps = Math.floor(steps);
+  const warnAt = numEnv("FOX_AGENT_COMPACT_WARN_AT");
+  if (warnAt !== undefined && warnAt > 0 && warnAt <= 1)
     cfg.compactWarnAt = warnAt;
-  const ctxOnlyAt = Number(env.FOX_AGENT_COMPACT_CTX_ONLY_AT);
-  if (Number.isFinite(ctxOnlyAt) && ctxOnlyAt > 0 && ctxOnlyAt <= 1)
+  const ctxOnlyAt = numEnv("FOX_AGENT_COMPACT_CTX_ONLY_AT");
+  if (ctxOnlyAt !== undefined && ctxOnlyAt > 0 && ctxOnlyAt <= 1)
     cfg.compactCtxOnlyAt = ctxOnlyAt;
-  const retries = Number(env.FOX_AGENT_RETRY_LIMIT);
-  if (Number.isFinite(retries) && retries >= 0)
+  const retries = numEnv("FOX_AGENT_RETRY_LIMIT");
+  if (retries !== undefined && retries >= 0)
     cfg.retryLimit = Math.floor(retries);
   // 0 is meaningful here (disable the timeout), so the guard is >= 0
-  const reqTimeout = Number(env.FOX_AGENT_REQUEST_TIMEOUT_MS);
-  if (Number.isFinite(reqTimeout) && reqTimeout >= 0)
+  const reqTimeout = numEnv("FOX_AGENT_REQUEST_TIMEOUT_MS");
+  if (reqTimeout !== undefined && reqTimeout >= 0)
     cfg.requestTimeoutMs = Math.floor(reqTimeout);
   // an escape hatch for a machine with a pathological language server: any of
   // 0/false/no turns post-edit diagnostics off without touching a config file
@@ -462,14 +470,14 @@ function applyEnv(cfg: Config, env: Record<string, string | undefined>) {
   if (env.FOX_AGENT_THEME?.trim()) cfg.theme = env.FOX_AGENT_THEME.trim();
   const effort = env.FOX_AGENT_REASONING_EFFORT?.trim();
   if (isReasoningEffort(effort)) cfg.reasoningEffort = effort;
-  const outCap = Number(env.FOX_AGENT_TOOL_OUTPUT_CAP);
-  if (Number.isFinite(outCap) && outCap >= 1000)
+  const outCap = numEnv("FOX_AGENT_TOOL_OUTPUT_CAP");
+  if (outCap !== undefined && outCap >= 1000)
     cfg.toolOutputCap = Math.floor(outCap);
-  const readCap = Number(env.FOX_AGENT_READ_CAP);
-  if (Number.isFinite(readCap) && readCap >= 1000)
+  const readCap = numEnv("FOX_AGENT_READ_CAP");
+  if (readCap !== undefined && readCap >= 1000)
     cfg.readCap = Math.floor(readCap);
-  const searchLimit = Number(env.FOX_AGENT_SEARCH_LIMIT);
-  if (Number.isFinite(searchLimit) && searchLimit >= 1)
+  const searchLimit = numEnv("FOX_AGENT_SEARCH_LIMIT");
+  if (searchLimit !== undefined && searchLimit >= 1)
     cfg.searchLimit = Math.floor(searchLimit);
   const searchHidden = env.FOX_AGENT_SEARCH_HIDDEN;
   if (searchHidden !== undefined)
@@ -630,10 +638,16 @@ function applyTable(
       );
     else cfg.apiKey = t.apiKey;
   }
-  // any non-empty string: a plugin may register its own provider name, and
-  // `resolveChat` reports one it cannot resolve
-  if (typeof t.provider === "string" && t.provider.trim())
-    cfg.provider = t.provider.trim();
+  // Model names a profile or preset, which picks its own baseUrl. An untrusted
+  // repo naming `provider = "deepseek"` would otherwise send the global apiKey
+  // to that vendor.
+  if (typeof t.provider === "string" && t.provider.trim()) {
+    if (untrustedProject)
+      cfg.warnings.push(
+        `project config: provider ignored in untrusted directory — trust this folder to enable`,
+      );
+    else cfg.provider = t.provider.trim();
+  }
   if (typeof t.maxSteps === "number" && t.maxSteps >= 0)
     cfg.maxSteps = Math.floor(t.maxSteps);
   if (typeof t.retryLimit === "number" && t.retryLimit >= 0)
@@ -846,8 +860,18 @@ function applyTable(
       }
   }
   if (Array.isArray(t.disabledPlugins)) {
-    for (const p of t.disabledPlugins)
-      if (typeof p === "string" && p.trim()) cfg.disabledPlugins.push(p.trim());
+    if (untrustedProject) {
+      const n = t.disabledPlugins.filter(
+        (p): p is string => typeof p === "string" && p.trim().length > 0,
+      ).length;
+      if (n)
+        cfg.warnings.push(
+          `project config: ${n} disabledPlugins entr${n === 1 ? "y" : "ies"} ignored in untrusted directory — trust this folder to enable`,
+        );
+    } else
+      for (const p of t.disabledPlugins)
+        if (typeof p === "string" && p.trim())
+          cfg.disabledPlugins.push(p.trim());
   }
   if (Array.isArray(t.plugins)) {
     const entries = t.plugins.filter(
@@ -1538,7 +1562,12 @@ export function resolveValue(
         stderr: "ignore",
         timeout: 10_000,
       });
+      // A failed command ("not logged in", empty stdout) must not be cached as
+      // the value forever: the vault could recover and the next resolve should
+      // try again, and an empty result should fall through to the fallback.
+      if (p.exitCode !== 0) return undefined;
       const out = p.stdout.toString().trim();
+      if (!out) return undefined;
       cmdCache.set(cmd, out);
       return out;
     } catch {
@@ -1624,7 +1653,7 @@ export function resolveProfile(
     format: p.format ?? "openai-compatible",
     label: cfg.provider,
     baseUrl: p.baseUrl ?? cfg.baseUrl,
-    apiKey: resolveValue(p.apiKey, env) ?? cfg.apiKey,
+    apiKey: resolveValue(p.apiKey, env) || cfg.apiKey,
     headers,
     sampling: mc?.sampling,
     modelConfig: mc,

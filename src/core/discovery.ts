@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 /**
  * Discovery and reading of well-known markdown documents — AGENTS.md,
@@ -29,7 +29,9 @@ export function readTextFile(path: string): string {
  */
 export function findUpAll(cwd: string, names: string[]): string[] {
   const found: string[] = [];
-  let dir = cwd;
+  // Absolute first: `join(".", "..") === ".."` never equals ".", so a relative
+  // cwd walked up forever.
+  let dir = resolve(cwd);
   for (;;) {
     for (const n of names) {
       const p = join(dir, n);
@@ -44,7 +46,7 @@ export function findUpAll(cwd: string, names: string[]): string[] {
 
 /** Find the nearest single candidate (first hit walking up), or null. */
 export function findUp(cwd: string, names: string[]): string | null {
-  let dir = cwd;
+  let dir = resolve(cwd);
   for (;;) {
     for (const n of names) {
       const p = join(dir, n);

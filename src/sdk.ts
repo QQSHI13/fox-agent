@@ -13,6 +13,7 @@ import {
 } from "./store/db.ts";
 import { projectView, visibleNodes } from "./context/view.ts";
 import { loadConfig, resolveProfile, type Config } from "./core/config.ts";
+import { isTrusted, shouldSkipTrustCheck } from "./core/trust.ts";
 import { errMsg } from "./core/errors.ts";
 import type { AgentEvent } from "./core/events.ts";
 import type { ProviderConfig } from "./providers/types.ts";
@@ -202,7 +203,12 @@ export async function runTurnOn(
 ): Promise<AgentRunResult> {
   const session = getSession(sessionId);
   if (!session) throw new Error(`no such session: ${sessionId}`);
-  const config = opts.config ?? loadConfig({ cwd: session.cwd });
+  // The SDK never prompts, so an untrusted directory runs restricted (the
+  // same rule headless and ACP runs follow). Without this `loadConfig`'s
+  // default treated every SDK caller as trusted and spawned project MCP
+  // servers, LSP servers and skills from a cloned repo.
+  const trusted = shouldSkipTrustCheck() || isTrusted(session.cwd);
+  const config = opts.config ?? loadConfig({ cwd: session.cwd, trusted });
   let provider = opts.provider;
   if (!provider) {
     const resolved = resolveProfile(config);
@@ -271,7 +277,8 @@ export async function createAgent(
   } = {},
 ): Promise<FoxAgent> {
   const cwd = opts.cwd ?? process.cwd();
-  const config = loadConfig({ cwd, ...opts });
+  const trusted = shouldSkipTrustCheck() || isTrusted(cwd);
+  const config = loadConfig({ cwd, ...opts, trusted });
   if (!config.apiKey)
     throw new Error(
       "fox-agent: no API key (set FOX_AGENT_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)",
