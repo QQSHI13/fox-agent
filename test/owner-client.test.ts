@@ -16,10 +16,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
-import {
-  startFakeProvider,
-  FAKE_TEXT_REPLY,
-} from "./fixtures/fake-provider.ts";
+import { startFakeProvider } from "./fixtures/fake-provider.ts";
 
 let home: string;
 let srv: Server | null = null;
