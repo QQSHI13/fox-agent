@@ -10,41 +10,80 @@
 <link rel="stylesheet" href="/ui.css">
 </head>
 <body>
+<!-- One icon sprite: 24x24, stroke currentColor. Use via <svg class="i i-16"><use href="#i-…"/></svg> -->
+<svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v5M9.5 13.5h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v4a3 3 0 0 0 3 3h6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M13 17h6"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-file-pen" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M14 3v5h5M17.5 13.5a2.12 2.12 0 0 1 3 3L16 21l-4 1 1-4Z"/></symbol>
+  <symbol id="i-folder-search" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><circle cx="15" cy="16" r="3"/><path d="m18 19 3 3"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-checklist" viewBox="0 0 24 24"><path d="m4 6 1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2M11 6h9M11 12h9M11 18h9"/></symbol>
+  <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
 <div id="app">
-  <!-- Left sidebar: Codex-style navigation + projects -->
+  <!-- Left sidebar: navigation + projects -->
   <aside id="sidebar" class="sidebar">
     <div class="sb-head">
       <span id="brandLogo" class="sb-logo"></span>
-      <button id="btnToggleSb" class="icon-btn" title="Toggle sidebar (Ctrl+B)">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      <button id="btnToggleSb" class="icon-btn" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar">
+        <svg class="i i-18" aria-hidden="true"><use href="#i-panel-left"/></svg>
       </button>
     </div>
     <nav class="sb-nav">
       <button id="btnNewChat" class="nav-item">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <svg class="i i-16" aria-hidden="true"><use href="#i-compose"/></svg>
         <span>New chat</span>
       </button>
       <button id="btnSearch" class="nav-item">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <svg class="i i-16" aria-hidden="true"><use href="#i-search"/></svg>
         <span>Search chats</span>
         <kbd>Ctrl+K</kbd>
       </button>
       <button id="btnAppearance" class="nav-item">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>
+        <svg class="i i-16" aria-hidden="true"><use href="#i-sun"/></svg>
         <span>Appearance</span>
       </button>
     </nav>
 
     <div class="sb-section-hdr">
       <span>Projects</span>
-      <div>
-        <button id="btnFilterSb" class="mini-icon" title="Filter chats">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+      <span class="sb-section-acts">
+        <button id="btnFilterSb" class="mini-icon" title="Filter chats" aria-label="Filter chats">
+          <svg class="i i-14" aria-hidden="true"><use href="#i-filter"/></svg>
         </button>
-        <button id="btnNewInDir" class="mini-icon" title="New chat in directory…">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v5M9.5 13.5h5"/></svg>
+        <button id="btnNewInDir" class="mini-icon" title="New chat in directory…" aria-label="New chat in directory">
+          <svg class="i i-14" aria-hidden="true"><use href="#i-folder-plus"/></svg>
         </button>
-      </div>
+      </span>
     </div>
     <div id="sbFilterWrap" class="sb-filter hidden">
       <input id="sessionFilter" type="search" placeholder="Filter…" autocomplete="off">
@@ -52,108 +91,129 @@
     <div id="sessionList" class="sb-list"></div>
 
     <div class="sb-foot">
-      <button id="btnAllSessions" class="foot-link">All sessions</button>
-      <span id="daemonBadge" class="daemon-badge">daemon</span>
+      <span class="foot-note">gateway</span>
     </div>
   </aside>
+  <div id="sbScrim" class="sb-scrim hidden"></div>
 
   <!-- Main area -->
   <main class="main">
     <header class="topbar">
-      <button id="btnShowSb" class="icon-btn hidden" title="Show sidebar">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      <button id="btnShowSb" class="icon-btn hidden" title="Show sidebar" aria-label="Show sidebar">
+        <svg class="i i-18" aria-hidden="true"><use href="#i-panel-left"/></svg>
       </button>
       <div class="tb-title">
         <div class="tb-name" id="sessionTitle">fox-agent</div>
         <div class="tb-proj" id="sessionProj"></div>
       </div>
       <div class="tb-right">
-        <button id="btnGitCommit" class="pill-chip hidden" title="Review changes in this workspace">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v4a3 3 0 0 0 3 3h6"/></svg>
-          Review
-        </button>
-        <button id="btnDiffPill" class="diff-pill hidden" title="Open workspace changes">+0 -0</button>
-        <button id="btnPanelToggle" class="icon-btn" title="Toggle side panel (Changes / Files / Tasks)">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></svg>
-        </button>
+        <span class="tb-panel-wrap">
+          <button id="btnDiffPill" class="diff-pill hidden" title="Open workspace changes">+0 -0</button>
+          <button id="btnPanelToggle" class="icon-btn" title="Toggle side panel (Ctrl+E)" aria-label="Toggle side panel">
+            <svg class="i i-18" aria-hidden="true"><use href="#i-panel-right"/></svg>
+          </button>
+        </span>
       </div>
     </header>
 
-    <div id="connBanner" class="conn-banner hidden">Reconnecting to owner daemon…</div>
+    <div id="connBanner" class="conn-banner hidden">
+      <svg class="i i-14" aria-hidden="true"><use href="#i-refresh"/></svg>
+      <span>Reconnecting to owner daemon…</span>
+    </div>
 
     <div class="workspace-split">
       <div class="chat-pane">
         <div id="scrollArea" class="chat-scroll">
           <div class="chat-col">
-            <!-- Welcome view (Codex style: centered greeting + composer + suggestions) -->
+            <!-- Welcome view: centered greeting + composer + ranked suggestions -->
             <section id="welcome" class="welcome">
               <h1 id="welcomeTitle">What should we build?</h1>
               <div id="welcomeComposerMount"></div>
               <div class="sug-list">
-                <button class="sug-row" data-prompt="Add a new feature or capability — ask me what you'd like built">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h13a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H8l-4 4Z"/></svg>
+                <button class="sug-row primary" data-prompt="Add a new feature or capability — ask me what you'd like built">
+                  <svg class="i i-18" aria-hidden="true"><use href="#i-compose"/></svg>
                   <span>Build a new feature, app, or tool</span>
                 </button>
                 <button class="sug-row" id="sugReview">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  <svg class="i i-16" aria-hidden="true"><use href="#i-checklist"/></svg>
                   <span>Review uncommitted code changes</span>
                 </button>
                 <button class="sug-row" data-prompt="Investigate and fix a failing test or build error in this repository">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                  <svg class="i i-16" aria-hidden="true"><use href="#i-terminal"/></svg>
                   <span>Fix issues and failures</span>
                 </button>
               </div>
             </section>
 
-            <div id="olderWrap" class="older-wrap hidden"><button id="btnOlder" class="pill-link">↑ Show earlier messages</button></div>
+            <div id="olderWrap" class="older-wrap hidden">
+              <button id="btnOlder" class="older-btn">
+                <svg class="i i-14" aria-hidden="true"><use href="#i-chevron-up"/></svg>
+                <span>Show earlier messages</span>
+              </button>
+            </div>
+
+            <div class="tx-toolbar">
+              <button id="btnFoldAll" class="tx-tool-btn" title="Expand / collapse all thinking and tool rows (Ctrl+T)">
+                <svg class="i i-14" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                <span id="foldAllLabel">Fold all</span>
+              </button>
+            </div>
+
             <div id="messages" class="messages"></div>
 
             <div id="workingRow" class="working-row hidden">
-              <span class="orb"></span>
-              <span id="workingText">Working…</span>
+              <div class="working-line">
+                <span class="orb"></span>
+                <span id="workingText">Working…</span>
+              </div>
               <div id="steerChips" class="steer-chips"></div>
             </div>
           </div>
+
         </div>
 
         <!-- Floating composer -->
         <div id="composerDock" class="composer-dock">
+          <button id="jumpLatest" class="jump-latest hidden">
+            <svg class="i i-14" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+            <span id="jumpLatestLabel">Jump to latest</span>
+          </button>
           <div id="slashMenu" class="popup hidden"></div>
           <div id="mentionMenu" class="popup hidden"></div>
           <div class="composer-box">
             <div id="attRow" class="att-row"></div>
-            <textarea id="input" rows="2" placeholder="Ask fox anything. @ for files, / for commands, ! for shell" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+            <textarea id="input" rows="2" placeholder="Ask fox anything. @ for files, / for commands, ! for shell" autocomplete="off" autocapitalize="sentences" autocorrect="on" spellcheck="false" enterkeyhint="send"></textarea>
             <div class="composer-controls">
               <div class="cc-left">
-                <button id="btnPlus" class="cc-plus" title="Attach images">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <button id="btnPlus" class="cc-plus" title="Attach images" aria-label="Attach images">
+                  <svg class="i i-18" aria-hidden="true"><use href="#i-plus"/></svg>
                 </button>
                 <input id="fileInput" type="file" accept="image/*" multiple class="hidden">
-                <button id="btnPermChip" class="cc-chip" title="How sends behave while a turn is running">
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z"/></svg>
+                <button id="btnPermChip" class="cc-chip cc-toggle" title="How sends behave while a turn is running">
+                  <svg class="i i-14" aria-hidden="true"><use href="#i-zap"/></svg>
                   <span id="permChipLabel">Queue</span>
                 </button>
               </div>
               <div class="cc-right">
-                <button id="btnModelChip" class="cc-model" title="Choose model">model</button>
-                <button id="btnEffortChip" class="cc-effort" title="Reasoning effort">Default</button>
-                <button id="btnStop" class="send-btn stop hidden" title="Stop">
-                  <span class="stop-sq"></span>
+                <button id="btnModelChip" class="cc-model" title="Choose model"><span id="btnModelLabel">model</span><svg class="i i-14" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+                <button id="btnEffortChip" class="cc-effort" title="Reasoning effort"><span id="btnEffortLabel">Default</span><svg class="i i-14" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+                <button id="btnStop" class="send-btn stop hidden" title="Stop" aria-label="Stop">
+                  <svg class="i i-18" aria-hidden="true"><use href="#i-square"/></svg>
                 </button>
-                <button id="btnSend" class="send-btn" title="Send">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                <button id="btnSend" class="send-btn" title="Send" aria-label="Send">
+                  <svg class="i i-18" aria-hidden="true"><use href="#i-arrow-up"/></svg>
                 </button>
               </div>
             </div>
           </div>
-          <!-- Project / environment / branch context row under composer (Codex signature detail) -->
+          <!-- Project / branch / usage context row under composer -->
           <div class="context-chips">
             <button id="chipProject" class="ctx-chip" title="Change working directory for new chats">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              <svg class="i i-14" aria-hidden="true"><use href="#i-folder"/></svg>
               <span id="chipProjectLabel">project</span>
             </button>
             <button id="chipBranch" class="ctx-chip hidden" title="Current git branch — click to see git status">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v4a3 3 0 0 0 3 3h6"/></svg>
+              <svg class="i i-14" aria-hidden="true"><use href="#i-branch"/></svg>
               <span id="chipBranchLabel">main</span>
             </button>
             <span class="ctx-spacer"></span>
@@ -162,7 +222,7 @@
         </div>
       </div>
 
-      <!-- Right panel: Codex-style Review (Changes diff view), Files, Todos/Tasks, Context ops -->
+      <!-- Right panel: Changes / Files / Context / Tasks / Plugins -->
       <aside id="sidePanel" class="side-panel hidden">
         <div class="panel-tabs" id="panelTabs"></div>
         <div id="panelContent" class="panel-content"></div>
@@ -180,7 +240,7 @@
   <button id="selClear">Done</button>
 </div>
 
-<!-- Modal root for interactive pickers & wizards -->
+<!-- Modal root for interactive pickers & wizards (also hosts the touch action sheet) -->
 <div id="modalRoot" class="modal-root hidden" role="dialog" aria-modal="true" aria-label="Dialog">
   <div id="modalCard" class="modal-card" tabindex="-1"></div>
 </div>

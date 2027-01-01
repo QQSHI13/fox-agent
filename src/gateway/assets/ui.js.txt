@@ -1,4 +1,4 @@
-/* fox-agent web client — Codex / Claude Code desktop-inspired interface.
+/* fox-agent web client — calm surfaces and one type scale.
    Talks to the gateway running INSIDE the owner daemon via FoxTransport
    (WebSocket for browser/PWA, native bridge hook for Tauri/Electron shells). */
 (() => {
@@ -9,6 +9,23 @@
     if (cls) n.className = cls;
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
+  };
+  // Sprite-backed icon: <svg class="i i-16"><use href="#i-name"/></svg>
+  const icon = (name, size) => {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    n.setAttribute("class", "i i-" + (size || 16));
+    n.setAttribute("aria-hidden", "true");
+    const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    u.setAttribute("href", "#i-" + name);
+    n.appendChild(u);
+    return n;
+  };
+  const iconBtn = (iconName, title, cls) => {
+    const b = el("button", cls || "icon-btn");
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.appendChild(icon(iconName, 16));
+    return b;
   };
   const escHtml = (s) =>
     window.FoxMD
@@ -33,11 +50,23 @@
   const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 8" shape-rendering="crispEdges"><defs><linearGradient id="foxlg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="3.2"><stop offset="0" stop-color="#FFC24A"/><stop offset="0.5" stop-color="#E8792A"/><stop offset="1" stop-color="#A8330C"/></linearGradient></defs><g fill="url(#foxlg)"><rect x="0" y="0" width="6" height="1"/><rect x="8" y="0" width="4" height="1"/><rect x="14" y="0" width="2" height="1"/><rect x="18" y="0" width="2" height="1"/><rect x="0" y="1" width="2" height="1"/><rect x="7" y="1" width="2" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="14" y="1" width="2" height="1"/><rect x="18" y="1" width="2" height="1"/><rect x="0" y="2" width="2" height="1"/><rect x="7" y="2" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="15" y="2" width="4" height="1"/><rect x="0" y="3" width="5" height="1"/><rect x="7" y="3" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="7" y="4" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="15" y="4" width="4" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="7" y="5" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="14" y="5" width="2" height="1"/><rect x="18" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="8" y="6" width="4" height="1"/><rect x="14" y="6" width="2" height="1"/><rect x="18" y="6" width="2" height="1"/></g></svg>`;
   $("brandLogo").innerHTML = LOGO_SVG + "<span>agent</span>";
 
+  function loadCollapsed() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("fox.gw.collapsed") || "[]");
+      if (!Array.isArray(raw)) return new Set();
+      return new Set(raw.filter((x) => typeof x === "string").slice(0, 200));
+    } catch { return new Set(); }
+  }
+  function saveCollapsed() {
+    try { localStorage.setItem("fox.gw.collapsed", JSON.stringify([...S.collapsed].slice(0, 200))); } catch {}
+  }
+
   const S = {
     t: null,
     sid: null,
     sessions: [],
     info: null,
+    usage: null,
     wsInfo: null,
     running: false,
     queued: 0,
@@ -45,17 +74,25 @@
     subs: new Set(),
     steers: [],
     queueMode: true, // true = queue plain text, false = steer into running turn
+    pendingEffort: null,
     liveText: "",
     liveBubble: null,
     liveThink: null,
+    liveThinkRow: null,
     liveThinkText: "",
     raf: 0,
     dirty: false,
-    stick: true,
+    // Explicit follow machine: only user intent / open / send / jump-to-latest
+    // write it. Layout growth never does (see afterContentChange).
+    follow: "on",
+    newBelow: 0,
+    programmatic: false,
     nodes: new Map(), // seq -> { el, key, row }
     cards: new Map(), // tool call id -> activity row refs
+    subGroups: new Map(), // subagent session name -> group refs
     oldestSeq: 0,
     hasMore: false,
+    foldAll: null, // null | true | false
 
     slashSel: 0,
     slashItems: [],
@@ -65,19 +102,24 @@
     attachments: [],
     panelOpen: false,
     panelRendering: false,
-    panelTab: "changes", // changes | files | activity
+    panelTab: "changes", // changes | files | context | tasks | plugins
 
     selected: new Set(),
+    collapsed: loadCollapsed(),
+    themes: {},
     currentTheme: localStorage.getItem("fox.gw.theme") || "default",
     modal: null,
     modalCleanup: null,
+    modalCancelFn: null,
     picker: null,
     pendingPrompts: {}, // sessionId -> prompt waiting for another chat
     turnStart: new Map(), // sessionId -> timestamp the turn started
     mentionSeq: 0, // monotonic counters for the composer popup races
     slashSeq: 0,
+    commands: null, // cached command.list
     composerInWelcome: false,
     completedNotified: false,
+    todos: [],
   };
 
   // Commands that answer without a session (mirrors the server's STATELESS_COMMANDS).
@@ -89,12 +131,10 @@
   transport.onMessage(handlePush);
   transport.onOpen(() => {
     $("connBanner").classList.add("hidden");
-    $("daemonBadge").textContent = "daemon · online";
     refreshAllOnConnect();
   });
   transport.onClose(() => {
     $("connBanner").classList.remove("hidden");
-    $("daemonBadge").textContent = "reconnecting…";
     // The next socket starts with an empty subscription set server-side, but
     // S.subs still lists the old ones, so syncSubscriptions() sends nothing
     // and live turn events stop after a reconnect.
@@ -117,6 +157,7 @@
       S.running = nextRunning;
       S.queued = nextQueued;
       updateRunningUI();
+      if (!nextRunning && S.pendingEffort) applyPendingEffort();
     }
     const row = S.sessions.find((x) => x.id === sid);
     if (row) row.running = nextRunning;
@@ -137,7 +178,7 @@
   }
 
   async function refreshAllOnConnect() {
-    await Promise.allSettled([loadSessions(), loadPlugins()]);
+    await Promise.allSettled([loadSessions(), loadPlugins(), loadCommands(), loadThemes()]);
     syncSubscriptions();
     if (S.sid) {
       refreshTranscript();
@@ -146,18 +187,48 @@
     }
   }
 
-  // ---- Theme palettes (mapped from TUI presets or clean ChatGPT/Codex palettes) ----
+  // ---- Theme palettes (4 built-in UI themes + local mapping of themes.catalog) ----
   const BUILTIN_UI_THEMES = {
     dark: { label: "Dark", bg: "#141414", side: "#0d0d0e", elev: "#1b1b1d", hover: "#232325", active: "#2a2a2d", input: "#1e1e20", bubble: "#2b2b2e", border: "#29292c", text: "#ececee", text2: "#b2b2b8", text3: "#7e7e86", accent: "#e58162", ok: "#5fb87a", bad: "#e36767" },
-    light: { label: "Light", bg: "#ffffff", side: "#f7f7f8", elev: "#f4f4f5", hover: "#eaeaeb", active: "#e3e3e6", input: "#ffffff", bubble: "#f0f0f2", border: "#e3e3e6", text: "#18181b", text2: "#4b4b52", text3: "#76767e", accent: "#cc5b3a", ok: "#228845", bad: "#cc3d3d" },
+    light: { label: "Light", bg: "#ffffff", side: "#f7f7f8", elev: "#f4f4f5", hover: "#eaeaeb", active: "#e3e3e6", input: "#ffffff", bubble: "#f0f0f2", border: "#e3e3e6", text: "#18181b", text2: "#4b4b52", text3: "#6c6c74", accent: "#cc5b3a", ok: "#228845", bad: "#cc3d3d" },
     charcoal: { label: "Midnight Blue", bg: "#0f141c", side: "#090d13", elev: "#161e29", hover: "#1e2937", active: "#253244", input: "#17202c", bubble: "#1f2c3d", border: "#253244", text: "#e8eef6", text2: "#b5c4d6", text3: "#7d90a8", accent: "#6cb6ff", ok: "#4ec98a", bad: "#f07272" },
     warm: { label: "Warm Paper", bg: "#f7f4ee", side: "#efebe2", elev: "#f0ece3", hover: "#e5e0d4", active: "#ddd6c7", input: "#faf8f4", bubble: "#eae4d8", border: "#e0dace", text: "#27241f", text2: "#5a554c", text3: "#857f73", accent: "#c25934", ok: "#2e8b57", bad: "#c94444" },
   };
+  for (const [k, v] of Object.entries(BUILTIN_UI_THEMES)) S.themes[k] = v;
+
+  // themes.catalog is READ ONLY here: a TUI preset is mapped onto the web UI's
+  // own CSS variables locally. Picking one never writes the TUI config theme.
+  async function loadThemes() {
+    try {
+      const cat = await rpc("themes.catalog");
+      for (const [name, t] of Object.entries(cat?.themes || {})) {
+        if (S.themes[name] && S.themes[name].builtin !== undefined) continue;
+        const ui = {
+          label: name.charAt(0).toUpperCase() + name.slice(1),
+          bg: t.barBg || t.inputBg || "#141414",
+          side: t.barBg || "#0d0d0e",
+          elev: t.toolBg || t.panelBg || t.inputBg || "#1b1b1d",
+          hover: t.selBg || t.toolBg || "#232325",
+          active: t.selBg || t.toolBg || "#2a2a2d",
+          input: t.inputBg || "#1e1e20",
+          bubble: t.toolBg || t.selBg || "#2b2b2e",
+          border: t.selBg || t.toolBg || "#29292c",
+          text: t.fg || "#ececee",
+          text2: t.chrome || t.info || "#b2b2b8",
+          text3: t.hint || "#7e7e86",
+          accent: t.accent || "#e58162",
+          ok: t.ok || "#5fb87a",
+          bad: t.error || "#e36767",
+        };
+        S.themes[name] = ui;
+      }
+    } catch {}
+  }
 
   function setUITheme(name) {
-    const th = BUILTIN_UI_THEMES[name] || BUILTIN_UI_THEMES.dark;
-    S.currentTheme = name;
-    localStorage.setItem("fox.gw.theme", name);
+    const th = S.themes[name] || BUILTIN_UI_THEMES.dark;
+    S.currentTheme = S.themes[name] ? name : "dark";
+    try { localStorage.setItem("fox.gw.theme", S.currentTheme); } catch {}
     const dark = luminance(th.bg) < 0.5;
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     const s = document.documentElement.style;
@@ -182,15 +253,14 @@
   }
 
   function luminance(hex) {
-    const h = hex.replace("#", "");
+    const h = String(hex || "#141414").replace("#", "");
     return (0.299 * parseInt(h.slice(0, 2), 16) + 0.587 * parseInt(h.slice(2, 4), 16) + 0.114 * parseInt(h.slice(4, 6), 16)) / 255;
   }
   function hexA(hex, a) {
-    const h = hex.replace("#", "");
+    const h = String(hex || "#141414").replace("#", "");
     return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`;
   }
   setUITheme(S.currentTheme);
-
 
   // ---- Sessions ----------------------------------------------------------------
 
@@ -201,9 +271,13 @@
       for (const s of list) {
         const prev = S.runningBy.get(s.id) || {};
         S.runningBy.set(s.id, { running: !!s.running, queued: prev.queued || 0 });
+        // A folder that gains a running session is never left folded.
+        if (s.running && s.cwd) S.collapsed.delete(s.cwd);
       }
-      if (S.sid && !list.some((s) => s.id === S.sid) && S.info && S.info.title !== "New chat") {
-        showWelcome();
+      if (S.sid) {
+        const active = list.find((s) => s.id === S.sid);
+        if (active?.cwd) S.collapsed.delete(active.cwd);
+        if (!active && S.info && S.info.title !== "New chat") showWelcome();
       }
       renderSidebar();
       if (S.sid) S.running = !!currentRunState().running;
@@ -212,14 +286,25 @@
     } catch (e) { console.error(e); }
   }
 
-  function renderSidebar() {
+  // Sidebar render memo: a rebuild on every loadSessions() (250ms after every
+  // turn) reset the list scroll and ate collapse state. Same signature = no-op.
+  let sidebarSig = "";
+  function renderSidebar(force) {
     const q = $("sessionFilter").value.trim().toLowerCase();
     const box = $("sessionList");
-    box.innerHTML = "";
     const items = S.sessions.filter((s) => !q ||
       (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q) || (s.model || "").toLowerCase().includes(q));
+    const sig = JSON.stringify([
+      items.map((s) => [s.id, s.title || "", !!s.running, Math.floor((s.updatedAt || 0) / 16384)]),
+      [...S.collapsed].sort(),
+      S.sid || "",
+      q,
+    ]);
+    if (!force && sig === sidebarSig) return;
+    sidebarSig = sig;
+    box.innerHTML = "";
 
-    // Group by project (cwd), like Codex's Projects section
+    // Group by project (cwd)
     const groups = new Map();
     for (const s of items) {
       const cwd = s.cwd || "";
@@ -227,53 +312,80 @@
       groups.get(cwd).push(s);
     }
     if (!groups.size) {
-      const e = el("div", "empty-note", "No chats yet. Start a new chat below.");
-      e.style.padding = "16px 12px";
-      e.style.fontSize = "12.5px";
-      box.appendChild(e);
+      box.appendChild(el("div", "empty-note", "No chats yet."));
       return;
     }
     for (const [cwd, rows] of groups) {
+      const collapsed = S.collapsed.has(cwd);
       const g = el("div", "proj-group");
       const hdr = el("div", "proj-hdr");
-      hdr.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--text-3);flex-shrink:0"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>`;
-      const shortDir = cwd.split("/").filter(Boolean).pop() || cwd;
-      hdr.appendChild(el("span", "proj-name", shortDir));
-      hdr.lastChild.title = cwd;
+      hdr.setAttribute("role", "button");
+      hdr.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      hdr.tabIndex = 0;
+      const chev = icon("chevron-right", 14);
+      chev.classList.add("proj-chev");
+      hdr.appendChild(chev);
+      hdr.appendChild(icon("folder", 14));
+      const name = el("span", "proj-name", cwd.split("/").filter(Boolean).pop() || cwd || "workspace");
+      name.title = cwd;
+      hdr.appendChild(name);
+      const runningInGroup = rows.some((r) => r.running);
+      if (runningInGroup) {
+        const dot = el("span", "proj-run");
+        dot.title = "Running";
+        hdr.appendChild(dot);
+      }
       hdr.appendChild(el("span", "proj-count", String(rows.length)));
-      hdr.onclick = () => createNewChat(cwd);
-      kbdClick(hdr, "button");
+      const addBtn = iconBtn("folder-plus", "New chat in this folder", "proj-new");
+      addBtn.addEventListener("click", (e) => { e.stopPropagation(); createNewChat(cwd); });
+      hdr.appendChild(addBtn);
+
+      const toggle = () => {
+        if (S.collapsed.has(cwd)) S.collapsed.delete(cwd);
+        else S.collapsed.add(cwd);
+        saveCollapsed();
+        renderSidebar(true);
+      };
+      hdr.onclick = toggle;
+      hdr.addEventListener("keydown", (e) => {
+        if (e.target !== hdr) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); if (!S.collapsed.has(cwd)) toggle(); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); if (S.collapsed.has(cwd)) toggle(); }
+      });
       g.appendChild(hdr);
 
-      for (const s of rows.slice(0, 30)) {
-        const r = el("div", "pitem" + (s.id === S.sid ? " active" : ""));
-        if (s.running) r.appendChild(el("span", "pitem-run"));
-        r.appendChild(el("span", "pitem-label", s.title || "New chat"));
-        r.appendChild(el("span", "pitem-age", relTime(s.updatedAt)));
-        const acts = el("div", "pitem-acts");
-        const mk = (lbl, title, fn) => {
-          const b = el("button", "", lbl);
-          b.title = title;
-          b.setAttribute("aria-label", title);
-          b.onclick = (e) => { e.stopPropagation(); fn(); };
-          return b;
-        };
-        acts.appendChild(mk("fork", "Fork chat", async () => { const f = await rpc("sessions.fork", { id: s.id }); openSession(f.id); }));
-        acts.appendChild(mk("✎", "Rename", () => openTextModal("Rename chat", s.title || "", async (v) => {
-          if (v.trim()) await rpc("sessions.rename", { id: s.id, title: v.trim() });
-        })));
-        acts.appendChild(mk("✕", "Delete chat", () => confirmAction(`Delete "${s.title || s.id}" permanently?`, async () => {
-          await rpc("sessions.delete", { id: s.id });
-          if (s.id === S.sid) showWelcome();
-          loadSessions();
-        })));
-        r.appendChild(acts);
-        r.onclick = () => openSession(s.id);
-        kbdClick(r);
-        g.appendChild(r);
+      if (!collapsed) {
+        for (const s of rows.slice(0, 30)) {
+          const r = el("div", "pitem" + (s.id === S.sid ? " active" : ""));
+          if (s.running) r.appendChild(el("span", "pitem-run"));
+          r.appendChild(el("span", "pitem-label", s.title || "New chat"));
+          r.appendChild(el("span", "pitem-age", relTime(s.updatedAt)));
+          const more = iconBtn("more", "More actions", "pitem-more");
+          more.addEventListener("click", (e) => { e.stopPropagation(); openRowSheet(s); });
+          r.appendChild(more);
+          r.onclick = () => openSession(s.id);
+          kbdClick(r);
+          g.appendChild(r);
+        }
       }
       box.appendChild(g);
     }
+  }
+
+  function openRowSheet(s) {
+    const items = [
+      { label: "Fork chat", icon: "branch", onClick: async () => { const f = await rpc("sessions.fork", { id: s.id }); openSession(f.id); } },
+      { label: "Rename", icon: "pencil", onClick: () => openTextModal("Rename chat", s.title || "", async (v) => {
+        if (v.trim()) await rpc("sessions.rename", { id: s.id, title: v.trim() });
+      }) },
+      { label: "Delete chat", icon: "trash", danger: true, onClick: () => confirmAction(`Delete "${s.title || s.id}" permanently?`, async () => {
+        await rpc("sessions.delete", { id: s.id });
+        if (s.id === S.sid) showWelcome();
+        loadSessions();
+      }) },
+    ];
+    openSheet(s.title || "Chat", items);
   }
 
   function relTime(ts) {
@@ -290,7 +402,6 @@
     S.wsInfo = null;
     $("chipBranch").classList.add("hidden");
     $("btnDiffPill").classList.add("hidden");
-    $("btnGitCommit").classList.add("hidden");
     $("olderWrap").classList.add("hidden");
   }
 
@@ -300,6 +411,8 @@
     S.running = false;
     S.queued = 0;
     S.steers = [];
+    S.usage = null;
+    S.todos = [];
     resetWorkspaceChrome();
     renderSteers();
     clearTranscript();
@@ -308,12 +421,14 @@
     $("welcomeTitle").textContent = "What should we build?";
     $("sessionTitle").textContent = "New chat";
     $("sessionProj").textContent = "";
-    $("btnModelChip").textContent = "model";
+    $("btnModelLabel").textContent = "model";
     $("chipProjectLabel").textContent = "project";
     $("ctxUsageText").textContent = "";
+    $("ctxUsageText").title = "";
     renderSidebar();
     updateRunningUI();
     syncSubscriptions();
+    setFollowOn(true);
   }
 
   function moveComposerIntoWelcome() {
@@ -334,6 +449,8 @@
     S.running = false;
     S.queued = 0;
     S.steers = [];
+    S.usage = null;
+    S.todos = [];
     renderSteers();
     S.info = cwd ? { cwd, model: "", title: "New chat", provider: "" } : { cwd: lastCwd() || "", model: "", title: "New chat", provider: "" };
     resetWorkspaceChrome();
@@ -350,6 +467,7 @@
     renderSidebar();
     updateRunningUI();
     syncSubscriptions();
+    setFollowOn(true);
     refreshWorkspace().catch(() => {});
     setTimeout(() => $("input").focus(), 40);
   }
@@ -360,18 +478,25 @@
     S.sid = id;
     clearTranscript();
     S.steers = [];
+    S.usage = null;
+    S.todos = [];
     renderSteers();
     hideForMobile();
     moveComposerToDock();
     $("welcome").classList.add("hidden");
     renderSessionHeaderLoading(id);
+    // An opened chat is never a folded folder.
+    const row = S.sessions.find((x) => x.id === id);
+    if (row?.cwd && S.collapsed.delete(row.cwd)) saveCollapsed();
     renderSidebar();
     syncSubscriptions();
     updateRunningUI();
+    setFollowOn(true);
     try {
       const data = await rpc("sessions.get", { id, limit: 120, includeHidden: true });
       if (S.sid !== id) return;
       S.info = data.info;
+      if (S.info?.cwd && S.collapsed.delete(S.info.cwd)) { saveCollapsed(); renderSidebar(); }
       const rs = currentRunState();
       // sessions.get info.running is authoritative (the server owns the turn).
       setSessionRunning(id, !!data.info.running, rs.queued || 0);
@@ -385,7 +510,8 @@
       updateRunningUI();
       renderSteers();
       loadSessions().then(() => syncSubscriptions());
-      scrollBottom(true);
+      scrollToBottom();
+      refreshStatus();
       refreshWorkspace();
       const pending = S.pendingPrompts[id];
       if (pending) { delete S.pendingPrompts[id]; openWizard(pending); }
@@ -395,11 +521,29 @@
     }
   }
 
-  // Mobile: after a chat switch the sidebar slides over the transcript.
+  // ---- Sidebar visibility (one path for the button, the chord and the scrim) ----
+
+  function sidebarOpen() {
+    const sb = $("sidebar");
+    if (window.innerWidth <= 980) return !sb.classList.contains("hidden");
+    return !sb.classList.contains("sb-collapsed");
+  }
+  function setSidebar(open) {
+    const sb = $("sidebar");
+    sb.classList.toggle("hidden", !open);
+    sb.classList.toggle("sb-collapsed", !open);
+    $("btnShowSb").classList.toggle("hidden", open);
+    $("sbScrim").classList.toggle("hidden", !open || window.innerWidth > 980);
+    try { localStorage.setItem("fox.gw.sidebar", open ? "1" : "0"); } catch {}
+  }
+  function toggleSidebar() { setSidebar(!sidebarOpen()); }
+  // Narrow: after a chat switch the sidebar slides off the transcript.
   function hideForMobile() {
-    $("sidebar").classList.add("hidden");
-    if (window.innerWidth > 980) $("sidebar").classList.remove("hidden");
-    else $("btnShowSb").classList.remove("hidden");
+    if (window.innerWidth <= 980) setSidebar(false);
+  }
+  function syncSidebarForViewport() {
+    const want = localStorage.getItem("fox.gw.sidebar") !== "0";
+    setSidebar(window.innerWidth <= 980 ? false : want);
   }
 
   function renderSessionHeaderLoading(id) {
@@ -416,14 +560,13 @@
     const projName = (S.info.cwd || "").split("/").filter(Boolean).pop() || S.info.cwd;
     $("sessionProj").textContent = projName || S.info.cwd || "";
     $("sessionProj").title = S.info.cwd || "";
-    $("btnModelChip").textContent = S.info.model || "model";
+    $("btnModelLabel").textContent = S.info.model || "model";
     $("chipProjectLabel").textContent = projName || "project";
-    $("ctxUsageText").textContent = "";
   }
 
   function subscribe(ids) { return rpc("sessions.subscribe", { ids }).then(() => { for (const id of ids) S.subs.add(id); }).catch(() => {}); }
 
-  // ---- Workspace git info (Codex Review panel + branch chip) -------------------
+  // ---- Workspace git info (Changes panel + branch chip) -------------------
 
   async function refreshWorkspace() {
     const sid = S.sid;
@@ -442,10 +585,8 @@
       if (info.git && info.files.length > 0) {
         diffBtn.classList.remove("hidden");
         diffBtn.innerHTML = `<span class="plus">+${info.additions}</span> <span class="minus">-${info.deletions}</span>`;
-        $("btnGitCommit").classList.remove("hidden");
       } else {
         diffBtn.classList.add("hidden");
-        $("btnGitCommit").classList.add("hidden");
       }
       if (S.panelOpen && S.panelTab === "changes") renderPanel();
     } catch {}
@@ -457,7 +598,7 @@
     switch (m.event) {
       case "hello":
         for (const id of m.runningSessions || []) {
-          S.runningBy.set(id, { running: true, queued: S.runningBy.get(id)?.queued || 0 });
+          setSessionRunning(id, true, S.runningBy.get(id)?.queued || 0);
         }
         if (S.sid) S.running = !!currentRunState().running;
         updateRunningUI();
@@ -491,7 +632,10 @@
         const prev = S.runningBy.get(m.sessionId) || { running: false, queued: 0 };
         if (m.running) S.turnStart.set(m.sessionId, Date.now());
         setSessionRunning(m.sessionId, !!m.running, typeof m.queued === "number" ? m.queued : prev.queued);
-        if (m.sessionId === S.sid && !m.running) scheduleRefresh();
+        if (m.sessionId === S.sid && !m.running) {
+          scheduleRefresh();
+          updateContinueButtons();
+        }
         syncSubscriptions();
         break;
       }
@@ -530,10 +674,80 @@
     }
   }
 
-  function nearBottom() {
+  // ---- Scroll / follow machine --------------------------------------------------
+  // State: follow ∈ on|off, newBelow, programmatic. Only these write `follow`:
+  // open/showWelcome, send, user scroll-up, scroll-to-bottom, jump-to-latest,
+  // End/Cmd+Ctrl+Down. Layout growth NEVER writes it (it only counts rows).
+
+  let lastScrollTop = 0;
+  let lastScrollHeight = 0;
+  function distanceFromBottom() {
     const sc = $("scrollArea");
-    return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 180;
+    return sc.scrollHeight - sc.scrollTop - sc.clientHeight;
   }
+  function scrollToBottom() {
+    const sc = $("scrollArea");
+    S.programmatic = true;
+    sc.scrollTop = sc.scrollHeight;
+    lastScrollTop = sc.scrollTop;
+    lastScrollHeight = sc.scrollHeight;
+    requestAnimationFrame(() => { S.programmatic = false; });
+  }
+  function setFollowOn(scroll) {
+    S.follow = "on";
+    S.newBelow = 0;
+    updateJumpLatest();
+    if (scroll !== false) scrollToBottom();
+  }
+  function setFollowOff() {
+    if (S.follow === "off") return;
+    S.follow = "off";
+    S.newBelow = 0;
+    updateJumpLatest();
+  }
+  function updateJumpLatest() {
+    const btn = $("jumpLatest");
+    const show = S.follow === "off" && S.newBelow > 0;
+    btn.classList.toggle("hidden", !show);
+    $("jumpLatestLabel").textContent = S.newBelow > 0 ? `${S.newBelow} new message${S.newBelow === 1 ? "" : "s"}` : "Jump to latest";
+  }
+  // Every content append ends here. Following = pin to bottom; not following =
+  // count what landed below the viewport, never move the view.
+  function afterContentChange() {
+    const sc = $("scrollArea");
+    if (S.follow === "on") {
+      scrollToBottom();
+      return;
+    }
+    if (sc.scrollHeight > lastScrollHeight + 8) {
+      S.newBelow++;
+      lastScrollHeight = sc.scrollHeight;
+      updateJumpLatest();
+    }
+  }
+
+  $("jumpLatest").onclick = () => setFollowOn(true);
+  $("scrollArea").addEventListener("scroll", () => {
+    const sc = $("scrollArea");
+    if (S.programmatic) { lastScrollTop = sc.scrollTop; return; }
+    if (distanceFromBottom() <= 24) {
+      if (S.follow !== "on" || S.newBelow > 0) { S.follow = "on"; S.newBelow = 0; updateJumpLatest(); }
+    } else if (sc.scrollTop < lastScrollTop) {
+      // Scroll-top decreased while not at the bottom: the user moved up.
+      if (S.follow === "on") setFollowOff();
+    }
+    lastScrollTop = sc.scrollTop;
+  }, { passive: true });
+  $("scrollArea").addEventListener("wheel", (e) => {
+    if (e.deltaY < 0 && S.follow === "on") setFollowOff();
+  }, { passive: true });
+  let touchY = 0;
+  $("scrollArea").addEventListener("touchstart", (e) => { touchY = e.touches[0]?.clientY || 0; }, { passive: true });
+  $("scrollArea").addEventListener("touchmove", (e) => {
+    const y = e.touches[0]?.clientY || 0;
+    if (y > touchY + 8 && S.follow === "on") setFollowOff();
+    touchY = y;
+  }, { passive: true });
 
   function flushLive() {
     S.dirty = true;
@@ -544,7 +758,7 @@
       S.dirty = false;
       if (S.liveBubble) S.liveBubble.innerHTML = md(S.liveText) + '<span class="caret"></span>';
       if (S.liveThink) S.liveThink.textContent = S.liveThinkText;
-      if (S.stick) scrollBottom();
+      afterContentChange();
     });
   }
 
@@ -564,18 +778,60 @@
   function ensureThink() {
     if (S.liveThink) return S.liveThink;
     leaveWelcome();
+    // Wrapped in a .mrow so it can be anchored to the persisted think row's
+    // seq (the `assistant` event carries thinkSeq) and pruned like any other
+    // node. A bare .think-acc left in #messages was never removed: every step
+    // added another stale block, out of order, invisible to the refresher.
+    const wrap = el("div", "mrow thinkrow");
+    wrap.dataset.liveThink = "1";
     const acc = el("div", "think-acc");
-    const btn = el("button", "think-btn", "Thought for a moment ▾");
+    const btn = el("button", "think-btn");
+    btn.appendChild(icon("chevron-right", 14));
+    const lbl = el("span", "", "Thinking");
+    btn.appendChild(lbl);
+    btn.setAttribute("aria-expanded", "true");
     const txt = el("div", "think-txt");
     btn.onclick = () => {
       const hidden = txt.classList.toggle("hidden");
-      btn.textContent = hidden ? "Thinking ▸" : "Thinking ▾";
+      btn.setAttribute("aria-expanded", hidden ? "false" : "true");
+      lbl.textContent = hidden ? "Thought for a moment" : "Thinking";
     };
     acc.append(btn, txt);
-    $("messages").appendChild(acc);
+    wrap.appendChild(acc);
+    $("messages").appendChild(wrap);
     S.liveThink = txt;
+    S.liveThinkRow = wrap;
     S.liveThinkText = "";
     return txt;
+  }
+
+  /** Retire the live think block: anchor it to its persisted seq, or drop it. */
+  function settleLiveThink(thinkSeq) {
+    const wrap = S.liveThinkRow;
+    const btn = wrap && wrap.querySelector(".think-btn");
+    const lbl = btn && btn.querySelector("span");
+    if (wrap) {
+      if (thinkSeq && !S.nodes.has(thinkSeq)) {
+        wrap.dataset.seq = String(thinkSeq);
+        delete wrap.dataset.liveThink;
+        S.nodes.set(thinkSeq, {
+          el: wrap,
+          key: "live-think-" + thinkSeq,
+          row: { seq: thinkSeq, role: "think", text: S.liveThinkText },
+        });
+      } else if (!thinkSeq) {
+        wrap.remove();
+      }
+      // collapse: the settled transcript shows a one-line "Thought process"
+      if (S.liveThink) S.liveThink.classList.add("hidden");
+      if (btn) {
+        btn.setAttribute("aria-expanded", "false");
+        if (lbl) lbl.textContent = "Thought process";
+      }
+    }
+    S.liveThink = null;
+    S.liveThinkRow = null;
+    S.liveThinkText = "";
   }
 
   function leaveWelcome() {
@@ -587,7 +843,6 @@
 
   function onAgentEvent(ev) {
     if (!ev || !ev.type) return;
-    S.stick = nearBottom();
     switch (ev.type) {
       case "user":
         leaveWelcome();
@@ -610,7 +865,7 @@
         if (S.liveBubble && S.liveText) {
           const row = S.liveBubble.closest(".mrow");
           if (row) {
-            row.dataset.live = "";
+            delete row.dataset.live;
             if (ev.seq) row.dataset.seq = String(ev.seq);
             S.liveBubble.innerHTML = md(S.liveText);
             if (ev.seq && !S.nodes.has(ev.seq)) {
@@ -618,32 +873,36 @@
               addHoverBar(row, ev.seq, "assistant", S.liveText);
             }
           }
+        } else if (S.liveBubble) {
+          // The step produced only tool calls (no text): drop the empty bubble
+          // rather than leaving a blank gap in the transcript.
+          const row = S.liveBubble.closest(".mrow");
+          if (row) row.remove();
         }
-        if (S.liveThink) {
-          S.liveThink.classList.add("hidden");
-          S.liveThink.previousSibling.textContent = "Thought process ▸";
-        }
+        settleLiveThink(ev.thinkSeq);
+        // The assistant row lands BEFORE nothing else: keep the persisted
+        // order stable — a live tool card already appended stays below it.
         S.liveBubble = null; S.liveText = "";
-        S.liveThink = null; S.liveThinkText = "";
         break;
       case "tool_start":
         setSessionRunning(S.sid, true);
         upsertActRow({ id: String(ev.id), name: ev.name, args: ev.args, running: true });
-        if (S.stick) scrollBottom();
+        afterContentChange();
         break;
       case "tool_output": {
+        // Never force the body open here: a settled/folded row stays folded and
+        // only a row the user has not collapsed opens while it runs.
         const c = S.cards.get(String(ev.id));
         if (c) {
           c.outText = (c.outText || "") + (ev.delta || "");
-          if (!c.open) setActOpen(c, true);
-          c.outPre.textContent = c.outText;
+          if (c.outPre) c.outPre.textContent = c.outText;
         }
         break;
       }
       case "tool_end":
         upsertActRow({ id: String(ev.id), name: ev.name, args: ev.args, output: ev.output ?? "", ok: ev.ok !== false, running: false });
         scheduleRefreshWorkspace();
-        if (S.stick) scrollBottom();
+        afterContentChange();
         break;
       case "steered":
         leaveWelcome();
@@ -655,11 +914,9 @@
       case "retry":
         addNotice(`${ev.error || ""} (attempt ${ev.attempt}, retry in ${Math.round((ev.delay_ms || 0)/1000)}s)`, "retry");
         break;
-      case "child_tool": {
-        const mark = ev.done ? (ev.ok === false ? "✕" : "✓") : "…";
-        addNotice(`${ev.session || "subagent"} · subagent tool ${ev.name || "tool"} ${mark}`, "subagent");
+      case "child_tool":
+        upsertSubagentRow(ev);
         break;
-      }
       case "usage":
         refreshStatus();
         break;
@@ -667,19 +924,62 @@
         // Keep S.running until the daemon's session.running=false arrives (a
         // queued turn or steered continuation may start immediately after).
         if (S.liveBubble) S.liveBubble.innerHTML = md(S.liveText);
-        S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
+        settleLiveThink(0);
+        S.liveBubble = null; S.liveText = "";
         scheduleRefresh();
         break;
     }
   }
 
-  // Codex-style compact activity row: "Edited hero.tsx ✓", expandable for diff/output
+  // Child tool events are grouped into ONE collapsible subagent row per child
+  // session instead of a notice card per event.
+  function upsertSubagentRow(ev) {
+    leaveWelcome();
+    const key = ev.session || "subagent";
+    let g = S.subGroups.get(key);
+    if (!g) {
+      const root = el("div", "act-row sub-row");
+      const head = el("div", "act-head");
+      head.appendChild(icon("branch", 16));
+      const lbl = el("span", "act-label");
+      const det = el("span", "act-detail-inline", key);
+      const chev = icon("chevron-right", 14);
+      head.append(lbl, det, chev);
+      const body = el("div", "act-body hidden");
+      root.append(head, body);
+      $("messages").appendChild(root);
+      g = { root, head, body, lbl, chev, count: 0, open: false };
+      S.subGroups.set(key, g);
+      head.onclick = () => {
+        g.open = !g.open;
+        body.classList.toggle("hidden", !g.open);
+        chev.style.transform = g.open ? "rotate(90deg)" : "";
+      };
+      kbdClick(head, "button");
+      head.setAttribute("aria-expanded", "false");
+    }
+    const row = el("div", "act-row" + (ev.done ? (ev.ok === false ? " err" : "") : " run"));
+    const rhead = el("div", "act-head");
+    const rlbl = el("span", "act-label", ev.name || "tool");
+    const rcheck = el("span", "act-check");
+    rcheck.appendChild(icon(ev.done ? (ev.ok === false ? "x-circle" : "check") : "dot", 14));
+    rhead.append(rlbl, rcheck);
+    row.appendChild(rhead);
+    g.body.appendChild(row);
+    g.count++;
+    g.lbl.textContent = `Subagent · ${g.count} tool${g.count === 1 ? "" : "s"}`;
+    g.det.textContent = key;
+    afterContentChange();
+  }
+
+  // ---- Activity rows -------------------------------------------------------------
+
   function activitySummary(name, args, out) {
     const a = safeParse(args);
     const fname = a?.path || a?.file || a?.file_path || "";
     const base = fname ? String(fname).split("/").pop() : "";
     let verb = name || "tool";
-    if (name === "edit" || name === "write" || name === "patch") verb = name === "write" ? "Edited" : "Edited";
+    if (name === "edit" || name === "write" || name === "patch") verb = "Edited";
     else if (name === "read") verb = "Read";
     else if (name === "exec" || name === "bash" || name === "shell" || name === "pty") verb = "Ran";
     else if (name === "grep" || name === "glob" || name === "search") verb = "Explored";
@@ -688,38 +988,62 @@
   }
   function safeParse(s) { try { return JSON.parse(s || "{}"); } catch { return null; } }
 
+  // One icon per tool family — no letter glyphs.
+  function toolIcon(name) {
+    const map = {
+      read: "file-text",
+      write: "file-pen",
+      edit: "file-pen",
+      patch: "file-pen",
+      exec: "terminal",
+      bash: "terminal",
+      shell: "terminal",
+      pty: "terminal",
+      grep: "folder-search",
+      glob: "folder-search",
+      search: "folder-search",
+      fetch: "globe",
+      web: "globe",
+      todo: "checklist",
+      question: "question",
+    };
+    return map[name] || "terminal";
+  }
+
   function upsertActRow(info) {
     leaveWelcome();
     let c = S.cards.get(info.id);
     if (!c) {
       const root = el("div", "act-row run");
       const head = el("div", "act-head");
-      const box = el("span", "act-box");
       const lbl = el("span", "act-label");
       const det = el("span", "act-detail-inline");
-      const check = el("span", "act-check", "✓");
-      head.append(box, lbl, det, check);
+      const check = el("span", "act-check");
+      check.appendChild(icon("dot", 14));
+      head.append(lbl, det, check);
       const body = el("div", "act-body hidden");
       root.append(head, body);
       $("messages").appendChild(root);
-      c = { root, head, box, lbl, det, check, body, open: false, id: info.id, name: info.name, args: info.args || "", outText: "", outPre: null };
+      // A running row opens; the position folds it back at will (userCollapsed).
+      const autoOpen = info.running && S.foldAll !== true;
+      c = { root, head, lbl, det, check, body, open: autoOpen, userCollapsed: !autoOpen, id: info.id, name: info.name, args: info.args || "", outText: "", outPre: null };
+      if (autoOpen) body.classList.remove("hidden");
       S.cards.set(info.id, c);
-      head.onclick = () => setActOpen(c, !c.open);
+      head.onclick = () => setActOpen(c, !c.open, true);
       kbdClick(head, "button");
-      head.setAttribute("aria-expanded", "false");
+      head.setAttribute("aria-expanded", autoOpen ? "true" : "false");
     }
     c.name = info.name;
     c.args = info.args ?? c.args;
     const a = safeParse(c.args) || {};
     const sum = activitySummary(info.name, c.args, info.output || "");
-    c.box.textContent = toolGlyph(info.name);
     c.lbl.textContent = sum.verb;
     c.det.textContent = sum.detail || shortStr(info.args || c.outText, 90);
 
     c.root.className = "act-row" + (info.running ? " run" : info.ok === false ? " err" : "");
-    c.check.textContent = info.running ? "…" : info.ok === false ? "✕" : "✓";
+    const ic = c.check.firstChild;
+    ic.setAttribute("href", "#i-" + (info.running ? "dot" : info.ok === false ? "x-circle" : "check"));
 
-    // Render body: inline diff preview for edit tools when diff/patch is in args, else args + output
     renderActBody(c, a, info.output);
   }
 
@@ -731,25 +1055,41 @@
       c.body.appendChild(makeDiffFromStrings(oldStr, newStr));
     } else if (typeof a.patch === "string" || typeof a.diff === "string") {
       c.body.appendChild(makeUnifiedDiffLines(a.patch || a.diff));
-    } else {
-      if (c.args) {
-        const pre = el("pre", "", prettyArgs(c.args));
-        c.body.appendChild(pre);
-      }
+    } else if (c.args) {
+      c.body.appendChild(el("pre", "", prettyArgs(c.args)));
     }
     if (output !== undefined) c.outText = output;
-    c.outPre = el("pre", "", c.outText || (c.args ? "" : ""));
-    if (c.outText) c.body.appendChild(c.outPre);
+    c.outPre = c.outText ? el("pre", "", c.outText) : null;
+    if (c.outPre) c.body.appendChild(c.outPre);
   }
 
-  function toolGlyph(n) {
-    const map = { read: "R", write: "W", edit: "E", exec: "›", bash: "›", shell: "›", grep: "/", glob: "/", fetch: "↗", todo: "☑", question: "?" };
-    return map[n] || "›";
-  }
-
-  function setActOpen(c, open) {
+  function setActOpen(c, open, byUser) {
     c.open = open;
+    if (byUser) c.userCollapsed = !open;
     c.body.classList.toggle("hidden", !open);
+    c.head.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function toggleFoldAll() {
+    const rows = [...document.querySelectorAll("#messages .act-row")];
+    const thinks = [...document.querySelectorAll("#messages .think-acc")];
+    const openNow = rows.some((r) => !r.querySelector(".act-body").classList.contains("hidden"));
+    const fold = openNow;
+    S.foldAll = fold;
+    for (const r of rows) {
+      const c = [...S.cards.values()].find((x) => x.root === r);
+      const body = r.querySelector(".act-body");
+      body.classList.toggle("hidden", fold);
+      r.querySelector(".act-head")?.setAttribute("aria-expanded", fold ? "false" : "true");
+      if (c) { c.open = !fold; c.userCollapsed = fold; }
+    }
+    for (const t of thinks) {
+      const body = t.querySelector(".think-txt");
+      const btn = t.querySelector(".think-btn");
+      if (body) body.classList.toggle("hidden", fold);
+      if (btn) btn.setAttribute("aria-expanded", fold ? "false" : "true");
+    }
+    $("foldAllLabel").textContent = fold ? "Expand all" : "Fold all";
   }
 
   function makeUnifiedDiffLines(text) {
@@ -769,7 +1109,6 @@
     const oldLines = oldStr.split("\n");
     const newLines = newStr.split("\n");
     const out = [];
-    // simple LCS-free display: show removed block then added block
     oldLines.forEach((l) => out.push({ cls: "del", text: "-" + l }));
     newLines.forEach((l) => out.push({ cls: "add", text: "+" + l }));
     const box = el("div", "diff-block");
@@ -788,7 +1127,6 @@
   function prettyArgs(s) {
     try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return String(s || ""); }
   }
-
   // ---- Transcript loading --------------------------------------------------------
 
   let refTimer = null;
@@ -806,21 +1144,40 @@
     $("messages").innerHTML = "";
     S.nodes.clear();
     S.cards.clear();
-    S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkText = "";
+    S.subGroups.clear();
+    S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkRow = null; S.liveThinkText = "";
     S.selected.clear();
+    S.foldAll = null;
+    S.oldestSeq = 0;
+    S.hasMore = false;
+    $("foldAllLabel").textContent = "Fold all";
     updateSelPill();
+    updateJumpLatest();
   }
 
   async function refreshTranscript() {
     if (!S.sid) return;
     const sid = S.sid;
+    // The page is capped (500); rows the user paged in with "Show earlier" are
+    // older than the page's first seq and must survive the refresh — a fixed
+    // newest-N window used to delete them and shrink oldestSeq back.
     try {
-      const data = await rpc("sessions.transcript", { id: sid, limit: 200, includeHidden: true });
+      const data = await rpc("sessions.transcript", { id: sid, limit: 500, includeHidden: true });
       if (sid !== S.sid) return;
-      S.oldestSeq = data.oldestSeq;
-      S.hasMore = data.hasMore;
-      $("olderWrap").classList.toggle("hidden", !data.hasMore);
-      renderRows(data.messages || [], false);
+      const list = data.messages || [];
+      const pageOldest = list.length ? list[0].seq : 0;
+      const merged = [...list];
+      if (pageOldest > 0 && S.nodes.size) {
+        for (const [seq, rec] of S.nodes) {
+          if (seq > 0 && seq < pageOldest) merged.push(rec.row);
+        }
+        merged.sort((a, b) => a.seq - b.seq);
+      }
+      const pagedPast = pageOldest > 0 && merged.length > list.length;
+      S.oldestSeq = pagedPast ? merged[0].seq : data.oldestSeq;
+      S.hasMore = pagedPast ? S.hasMore || data.hasMore : data.hasMore;
+      $("olderWrap").classList.toggle("hidden", !S.hasMore);
+      renderRows(merged, false);
     } catch (e) { console.error(e); }
   }
 
@@ -858,12 +1215,17 @@
       let rec = S.nodes.get(m.seq);
       if (rec && rec.key !== key) {
         const next = buildMsgRow(m);
-        rec.el.replaceWith(next);
-        S.nodes.set(m.seq, { el: next, key, row: m });
-        rec = S.nodes.get(m.seq);
-        next.classList.toggle("selected", S.selected.has(m.seq));
+        if (next) {
+          rec.el.replaceWith(next);
+          S.nodes.set(m.seq, { el: next, key, row: m });
+          next.classList.toggle("selected", S.selected.has(m.seq));
+        } else {
+          rec.el.remove();
+          S.nodes.delete(m.seq);
+        }
       } else if (!rec) {
         const node = buildMsgRow(m);
+        if (!node) continue;
         rec = { el: node, key, row: m };
         S.nodes.set(m.seq, rec);
         if (!prepend) {
@@ -883,10 +1245,12 @@
       }
     }
     if (list.length && S.sid) {
-        // Only hide welcome if this session actually has messages
+      // Only hide welcome if this session actually has messages
       $("welcome").classList.add("hidden");
       moveComposerToDock();
     }
+    updateContinueButtons();
+    afterContentChange();
   }
 
   function consumeOptimistic(text) {
@@ -898,16 +1262,24 @@
   function insertPersisted(m) {
     if (S.nodes.has(m.seq)) return;
     const node = buildMsgRow(m);
+    if (!node) return;
     S.nodes.set(m.seq, { el: node, key: JSON.stringify(m), row: m });
     const before = [...$("messages").children].find((ch) => ch.classList.contains("act-row") || (ch.dataset?.seq && Number(ch.dataset.seq) > m.seq) || ch.dataset?.live === "1");
     if (before) $("messages").insertBefore(node, before);
     else $("messages").appendChild(node);
     leaveWelcome();
-    if (S.stick) scrollBottom();
+    afterContentChange();
+  }
+
+  // An assistant row with no prose is just the tool-call carrier: the tool rows
+  // that follow already show its calls. Rendering it produces a blank block.
+  function isToolCallOnly(m) {
+    return m.role === "assistant" && !m.text && !(m.media && m.media.length) && m.calls && m.calls.length;
   }
 
   function buildMsgRow(m) {
-    const wrap = el("div", "mrow " + (m.role === "user" ? "user" : m.role === "tool" ? "toolrow" : "assistant"));
+    const cls = m.role === "user" ? "user" : m.role === "tool" ? "toolrow" : m.role === "think" ? "thinkrow" : "assistant";
+    const wrap = el("div", "mrow " + cls);
     wrap.dataset.seq = String(m.seq);
 
     if (m.deleted) {
@@ -921,23 +1293,34 @@
     }
 
     if (m.role === "tool") {
-      wrap.className = "mrow toolrow";
       const a = safeParse(m.toolArgs || "{}") || {};
       const sum = activitySummary(m.toolName || "tool", m.toolArgs || "", m.text);
       const root = el("div", "act-row" + (m.failed ? " err" : ""));
       const head = el("div", "act-head");
-      head.append(el("span", "act-box", toolGlyph(m.toolName)), el("span", "act-label", sum.verb), el("span", "act-detail-inline", sum.detail || m.toolName || ""), el("span", "act-check", m.failed ? "✕" : "✓"));
+      const lbl = el("span", "act-label", sum.verb);
+      const det = el("span", "act-detail-inline", sum.detail || m.toolName || "tool");
+      const meta = el("span", "act-meta");
+      const outChars = (m.text || "").length;
+      if (outChars) meta.textContent = outChars > 999 ? `${(outChars / 1000).toFixed(1)}k` : String(outChars);
+      const check = el("span", "act-check");
+      check.appendChild(icon(m.failed ? "x-circle" : "check", 14));
+      head.append(lbl, det, meta, check);
       const body = el("div", "act-body hidden");
       const oldStr = a.oldString ?? a.old_str;
       const newStr = a.newString ?? a.new_str;
       if (oldStr !== undefined && newStr !== undefined) body.appendChild(makeDiffFromStrings(String(oldStr), String(newStr)));
       else if (m.toolArgs) body.appendChild(el("pre", "", prettyArgs(m.toolArgs)));
       body.appendChild(el("pre", "", m.text || "(empty)"));
-      head.onclick = () => body.classList.toggle("hidden");
+      head.onclick = () => {
+        const hidden = body.classList.toggle("hidden");
+        head.setAttribute("aria-expanded", hidden ? "false" : "true");
+      };
       kbdClick(head, "button");
+      head.setAttribute("aria-expanded", "false");
       root.append(head, body);
       wrap.appendChild(root);
       wrap.dataset.mseq = String(m.seq);
+      addHoverBar(wrap, m.seq, "tool", m.text || "");
       return wrap;
     }
 
@@ -951,13 +1334,16 @@
 
     // Stored reasoning row: a collapsed thought block, not a second answer.
     if (m.role === "think") {
-      wrap.className = "mrow assistant";
+      wrap.className = "mrow thinkrow";
       const acc = el("div", "think-acc");
-      const btn = el("button", "think-btn", "Thought process ▸");
+      const btn = el("button", "think-btn");
+      btn.appendChild(icon("chevron-right", 14));
+      btn.appendChild(el("span", "", "Thought process"));
       const txt = el("div", "think-txt hidden", m.text || "");
+      btn.setAttribute("aria-expanded", "false");
       btn.onclick = () => {
         const hidden = txt.classList.toggle("hidden");
-        btn.textContent = hidden ? "Thought process ▸" : "Thought process ▾";
+        btn.setAttribute("aria-expanded", hidden ? "false" : "true");
       };
       acc.append(btn, txt);
       wrap.appendChild(acc);
@@ -965,16 +1351,44 @@
       return wrap;
     }
 
+    // Assistant with no prose (tool-call carrier): skip the blank row — the
+    // tool rows below it already carry its calls.
+    if (isToolCallOnly(m)) return null;
+
     // Assistant
     const body = el("div", "md");
     body.innerHTML = md(m.text || "");
     wrap.appendChild(body);
-    if (m.calls?.length && !m.text) {
-      // Tool-call marker on assistant row is rendered by the following tool rows
-    }
     addMedia(wrap, m.media);
     addHoverBar(wrap, m.seq, "assistant", m.text || "");
     return wrap;
+  }
+
+  // A stopped/empty last assistant row can be resumed with /continue.
+  function updateContinueButtons() {
+    document.querySelectorAll("#messages .continue-btn").forEach((n) => n.remove());
+    if (S.running) return;
+    const rows = [...document.querySelectorAll("#messages .mrow.assistant")];
+    const last = rows[rows.length - 1];
+    if (!last) return;
+    const mdNode = last.querySelector(".md");
+    const empty = !mdNode || !mdNode.textContent.trim();
+    const errored = last.classList.contains("err");
+    if (!empty && !errored) return;
+    last.appendChild(makeContinueButton());
+  }
+  function makeContinueButton() {
+    const b = el("button", "continue-btn");
+    b.appendChild(icon("chevron-right", 14));
+    b.appendChild(el("span", "", "Continue"));
+    b.title = "Send /continue to resume this turn";
+    b.onclick = () => askContinue();
+    return b;
+  }
+  function askContinue() {
+    if (S.running) return;
+    input.value = "/continue";
+    submitInput();
   }
 
   function addMedia(wrap, media) {
@@ -1003,7 +1417,7 @@
   function addHoverBar(wrap, seq, role, text) {
     const bar = el("div", "hover-bar");
     const chip = el("span", "seq-chip", `[${seq}]`);
-    chip.title = "Click to select for context edits";
+    chip.title = "Select for context edits";
     chip.setAttribute("role", "button");
     chip.setAttribute("aria-label", `Select message ${seq} for context edits`);
     kbdClick(chip, "button");
@@ -1013,26 +1427,24 @@
       updateSelPill();
     };
     bar.appendChild(chip);
-    const mk = (label, fn) => {
-      const b = el("button", "", label);
+    const mk = (iconName, title, fn) => {
+      const b = iconBtn(iconName, title);
       b.onclick = (e) => { e.stopPropagation(); fn(); };
       bar.appendChild(b);
     };
-    mk("Copy", () => { navigator.clipboard?.writeText(text || ""); toast("Copied"); });
-    mk("Hide", () => contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [seq] }] }));
+    mk("file-text", "Copy", () => { navigator.clipboard?.writeText(text || ""); toast("Copied"); });
+    mk("x-circle", "Hide from model", () => contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [seq] }] }));
     if (role === "user" || role === "assistant") {
-      mk("Edit", () => inlineEdit(wrap, seq, text));
-      mk("Fork", async () => { const f = await rpc("sessions.fork", { id: S.sid, uptoSeq: seq }); openSession(f.id); });
+      mk("pencil", "Edit", () => inlineEdit(wrap, seq, text));
+      mk("branch", "Fork from here", async () => { const f = await rpc("sessions.fork", { id: S.sid, uptoSeq: seq }); openSession(f.id); });
     }
     wrap.appendChild(bar);
   }
 
   function inlineEdit(wrap, seq, text) {
-    if (wrap.querySelector(".notice-card")) return;
-    const c = el("div", "notice-card");
-    c.style.cssText = "margin-top:8px;width:100%";
-    const ta = el("textarea", "mcard-search");
-    ta.style.cssText = "margin:0 0 8px;width:100%;min-height:110px;font-family:var(--font-mono)";
+    if (wrap.querySelector(".inline-edit")) return;
+    const c = el("div", "inline-edit");
+    const ta = el("textarea");
     ta.value = text || "";
     const row = el("div", "mbtn-row");
     const save = el("button", "mbtn primary", "Save edit");
@@ -1042,6 +1454,7 @@
     row.append(save, cancel);
     c.append(ta, row);
     wrap.appendChild(c);
+    ta.focus();
   }
 
   // Shared error-aware wrapper for context surgery (a refused op must surface,
@@ -1085,18 +1498,11 @@
     S.hasMore = data.hasMore;
     $("olderWrap").classList.toggle("hidden", !data.hasMore);
     renderRows(data.messages || [], true);
+    // Prepending older rows is not new content: hold the viewport where it was.
+    S.programmatic = true;
     sc.scrollTop = sc.scrollHeight - h;
+    requestAnimationFrame(() => { S.programmatic = false; });
   };
-
-  $("scrollArea").addEventListener("scroll", () => {
-    S.stick = nearBottom();
-  });
-  function scrollBottom(force) {
-    if (!force && !S.stick) return;
-    const sc = $("scrollArea");
-    sc.scrollTop = sc.scrollHeight;
-    S.stick = true;
-  }
 
   // ---- Status & running indicator ----------------------------------------------
 
@@ -1109,19 +1515,25 @@
       // The server's status is the authority on running state.
       setSessionRunning(sid, !!st.running, currentRunState().queued || 0);
       S.steers = st.steers || [];
+      S.todos = st.todos || [];
       updateRunningUI();
       renderSteers();
-      const u = st.usage;
-      if (u) {
-        if (S.info && S.info.model !== u.model) S.info.model = u.model;
-        $("btnModelChip").textContent = u.model || "model";
-        const pct = Math.round((u.ratio || 0) * 100);
-        $("ctxUsageText").textContent = `${pct}% context`;
-        const eff = u.reasoningEffort || "";
-        $("btnEffortChip").textContent = effortLabel(eff);
-      }
-      if (S.panelOpen && S.panelTab === "activity") renderPanel();
+      applyUsage(st.usage);
+      if (S.panelOpen && S.panelTab === "context") renderPanel();
     } catch {}
+  }
+
+  function applyUsage(u) {
+    if (!u) return;
+    S.usage = u;
+    if (S.info && S.info.model !== u.model) S.info.model = u.model;
+    $("btnModelLabel").textContent = u.model || "model";
+    const pct = Math.round((u.ratio || 0) * 100);
+    const ctx = $("ctxUsageText");
+    ctx.textContent = `${pct}% context`;
+    ctx.title = `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} tokens`
+      + (u.prompt ? ` · in ${u.prompt} / out ${u.completion}` : "");
+    if (!S.pendingEffort) $("btnEffortLabel").textContent = effortLabel(u.reasoningEffort || "");
   }
 
   function effortLabel(eff) {
@@ -1130,40 +1542,78 @@
     return map[eff] || eff;
   }
 
+  // While a turn runs the effort chip stays usable and stages the change for
+  // the next turn (applied on turn end) — TUI parity.
+  function applyPendingEffort() {
+    const eff = S.pendingEffort;
+    if (!eff || S.running) return;
+    S.pendingEffort = null;
+    $("btnEffortLabel").textContent = effortLabel(eff);
+    const sid = S.sid;
+    if (!sid) return;
+    rpc("command.run", { sessionId: sid, input: `/thinking ${eff}` }).catch(() => {});
+  }
+
   function updateRunningUI() {
     const running = !!S.running;
     $("btnStop").classList.toggle("hidden", !running);
     $("btnSend").classList.remove("hidden");
-    $("btnSend").classList.toggle("running-send", running);
-    $("workingRow").classList.toggle("hidden", !running);
-    $("workingText").textContent = S.queued > 0 ? `Working… (${S.queued} queued)` : "Working…";
-    $("btnSend").title = running
-      ? (S.queueMode ? "Queue message after current turn" : "Steer into running turn")
-      : "Send";
+    const send = $("btnSend");
+    if (running) {
+      // Stop is the only filled circle while running; Send is demoted to the
+      // mode chip it actually acts as (Queue / Steer).
+      send.className = "cc-chip cc-toggle on";
+      send.textContent = S.queueMode ? "Queue" : "Steer";
+      send.title = S.queueMode ? "Queue message after current turn" : "Steer into running turn";
+    } else {
+      send.className = "send-btn";
+      send.textContent = "";
+      send.appendChild(icon("arrow-up", 18));
+      send.title = "Send";
+    }
+    $("workingRow").classList.toggle("hidden", !running && S.steers.length === 0);
+    const queued = S.steers.length || S.queued;
+    $("workingText").textContent = running
+      ? (queued > 0 ? `Working… · ${queued} queued` : "Working…")
+      : "Idle";
     $("btnPermChip").classList.toggle("hidden", !running);
     $("permChipLabel").textContent = S.queueMode ? "Queue next" : "Steer now";
-    $("btnPermChip").classList.toggle("active", !S.queueMode);
-    $("btnEffortChip").disabled = running;
+    $("btnPermChip").classList.toggle("on", !S.queueMode);
     $("btnEffortChip").title = running ? "Applies after the current turn" : "Reasoning effort";
+    $("btnEffortLabel").textContent = effortLabel(S.pendingEffort || S.usage?.reasoningEffort || "");
+    updateContinueButtons();
   }
 
+  // The steer queue IS the pending-message list; withdraw is LIFO server-side
+  // (TurnOwner.withdrawSteer pops the back), so only the newest chip can come
+  // back into the input — the older ones are shown but disabled.
   function renderSteers() {
     const box = $("steerChips");
     box.innerHTML = "";
-    S.steers.forEach((s) => {
+    const list = S.steers || [];
+    list.forEach((s, i) => {
       const full = String(s ?? "");
-      const c = el("span", "steer-chip", "Steer: " + shortStr(full, 38));
-      c.title = full;
-      c.onclick = async () => {
-        const r = await rpc("turn.withdraw", { sessionId: S.sid });
-        if (!r?.text) return;
-        // Do not clobber text the user is typing: append instead of replace.
-        if (!input.value) input.value = r.text;
-        else input.value = input.value + " " + r.text;
-        autoGrow();
-      };
+      const last = i === list.length - 1;
+      const c = el("button", "steer-chip");
+      c.appendChild(icon("undo", 14));
+      c.appendChild(el("span", "", shortStr(full, 40)));
+      c.title = last ? full + " — click to withdraw into the input" : full + " (only the newest can be withdrawn)";
+      c.disabled = !last;
+      c.onclick = () => withdrawLastSteer();
       box.appendChild(c);
     });
+    $("workingRow").classList.toggle("hidden", !S.running && !list.length);
+  }
+
+  async function withdrawLastSteer() {
+    if (!S.sid || !S.steers.length) return;
+    const r = await rpc("turn.withdraw", { sessionId: S.sid });
+    if (!r?.text) return;
+    // Do not clobber text the user is typing: append instead of replace.
+    if (!input.value) input.value = r.text;
+    else input.value = input.value + " " + r.text;
+    autoGrow();
+    input.focus();
   }
 
   // ---- Sending -------------------------------------------------------------------
@@ -1192,8 +1642,7 @@
       input.value = "";
       autoGrow();
       // `/help`, `/version`, `/mcp`, `/plugin`, `/upgrade`, `/reload` answer
-      // without a session (and without a trailing argument). Do not mint a
-      // session just to print help on the welcome screen.
+      // without a session (and without a trailing argument).
       const word = cmdText.split(/\s+/)[0].toLowerCase();
       const bare = !cmdText.split(/\s+/)[1];
       if (!S.sid && bare && STATELESS_SLASH.has(word)) {
@@ -1216,10 +1665,12 @@
     if (S.running && !S.queueMode && !hasAtt && S.sid) {
       const r = await rpc("turn.steer", { sessionId: S.sid, text: sendText });
       if (!r.ok) await rpc("turn.send", { sessionId: S.sid, text: sendText });
+      setFollowOn(true);
       return;
     }
 
     leaveWelcome();
+    setFollowOn(false);
     if (!S.sid) {
       const cwd = S.info?.cwd;
       try {
@@ -1259,7 +1710,7 @@
       input.value = sendText;
       autoGrow();
     }
-    scrollBottom(true);
+    scrollToBottom();
   }
 
   // Temp seq for optimistic user bubbles (negative so they never collide with real [N])
@@ -1289,6 +1740,14 @@
     } catch (e) { toast(e.message); }
   }
 
+  // `/theme` from the gateway maps onto the web UI's local palette only — it
+  // never writes the TUI config theme (the server applies it per-session).
+  const THEME_MAP = { light: "light", default: "dark", mono: "dark", dracula: "charcoal", nord: "charcoal", everforest: "warm" };
+  function mapThemeName(name) {
+    if (S.themes[name] && !THEME_MAP[name]) return name;
+    return THEME_MAP[name] || (S.themes[name] ? name : "dark");
+  }
+
   function showCommandResult(res) {
     if (!res) return;
     if (res.refused) { toast(res.output || "refused"); return; }
@@ -1297,10 +1756,7 @@
     if (res.picker === "themes") return openAppearanceModal();
     if (res.picker === "sessions") return openSearchModal();
     if (res.theme) {
-      // Map built-in or TUI theme name onto UI palette (the gateway UI keeps its
-      // own palette; this maps a /theme result back onto it).
-      const map = { light: "light", default: "dark", mono: "dark", dracula: "charcoal", nord: "charcoal", everforest: "dark" };
-      setUITheme(map[res.theme] || "dark");
+      setUITheme(mapThemeName(res.theme));
       toast(`Theme: ${res.theme}`);
       return;
     }
@@ -1319,8 +1775,15 @@
     c.appendChild(el("div", "notice-title", label || "command"));
     const pre = el("pre", "notice-pre", text);
     c.appendChild(pre);
+    if (isError) {
+      const acts = el("div", "notice-acts");
+      const cont = makeContinueButton();
+      cont.classList.remove("continue-btn");
+      acts.appendChild(cont);
+      c.appendChild(acts);
+    }
     $("messages").appendChild(c);
-    if (S.stick) scrollBottom();
+    afterContentChange();
   }
 
   $("btnSend").onclick = submitInput;
@@ -1340,13 +1803,20 @@
       title: "Reasoning effort",
       subtitle: "Sets how much the model thinks before answering",
       placeholder: "Search effort…",
-      items: efforts.map((e) => ({ id: e, label: effortLabel(e), sub: e === "default" ? "Provider default" : e, badge: effortLabel(e) === $("btnEffortChip").textContent ? "current" : undefined })),
+      items: efforts.map((e) => ({ id: e, label: effortLabel(e), sub: e === "default" ? "Provider default" : e, badge: effortLabel(e) === $("btnEffortLabel").textContent.trim() ? "current" : undefined })),
       onPick: async (item) => {
+        if (S.running) {
+          // Staged for the next turn instead of being disabled mid-turn.
+          S.pendingEffort = item.id;
+          $("btnEffortLabel").textContent = effortLabel(item.id) + " (next turn)";
+          toast(`Reasoning effort for next turn: ${effortLabel(item.id)}`);
+          return;
+        }
         if (!S.sid) await ensureSession();
         if (!S.sid) return;
         const r = await rpc("command.run", { sessionId: S.sid, input: `/thinking ${item.id}` });
-        $("btnEffortChip").textContent = effortLabel(item.id);
-        toast(r.output || `Reasoning effort: ${item.label}`);
+        $("btnEffortLabel").textContent = effortLabel(item.id);
+        toast(r.output || `Reasoning effort: ${effortLabel(item.id)}`);
       },
     });
   };
@@ -1369,7 +1839,7 @@
     S.attachments.forEach((a, i) => {
       const d = el("div", "att-item");
       const im = el("img"); im.src = `data:${a.mimeType};base64,${a.data}`;
-      const x = el("button", "", "×");
+      const x = iconBtn("x", "Remove attachment");
       x.onclick = () => { S.attachments.splice(i, 1); renderAttachments(); };
       d.append(im, x);
       b.appendChild(d);
@@ -1390,6 +1860,7 @@
       if (e.key === "Enter" && S.mentionItems.length) { e.preventDefault(); chooseMention(S.mentionItems[S.mentionSel]); return; }
       if (e.key === "Escape") { e.preventDefault(); $("mentionMenu").classList.add("hidden"); return; }
     }
+    if ((e.metaKey || e.ctrlKey) && e.key === "ArrowUp") { e.preventDefault(); withdrawLastSteer(); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitInput(); }
     else if (e.key === "Escape" && S.running) { e.preventDefault(); rpc("turn.abort", { sessionId: S.sid }); }
   });
@@ -1400,6 +1871,10 @@
   });
 
   function hidePopups() { $("slashMenu").classList.add("hidden"); $("mentionMenu").classList.add("hidden"); }
+
+  async function loadCommands() {
+    try { S.commands = await rpc("command.list"); } catch {}
+  }
 
   async function updateComposerPopups() {
     const v = input.value;
@@ -1428,8 +1903,17 @@
     if (!v.startsWith("/") || /\n/.test(v)) { S.slashSeq++; $("slashMenu").classList.add("hidden"); return; }
     const seq = ++S.slashSeq;
     try {
-      const items = (await rpc("command.complete", { line: v })).slice(0, 40);
+      let items = null;
+      if (sid) items = (await rpc("command.complete", { line: v })).slice(0, 40);
       if (seq !== S.slashSeq) return;
+      if (!items) {
+        // Before any session exists, filter the cached command.list locally —
+        // the first-open slash menu used to have no data at all.
+        if (!S.commands) await loadCommands();
+        if (seq !== S.slashSeq) return;
+        const q = v.toLowerCase();
+        items = (S.commands || []).filter((c) => c.name.toLowerCase().startsWith(q)).slice(0, 40);
+      }
       S.slashItems = items;
       S.slashSel = 0;
       renderSlashMenu();
@@ -1482,9 +1966,15 @@
   }
   function chooseMention(f) {
     if (!S.mentionRange || !f) return;
+    // Recompute the range at insert time: the text may have changed since the
+    // popup was requested (a slower response must not splice at a stale offset).
+    const caret = input.selectionStart ?? S.mentionRange.end;
+    const m = /(?:^|\s)@([^\s]*)$/.exec(input.value.slice(0, caret));
+    const start = m ? caret - m[1].length - 1 : S.mentionRange.start;
+    const end = m ? caret : S.mentionRange.end;
     const insert = "@" + f.path + " ";
-    input.value = input.value.slice(0, S.mentionRange.start) + insert + input.value.slice(S.mentionRange.end);
-    const p = S.mentionRange.start + insert.length;
+    input.value = input.value.slice(0, start) + insert + input.value.slice(end);
+    const p = start + insert.length;
     input.setSelectionRange(p, p);
     $("mentionMenu").classList.add("hidden");
     input.focus();
@@ -1505,7 +1995,6 @@
           group: g.label,
           sub: o.value !== o.label ? o.value : undefined,
           badge: o.current ? "Current" : undefined,
-          accentBadge: o.current ? true : false,
           tags: [
             ...(o.reasoning ? ["reasoning"] : []),
             ...(o.vision ? ["vision"] : []),
@@ -1538,7 +2027,7 @@
     } catch (e) { toast(e.message); }
   }
 
-  // ---- Appearance modal (visual theme cards, ChatGPT / Claude Code style) -------
+  // ---- Appearance modal (built-in UI palettes + themes.catalog, local only) ------
 
   function openAppearanceModal() {
     S.modal = { kind: "appearance" };
@@ -1546,10 +2035,14 @@
     card.innerHTML = "";
     const h = el("div", "mcard-head");
     h.appendChild(el("div", "mcard-title", "Appearance"));
-    h.appendChild(el("div", "mcard-sub", "Click to apply"));
+    h.appendChild(el("div", "mcard-sub", "Click to apply · this browser only"));
     card.appendChild(h);
     const grid = el("div", "theme-grid");
-    for (const [key, th] of Object.entries(BUILTIN_UI_THEMES)) {
+    // The 4 built-in UI palettes always come first, then catalog themes.
+    const keys = [...Object.keys(BUILTIN_UI_THEMES), ...Object.keys(S.themes).filter((k) => !BUILTIN_UI_THEMES[k])];
+    for (const key of keys) {
+      const th = S.themes[key];
+      if (!th) continue;
       const t = el("div", "tcard" + (S.currentTheme === key ? " sel" : ""));
       const prev = el("div", "tpreview");
       prev.style.background = th.bg;
@@ -1557,7 +2050,7 @@
       const b2 = el("i"); b2.style.cssText = `height:7px;width:80%;background:${th.text3}`;
       const b3 = el("i"); b3.style.cssText = `height:7px;width:58%;background:${th.accent}`;
       prev.append(b1, b2, b3);
-      t.append(prev, el("div", "tname", th.label));
+      t.append(prev, el("div", "tname", th.label || key));
       t.onclick = () => {
         setUITheme(key);
         closeModal();
@@ -1566,6 +2059,15 @@
     }
     card.appendChild(grid);
     showModal();
+  }
+
+  function cycleTheme() {
+    const keys = Object.keys(S.themes);
+    if (!keys.length) return;
+    const i = keys.indexOf(S.currentTheme);
+    const next = keys[(i + 1) % keys.length];
+    setUITheme(next);
+    toast("Theme: " + (S.themes[next]?.label || next));
   }
 
   // ---- Search / all sessions modal ----------------------------------------------
@@ -1687,8 +2189,7 @@
     function choose(i) {
       // closeModal(true): skip the cancel callback. Calling closeModal() here
       // sent prompt.cancel right before prompt.answer, so the server deleted
-      // the prompt and the answer arrived with nothing to answer (every select
-      // wizard step resolved as cancelled).
+      // the prompt and the answer arrived with nothing to answer.
       const it = st.shown[i];
       if (it) { closeModal(true); opts.onPick(it); }
       else if (opts.onCustom && st.q.trim()) { const q = st.q.trim(); closeModal(true); opts.onCustom(q); }
@@ -1716,6 +2217,55 @@
       else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
     });
     setTimeout(() => search.focus(), 20);
+  }
+
+  // ---- Touch action sheet (replaces the hover-only row action overlay) -----------
+
+  function openSheet(title, items) {
+    S.modal = { kind: "sheet" };
+    const card = $("modalCard");
+    card.innerHTML = "";
+    const h = el("div", "mcard-head");
+    h.appendChild(el("div", "mcard-title", title));
+    const closeB = iconBtn("x", "Close");
+    closeB.onclick = () => closeModal();
+    h.appendChild(closeB);
+    card.appendChild(h);
+    const list = el("div", "sheet-list");
+    for (const it of items) {
+      const b = el("button", "sheet-item" + (it.danger ? " danger" : ""));
+      b.appendChild(icon(it.icon || "more", 16));
+      b.appendChild(el("span", "", it.label));
+      b.onclick = () => { closeModal(); it.onClick(); };
+      list.appendChild(b);
+    }
+    card.appendChild(list);
+    $("modalRoot").classList.add("sheet");
+    showModal();
+  }
+
+  function openShortcutsSheet() {
+    const rows = [
+      ["Cmd/Ctrl+K", "Search chats"],
+      ["Cmd/Ctrl+M", "Choose model"],
+      ["Cmd/Ctrl+B", "Toggle sidebar"],
+      ["Cmd/Ctrl+E", "Toggle side panel"],
+      ["Cmd/Ctrl+Shift+O or Alt+N", "New chat"],
+      ["Cmd/Ctrl+1…9", "Switch to nth chat"],
+      ["Cmd/Ctrl+Up / Down", "Previous / next chat"],
+      ["Cmd/Ctrl+T", "Expand / collapse all thinking and tool rows"],
+      ["Cmd/Ctrl+Up (in composer)", "Withdraw last queued message"],
+      ["Cmd/Ctrl+F", "Find in transcript"],
+      ["Cmd/Ctrl+Down or End", "Jump to latest"],
+      ["Cmd/Ctrl+Shift+D", "Open Changes panel"],
+      ["Cmd/Ctrl+G", "Cycle theme"],
+      ["Cmd/Ctrl+/", "This list"],
+    ];
+    openSheet("Keyboard shortcuts", rows.map(([keys, label]) => ({
+      icon: "terminal",
+      label: `${keys} — ${label}`,
+      onClick: () => {},
+    })));
   }
 
   // ---- Wizard (server PromptSession views) ----------------------------------------
@@ -1746,15 +2296,11 @@
       onPick: async (it) => {
         // Send the VALUE, never an index: the server indexes its current
         // (filtered) options, while `prompt.options` here is the original
-        // unfiltered list, so an index picked 2 commits a different row after
-        // filtering.
+        // unfiltered list.
         const res = await rpc("prompt.answer", { promptId: prompt.id, value: it.id });
         handleWizardResult(res);
       },
       onCustom: async (q) => {
-        // Custom text typed without a matching option: `value` alone only
-        // matches an existing option server-side; `custom: true` tells the
-        // server this is the typed answer.
         const res = await rpc("prompt.answer", {
           promptId: prompt.id,
           value: q,
@@ -1771,9 +2317,6 @@
 
   function openWizardText(prompt) {
     S.modal = { kind: "wizard", prompt };
-    // Unlike the select step, this modal has no custom openPickerModal; set
-    // the cancel hook here or Cancel/Esc on a text step only hides the modal
-    // and leaves the server PromptSession open forever.
     S.modalCancelFn = () => {
       rpc("prompt.cancel", { promptId: prompt.id }).catch(() => {});
     };
@@ -1851,8 +2394,7 @@
     const card = $("modalCard");
     card.innerHTML = "";
     const h = el("div", "mcard-head"); h.appendChild(el("div", "mcard-title", "Are you sure?"));
-    const p = el("div", "mcard-sub"); p.style.cssText = "padding:6px 20px 20px;font-size:14px";
-    p.textContent = msg;
+    const p = el("div", "mcard-body-text", msg);
     const f = el("div", "mcard-foot");
     const row = el("div", "mbtn-row");
     const no = el("button", "mbtn", "Cancel"); no.onclick = closeModal;
@@ -1893,6 +2435,7 @@
     S.modal = null;
     S.picker = null;
     $("modalCard").style.width = "";
+    $("modalRoot").classList.remove("sheet");
     $("modalRoot").classList.add("hidden");
     const back = modalReturnFocus;
     modalReturnFocus = null;
@@ -1912,22 +2455,24 @@
     }
   });
 
-  // ---- Right side panel: Codex Review (Changes diff) + Files + Activity ----------
+  // ---- Right side panel: Changes / Files / Context / Tasks / Plugins --------------
 
   function openPanel(tab) {
     S.panelOpen = true;
     S.panelTab = tab || S.panelTab || "changes";
     $("sidePanel").classList.remove("hidden");
+    document.body.classList.add("panel-open");
     renderPanel();
   }
   function closePanel() {
     S.panelOpen = false;
     $("sidePanel").classList.add("hidden");
+    document.body.classList.remove("panel-open");
   }
+  function togglePanel() { if (S.panelOpen) closePanel(); else openPanel(S.panelTab || "changes"); }
 
-  $("btnPanelToggle").onclick = () => { if (S.panelOpen) closePanel(); else openPanel("changes"); };
+  $("btnPanelToggle").onclick = togglePanel;
   $("btnDiffPill").onclick = () => openPanel("changes");
-  $("btnGitCommit").onclick = () => openPanel("changes");
   $("chipBranch").onclick = () => openPanel("changes");
 
   // Re-entrancy guard: renderPanel's "changes" tab refreshes the workspace,
@@ -1953,16 +2498,32 @@
     const tabs = $("panelTabs");
     tabs.innerHTML = "";
     const g = el("div", "ptab-group");
-    const defs = [["changes", "Changes"], ["files", "Files"], ["activity", "Session info"], ...(S.plugins?.length ? [["plugins", "Plugins"]] : [])];
+    const defs = [
+      ["changes", "Changes"],
+      ["files", "Files"],
+      ["context", "Context"],
+      ["tasks", "Tasks"],
+      ...(S.plugins?.length ? [["plugins", "Plugins"]] : []),
+    ];
     for (const [id, label] of defs) {
       const b = el("button", "ptab" + (S.panelTab === id ? " active" : ""), label);
+      if (id === "tasks" && openTodoCount() > 0) {
+        b.appendChild(el("span", "badge accent", String(openTodoCount())));
+      }
       b.onclick = () => openPanel(id);
       g.appendChild(b);
     }
     tabs.appendChild(g);
-    const close = el("button", "icon-btn", "✕");
+    // Context undo/redo are always visible in the tab strip, not buried.
+    const acts = el("div", "ptab-act-group");
+    const undoB = iconBtn("undo", "Undo context edit");
+    undoB.onclick = async () => { await contextRpc("context.undo", { sessionId: S.sid }); refreshTranscript(); if (S.panelOpen) renderPanel(); };
+    const redoB = iconBtn("redo", "Redo context edit");
+    redoB.onclick = async () => { await contextRpc("context.redo", { sessionId: S.sid }); refreshTranscript(); if (S.panelOpen) renderPanel(); };
+    const close = iconBtn("x", "Close panel");
     close.onclick = closePanel;
-    tabs.appendChild(close);
+    acts.append(undoB, redoB, close);
+    tabs.appendChild(acts);
 
     const body = $("panelContent");
     body.innerHTML = "";
@@ -2016,19 +2577,37 @@
     } else if (S.panelTab === "files") {
       const subCwd = S.info?.cwd || lastCwd();
       await renderFileTree(body, subCwd, "", 0);
-    } else if (S.panelTab === "activity") {
-      // No session yet (welcome screen): say so instead of calling status.get
-      // with a null session id.
+    } else if (S.panelTab === "context") {
       if (!sid) { body.appendChild(el("div", "empty-note", "No chat selected.")); return; }
+      // Usage block (usage.get was never called before).
+      let u = null;
+      try { u = await rpc("usage.get", { sessionId: sid }); } catch {}
+      if (S.sid !== sid) return;
+      if (u) {
+        body.appendChild(el("div", "panel-section-hdr", "Usage"));
+        const pct = Math.round((u.ratio || 0) * 100);
+        const bar = el("div", "usage-bar");
+        const fill = el("i"); fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+        bar.appendChild(fill);
+        body.appendChild(bar);
+        const rows = [
+          ["Context", `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} (${pct}%)`],
+          ["Last prompt", `${(u.last || 0).toLocaleString()}`],
+          ["Input / output", `${(u.prompt || 0).toLocaleString()} / ${(u.completion || 0).toLocaleString()}`],
+          ["Cached input", `${(u.cached || 0).toLocaleString()}`],
+          ["Model", `${u.model || ""} (${u.provider || ""})`],
+          ["Working directory", S.info?.cwd || ""],
+        ];
+        for (const [k, v] of rows) {
+          const r = el("div", "kv-row");
+          r.append(el("span", "", k), el("span", "", String(v)));
+          body.appendChild(r);
+        }
+      }
       const st = await rpc("status.get", { sessionId: sid });
       if (S.sid !== sid) return;
-      const u = st.usage || {};
+      body.appendChild(el("div", "panel-section-hdr", "Session"));
       const kv = [
-        ["Model", `${u.model || ""} (${u.provider || ""})`],
-        ["Context used", `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} tokens`],
-        ["Input / output tokens", `${u.prompt || 0} / ${u.completion || 0}`],
-        ["Cached input", `${u.cached || 0}`],
-        ["Working directory", S.info?.cwd || ""],
         ["Turn status", st.running ? "Running" : "Idle"],
         ["Context edits", `${st.opsCount || 0} ops · ${st.hiddenCount || 0} hidden`],
       ];
@@ -2037,8 +2616,17 @@
         r.append(el("span", "", k), el("span", "", String(v)));
         body.appendChild(r);
       }
-      const opsTitle = el("div", "mcard-group", "Context operations (/undo, /redo)");
-      body.appendChild(opsTitle);
+      const tools = el("div", "panel-acts");
+      const viewB = el("button", "mbtn", "View context");
+      viewB.title = "Preview visible nodes ([N] role preview) — /view";
+      viewB.onclick = () => executeSlash("/view");
+      const pruneB = el("button", "mbtn", "Prune");
+      pruneB.title = "Prune old context nodes — /prune";
+      pruneB.onclick = () => executeSlash("/prune");
+      tools.append(viewB, pruneB);
+      body.appendChild(tools);
+
+      body.appendChild(el("div", "panel-section-hdr", `Operations (${st.opsCount || 0})`));
       const ops = await rpc("context.ops", { sessionId: sid });
       if (S.sid !== sid) return;
       if (!ops.length) body.appendChild(el("div", "empty-note", "No context edits yet."));
@@ -2049,25 +2637,26 @@
           body.appendChild(r);
         }
       }
-      const btnRow = el("div", "mbtn-row"); btnRow.style.cssText = "padding:14px 16px";
-      const undoB = el("button", "mbtn", "Undo context edit"); undoB.onclick = () => contextRpc("context.undo", { sessionId: S.sid }).then(refreshTranscript);
-      const redoB = el("button", "mbtn", "Redo"); redoB.onclick = () => contextRpc("context.redo", { sessionId: S.sid }).then(refreshTranscript);
-      btnRow.append(undoB, redoB);
-      body.appendChild(btnRow);
-
-      // Todos list (also keep below plugins block)
-      const todoTitle = el("div", "mcard-group", "Tasks (todo)");
-      body.appendChild(todoTitle);
+    } else if (S.panelTab === "tasks") {
+      if (!sid) { body.appendChild(el("div", "empty-note", "No chat selected.")); return; }
+      const st = await rpc("status.get", { sessionId: sid });
+      if (S.sid !== sid) return;
       const todos = st.todos || [];
+      body.appendChild(el("div", "panel-section-hdr", `Tasks (${todos.filter((t) => t.status !== "done").length} open)`));
       if (!todos.length) body.appendChild(el("div", "empty-note", "No todos for this session."));
       for (const t of todos) {
         const r = el("div", "todo-item" + (t.status === "done" ? " done" : ""));
-        r.append(el("span", "", t.status === "done" ? "✓" : "○"), el("span", "", t.content));
+        r.appendChild(icon(t.status === "done" ? "check" : "circle", 14));
+        r.appendChild(el("span", "", t.content));
         body.appendChild(r);
       }
     } else if (S.panelTab === "plugins") {
       await renderPluginsPanel(body);
     }
+  }
+
+  function openTodoCount() {
+    return (S.todos || []).filter((t) => t.status !== "done").length;
   }
 
   async function renderFileTree(container, cwd, subdir, depth) {
@@ -2076,10 +2665,11 @@
     try { entries = await rpc("workspace.tree", { sessionId: S.sid, subdir }); } catch { return; }
     for (const e of entries) {
       const row = el("div", "mopt");
-      row.style.cssText = `padding-left:${16 + depth * 16}px`;
-      row.appendChild(el("span", "", e.dir ? "▸" : "·"));
+      row.style.paddingLeft = `${16 + depth * 16}px`;
+      row.appendChild(icon(e.dir ? "chevron-right" : "file-text", 14));
       row.appendChild(el("span", "mopt-label", e.name));
       if (e.dir) {
+        const chev = row.firstChild;
         const children = el("div");
         children.classList.add("hidden");
         let expanded = false;
@@ -2088,7 +2678,7 @@
           const was = expanded;
           expanded = !expanded;
           children.classList.toggle("hidden", !expanded);
-          row.firstChild.textContent = expanded ? "▾" : "▸";
+          chev.style.transform = expanded ? "rotate(90deg)" : "";
           // Toggle first, then load once — a double-tap must not fire two loads.
           if (expanded && !was && !children.children.length && !loading) {
             loading = true;
@@ -2127,14 +2717,14 @@
       card.appendChild(h);
       for (const panel of p.panels || []) {
         const b = el("button", "mbtn");
-        b.style.cssText = "margin:6px 12px;display:block;width:calc(100% - 24px);text-align:left";
+        b.style.cssText = "margin:8px 12px;display:block;width:calc(100% - 24px);text-align:left";
         b.textContent = "Open panel: " + panel.title;
         b.onclick = () => openPluginPanelModal(p.name, panel);
         card.appendChild(b);
       }
       for (const m of p.methods || []) {
         const b = el("button", "mbtn");
-        b.style.cssText = "margin:6px 12px;display:block;width:calc(100% - 24px);text-align:left;font-family:var(--font-mono);font-size:11.5px";
+        b.style.cssText = "margin:8px 12px;display:block;width:calc(100% - 24px);text-align:left;font-family:var(--font-mono);font-size:var(--fs-code)";
         b.textContent = "Call " + p.name + "." + m + "()";
         b.onclick = async () => {
           const res = await rpc("plugins.call", { plugin: p.name, method: m, params: {}, sessionId: S.sid }).catch((e) => ({ error: e.message }));
@@ -2191,22 +2781,18 @@
 
   $("btnNewChat").onclick = () => createNewChat(S.info?.cwd || lastCwd());
   $("btnSearch").onclick = openSearchModal;
-  $("btnAllSessions").onclick = openSearchModal;
   $("btnAppearance").onclick = openAppearanceModal;
   $("btnModelChip").onclick = openModelPicker;
   $("btnFilterSb").onclick = () => { $("sbFilterWrap").classList.toggle("hidden"); $("sessionFilter").focus(); };
-  $("sessionFilter").addEventListener("input", renderSidebar);
+  $("sessionFilter").addEventListener("input", () => renderSidebar(true));
   $("btnNewInDir").onclick = () => openTextModal("Working directory for new chat", S.info?.cwd || lastCwd(), (cwd) => createNewChat(cwd.trim()));
   $("chipProject").onclick = () => openTextModal("Working directory", S.info?.cwd || "", (cwd) => { if (cwd.trim()) createNewChat(cwd.trim()); });
 
-  $("btnToggleSb").onclick = () => {
-    $("sidebar").classList.add("hidden");
-    $("btnShowSb").classList.remove("hidden");
-  };
-  $("btnShowSb").onclick = () => {
-    $("sidebar").classList.remove("hidden");
-    $("btnShowSb").classList.add("hidden");
-  };
+  $("btnToggleSb").onclick = toggleSidebar;
+  $("btnShowSb").onclick = toggleSidebar;
+  $("sbScrim").onclick = () => setSidebar(false);
+
+  $("btnFoldAll").onclick = toggleFoldAll;
 
   $("sugReview").onclick = () => {
     const cwd = S.info?.cwd || lastCwd();
@@ -2230,22 +2816,57 @@
 
   $("lightbox").onclick = () => $("lightbox").classList.add("hidden");
 
+  function sessionOrder() {
+    const q = $("sessionFilter").value.trim().toLowerCase();
+    return S.sessions.filter((s) => !q ||
+      (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q));
+  }
+  function stepSession(delta) {
+    const list = sessionOrder();
+    if (!list.length) return;
+    const i = list.findIndex((s) => s.id === S.sid);
+    const next = list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i) + delta))];
+    if (next && next.id !== S.sid) openSession(next.id);
+  }
+  function findInTranscript() {
+    openTextModal("Find in transcript", "", (q) => {
+      if (!q.trim()) return;
+      // Browser-native search keeps the transcript DOM untouched.
+      if (typeof window.find === "function") window.find(q, false, false, true);
+      else toast("Find is not available in this browser");
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!$("lightbox").classList.contains("hidden")) { $("lightbox").classList.add("hidden"); return; }
       if (S.modal) { closeModal(); return; }
       hidePopups();
     }
-    if (e.ctrlKey || e.metaKey) {
-      const k = e.key.toLowerCase();
-      if (k === "k") { e.preventDefault(); openSearchModal(); }
-      else if (k === "m") { e.preventDefault(); openModelPicker(); }
-      else if (k === "b") {
-        e.preventDefault();
-        $("sidebar").classList.toggle("hidden");
-
-        $("btnShowSb").classList.toggle("hidden", !$("sidebar").classList.contains("hidden"));
-      } else if (k === "n") { e.preventDefault(); createNewChat(); }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      createNewChat();
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === "k") { e.preventDefault(); openSearchModal(); }
+    else if (k === "m") { e.preventDefault(); openModelPicker(); }
+    else if (k === "b") { e.preventDefault(); toggleSidebar(); }
+    else if (k === "e") { e.preventDefault(); togglePanel(); }
+    else if (k === "n" && e.shiftKey) { e.preventDefault(); createNewChat(); }
+    else if (k === "n") { e.preventDefault(); createNewChat(); }
+    else if (k === "t") { e.preventDefault(); toggleFoldAll(); }
+    else if (k === "f") { e.preventDefault(); findInTranscript(); }
+    else if (k === "g") { e.preventDefault(); cycleTheme(); }
+    else if (k === "/" || (e.shiftKey && k === "?")) { e.preventDefault(); openShortcutsSheet(); }
+    else if (k === "d" && e.shiftKey) { e.preventDefault(); openPanel("changes"); }
+    else if (k === "arrowdown" || e.key === "End") { e.preventDefault(); setFollowOn(true); }
+    else if (k === "arrowup" && document.activeElement !== input) { e.preventDefault(); stepSession(-1); }
+    else if (/^[1-9]$/.test(e.key)) {
+      const list = sessionOrder();
+      const row = list[Number(e.key) - 1];
+      if (row) { e.preventDefault(); openSession(row.id); }
     }
   });
 
@@ -2256,14 +2877,20 @@
     setTimeout(() => t.remove(), 4000);
   }
 
-  // Desktop / PWA polish
+  // PWA polish
   if (window.FoxEnv?.isDesktop || window.FoxEnv?.isPwa) {
-    document.body.classList.add("desktop-shell");
     document.querySelector(".topbar")?.setAttribute("data-tauri-drag-region", "");
   }
   if ("Notification" in window && Notification.permission === "default") {
     setTimeout(() => Notification.requestPermission().catch(() => {}), 3000);
   }
+
+  // Restore the persisted sidebar state (wide screens default to open).
+  syncSidebarForViewport();
+  window.addEventListener("resize", () => {
+    // Crossing the breakpoint re-applies the persisted desktop state.
+    syncSidebarForViewport();
+  });
 
   // Connect transport & show initial new-chat screen once linked
   showWelcome();
