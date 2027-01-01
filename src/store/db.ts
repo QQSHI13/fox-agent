@@ -280,8 +280,14 @@ function dbKey(d: Database): string {
   return "__anon__";
 }
 
-/** Cached prepare: reuse one Statement per (db, sql) instead of leaking one per call. */
-function prep(d: Database, sql: string): ReturnType<Database["prepare"]> {
+/**
+ * Cached prepare: reuse one Statement per (db, sql) instead of leaking one per
+ * call. Exported for the store modules that hold a `Database` directly
+ * (media blobs, import/export, the gateway's blob lookup) — an inline
+ * `d.prepare(...)` there is the exact leak this cache exists to prevent, since
+ * bun:sqlite does not finalize a statement until the handle closes.
+ */
+export function prep(d: Database, sql: string): ReturnType<Database["prepare"]> {
   const key = dbKey(d) + "\0" + sql;
   const hit = _stmtCache.get(key);
   if (hit && hit.d === d) return hit.stmt;

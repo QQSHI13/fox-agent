@@ -32,7 +32,7 @@ import {
   sessionsDir,
   assertSafeSessionId,
 } from "../core/paths.ts";
-import { indexDb, getSession, closeSessionHandle, sessionDb } from "./db.ts";
+import { indexDb, prep, getSession, closeSessionHandle, sessionDb } from "./db.ts";
 
 const MANIFEST = "manifest.json";
 const DB_ENTRY = "session.db";
@@ -247,23 +247,22 @@ export async function importSession(zipPath: string): Promise<ImportResult> {
 
   // index row: the cache that makes /sessions list it. INSERT OR REPLACE —
   // re-importing refreshes, including the cwd so the session "moved" devices.
-  indexDb()
-    .prepare(
-      "INSERT OR REPLACE INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .run(
-      mf.id,
-      mf.cwd,
-      mf.model,
-      mf.provider ?? null,
-      mf.title,
-      mf.created_at,
-      mf.updated_at,
-      0,
-      0,
-      0,
-      null,
-    );
+  prep(
+    indexDb(),
+    "INSERT OR REPLACE INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    mf.id,
+    mf.cwd,
+    mf.model,
+    mf.provider ?? null,
+    mf.title,
+    mf.created_at,
+    mf.updated_at,
+    0,
+    0,
+    0,
+    null,
+  );
   // The file on disk was replaced: every per-session projection is stale and
   // must be dropped, or a warm process serves the OLD transcript for this id.
   const { dropViewCache } = await import("../context/view.ts");

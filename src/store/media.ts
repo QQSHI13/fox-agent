@@ -16,7 +16,7 @@
  * hydrate treats those as a pass-through, so old transcripts need no migration.
  */
 import { createHash } from "node:crypto";
-import { sessionDb } from "./db.ts";
+import { prep, sessionDb } from "./db.ts";
 import type { ChatMessage, MediaPart } from "../providers/types.ts";
 import { shrinkImage } from "../core/image.ts";
 
@@ -26,7 +26,8 @@ export function externalizeMedia(
   media: MediaPart[],
 ): MediaPart[] {
   const d = sessionDb(sessionId);
-  const put = d.prepare(
+  const put = prep(
+    d,
     "INSERT OR IGNORE INTO media_blobs (hash, mime, bytes, data) VALUES (?, ?, ?, ?)",
   );
   return media.map((p) => {
@@ -45,7 +46,7 @@ export function hydrateMediaParts(
   media: MediaPart[],
 ): MediaPart[] {
   const d = sessionDb(sessionId);
-  const get = d.prepare("SELECT data FROM media_blobs WHERE hash = ?");
+  const get = prep(d, "SELECT data FROM media_blobs WHERE hash = ?");
   return media.map((p) => {
     if (p.data !== undefined || p.ref === undefined) return p;
     const data = cachedBase64(p.ref, () => {
@@ -198,9 +199,10 @@ function wirePart(sessionId: string, p: MediaPart): Promise<MediaPart> {
     if (!data) return p;
     try {
       const d = sessionDb(sessionId);
-      const row = d
-        .prepare("SELECT mime, data FROM media_wire WHERE key = ?")
-        .get(key) as { mime: string; data: Uint8Array } | undefined;
+      const row = prep(
+        d,
+        "SELECT mime, data FROM media_wire WHERE key = ?",
+      ).get(key) as { mime: string; data: Uint8Array } | undefined;
       // A cache hit is a hit: the stored copy is exactly what this encode
       // would have produced (the key names the transform version).
       if (row)
@@ -212,7 +214,8 @@ function wirePart(sessionId: string, p: MediaPart): Promise<MediaPart> {
       const shrunk = await shrinkImage(Buffer.from(data, "base64"), p.mimeType);
       if (!shrunk) return p;
       const raw = Buffer.from(shrunk.data, "base64");
-      d.prepare(
+      prep(
+        d,
         "INSERT OR REPLACE INTO media_wire (key, mime, bytes, data, created_at) VALUES (?, ?, ?, ?, ?)",
       ).run(key, shrunk.mimeType, raw.byteLength, raw, Date.now());
       // The stored part keeps its own mimeType and bytes — only this copy says

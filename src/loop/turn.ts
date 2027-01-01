@@ -1007,6 +1007,27 @@ async function* turnBody(
     // now-unpaired results and restoring brings them back. The request stays
     // well-formed whatever a plugin does, and the effect is undoable because
     // it is an appended op, not a destructive rewrite.
+    //
+    // The node list is built ONCE per step and shared by every hook: it copies
+    // every visible body's text, so rebuilding it per plugin was an O(history
+    // bytes) allocation per hook. Built lazily — a step with no such plugin
+    // pays nothing.
+    let hookNodes: {
+      seq: number;
+      role: string;
+      content: string;
+      tokens: number;
+    }[] | null = null;
+    const contextNodes = () => {
+      if (!hookNodes)
+        hookNodes = visibleNodes(projectView(sessionId)).map((n) => ({
+          seq: n.msg.seq,
+          role: n.msg.role,
+          content: n.content,
+          tokens: n.msg.tokens,
+        }));
+      return hookNodes;
+    };
     for (const p of hooked) {
       if (!p.hooks?.beforeContext) continue;
       const patch = await runHook(
@@ -1022,12 +1043,7 @@ async function* turnBody(
               ratio: budget.ratio,
               stage: budget.stage,
             },
-            nodes: visibleNodes(projectView(sessionId)).map((n) => ({
-              seq: n.msg.seq,
-              role: n.msg.role,
-              content: n.content,
-              tokens: n.msg.tokens,
-            })),
+            nodes: contextNodes(),
             provider: reqCfg,
             chat,
             config: effCfg,
@@ -1035,6 +1051,8 @@ async function* turnBody(
         hookWarn,
       );
       if (!patch?.ops?.length) continue;
+      // the ops just landed: the next hook must see the post-patch view
+      hookNodes = null;
       // stamp a derived compaction so replay can tell it from a deliberate
       // `ctx` edit (see ReplaceOp.version)
       const ops = patch.policyVersion
