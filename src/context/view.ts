@@ -171,43 +171,157 @@ export function pairedCallIds(view: ViewNode[]): Set<string> {
   return paired;
 }
 
+/** The tool calls that may go on the wire, plus the tool-result ids answering them. */
+export interface ViewPairing {
+  /** `pairedCallIds` result: assistant calls with an adjacent tool result */
+  paired: Set<string>;
+  /** tool_call ids whose result is visible AND paired */
+  toolIds: Set<string>;
+  /** cache key: the view watermark plus `stateRev` (see ViewCache.stateRev) */
+  key: string;
+  /** how many leading nodes this pairing accounts for */
+  nodesLen: number;
+  /** identity of the node at nodesLen-1: the projection must still be a prefix */
+  lastNode: ViewNode | undefined;
+  /** log cursors when this pairing was computed */
+  opSeq: number;
+  stateRev: number;
+}
+
+/** Add the pairings contributed by `nodes[from..]` into the two sets. */
+function pairWalk(
+  nodes: ViewNode[],
+  from: number,
+  paired: Set<string>,
+  toolIds: Set<string>,
+): void {
+  for (let i = from; i < nodes.length; i++) {
+    const n = nodes[i]!;
+    if (n.deleted || n.msg.role !== "assistant" || !n.msg.tool_calls) continue;
+    const calls = new Set(parseToolCalls(n.msg).map((c) => c.id));
+    if (!calls.size) continue;
+    // the batch: consecutive tool results answering THIS assistant's calls
+    for (let j = i + 1; j < nodes.length; j++) {
+      const m = nodes[j]!;
+      if (m.deleted) continue;
+      if (m.msg.role === "think" || m.msg.role === "system") continue;
+      if (m.msg.role !== "tool" || !m.msg.tool_call_id) break;
+      // a second result for an already-answered call is not part of this batch
+      if (!calls.has(m.msg.tool_call_id) || paired.has(m.msg.tool_call_id))
+        break;
+      paired.add(m.msg.tool_call_id);
+      toolIds.add(m.msg.tool_call_id);
+    }
+  }
+}
+
+/**
+ * The pairing of one session's visible view, memoized and INCREMENTAL.
+ *
+ * `pairedCallIds` is a full O(view) walk, and TWO consumers per turn step need
+ * it - `renderContext` (to drop unpaired halves) and `estimateViewTokens` (to
+ * skip nodes that render to nothing). On a 21k-node session one walk measured
+ * 3-30 ms; a turn step appends rows, so a memo keyed only on the watermark
+ * missed on every step and re-walked everything. This extends the previous
+ * result instead:
+ *
+ *  - the cursors must be unchanged (`opSeq`/`stateRev`): any op, or any
+ *    visibility flip, invalidates and forces a full re-walk;
+ *  - the prefix must still be the same nodes (`lastNode` identity);
+ *  - only the batch that reaches the end of the prefix can continue into the
+ *    appended rows, so the walk resumes at that batch's assistant owner after
+ *    removing the pairings it contributed. Everything before it is provably
+ *    unaffected: a pair needs the result IMMEDIATELY after its call.
+ *
+ * Callers must not mutate the returned sets.
+ */
+export function viewPairing(sessionId: string): ViewPairing {
+  const c = views.get(sessionId);
+  if (!c)
+    return {
+      paired: new Set(),
+      toolIds: new Set(),
+      key: "0:0:0",
+      nodesLen: 0,
+      lastNode: undefined,
+      opSeq: 0,
+      stateRev: 0,
+    };
+  const key = viewKey(sessionId);
+  const prev = c.pairing;
+  if (prev && prev.key === key) return prev;
+  const nodes = c.nodes;
+
+  const canExtend =
+    prev !== undefined &&
+    prev.opSeq === c.lastOpSeq &&
+    prev.stateRev === c.stateRev &&
+    prev.nodesLen <= nodes.length &&
+    (prev.nodesLen === 0 || nodes[prev.nodesLen - 1] === prev.lastNode);
+
+  if (canExtend && prev) {
+    const { paired, toolIds } = prev;
+    // The batch reaching the end of the prefix may now continue: rewind to the
+    // assistant that owns it and drop what it contributed.
+    let resume = prev.nodesLen;
+    for (let k = prev.nodesLen - 1; k >= 0; k--) {
+      const n = nodes[k]!;
+      if (n.deleted || n.msg.role === "think" || n.msg.role === "system")
+        continue;
+      if (n.msg.role === "tool") continue;
+      if (n.msg.role === "assistant" && n.msg.tool_calls) resume = k;
+      break;
+    }
+    if (resume < prev.nodesLen) {
+      for (let i = resume + 1; i < prev.nodesLen; i++) {
+        const n = nodes[i]!;
+        const id = n.msg.tool_call_id;
+        if (n.msg.role === "tool" && id && paired.has(id)) {
+          paired.delete(id);
+          toolIds.delete(id);
+        }
+      }
+    }
+    pairWalk(nodes, resume, paired, toolIds);
+    prev.key = key;
+    prev.nodesLen = nodes.length;
+    prev.lastNode = nodes[nodes.length - 1];
+    prev.opSeq = c.lastOpSeq;
+    prev.stateRev = c.stateRev;
+    return prev;
+  }
+
+  const paired = new Set<string>();
+  const toolIds = new Set<string>();
+  pairWalk(nodes, 0, paired, toolIds);
+  const out: ViewPairing = {
+    paired,
+    toolIds,
+    key,
+    nodesLen: nodes.length,
+    lastNode: nodes[nodes.length - 1],
+    opSeq: c.lastOpSeq,
+    stateRev: c.stateRev,
+  };
+  c.pairing = out;
+  return out;
+}
+
 /** Recompute orphan/deleted for the tool nodes of exactly these call ids. */
 function recheckTools(c: ViewCache, callIds: string[]): void {
   for (const cid of callIds) {
     const t = c.toolByCall.get(cid);
     if (!t || t.hidden) continue;
-    t.orphan = !c.visibleCalls.has(cid) || undefined;
+    const orphan = !c.visibleCalls.has(cid) || undefined;
+    // A flipped visibility is a state change no watermark records (an op that
+    // deleted a parent has already moved `lastOpSeq`, but a LATE-arriving
+    // assistant row un-orphans an earlier result without moving either log's
+    // cursor again). Consumers that cache derived data — the pairing memo, the
+    // token estimate, renderContext's assembled prefix — key on `stateRev` so
+    // they cannot serve a stale answer for the same stamp.
+    if (!!t.orphan !== !!orphan) c.stateRev++;
+    t.orphan = orphan;
     t.deleted = !!t.orphan;
-  }
-}
-
-/**
- * Recompute `deleted` for every node: op-hidden (`hidden`) OR orphaned.
- *
- * Orphan-hiding is derived state, not sticky — a restore op that makes a
- * parent assistant visible again must un-hide its tool results, which is only
- * possible because the op-driven half lives in its own field.
- */
-function repairOrphans(c: ViewCache, nodes: ViewNode[]) {
-  const visibleCallIds = c.visibleCalls;
-  for (const n of nodes) {
-    if (n.hidden || n.msg.role !== "assistant" || !n.msg.tool_calls) continue;
-    for (const call of parseToolCalls(n.msg)) {
-      visibleCallIds.add(call.id);
-      const existing = c.callsOf.get(n.msg.seq);
-      if (!existing) c.callsOf.set(n.msg.seq, [call.id]);
-      else if (!existing.includes(call.id)) existing.push(call.id);
-    }
-  }
-  for (const n of nodes) {
-    if (n.msg.role === "tool" && n.msg.tool_call_id)
-      c.toolByCall.set(n.msg.tool_call_id, n);
-    const orphan =
-      n.msg.role === "tool" &&
-      !!n.msg.tool_call_id &&
-      !visibleCallIds.has(n.msg.tool_call_id);
-    n.orphan = orphan || undefined;
-    n.deleted = !!n.hidden || orphan;
   }
 }
 
@@ -238,6 +352,20 @@ interface ViewCache {
   toolByCall: Map<string, ViewNode>;
   /** assistant seq -> its tool_call ids (empty arrays omitted) */
   callsOf: Map<number, string[]>;
+  /**
+   * Bumped when a node's visibility changes without either log cursor moving
+   * (a late-arriving assistant row un-orphans an earlier tool result). Every
+   * cache derived from the view keys on it beside the stamp, so it can never
+   * serve an answer computed for the previous visibility state.
+   */
+  stateRev: number;
+  /**
+   * Memo of the tool-call pairing pass (`pairedCallIds`): both the paired call
+   * ids and the set of visible tool_call ids derived from them. Recomputed
+   * every time it was asked for, by two consumers per turn step, each walk
+   * O(view) — on a 21k-node session that was 3–30 ms per call.
+   */
+  pairing?: ViewPairing;
 }
 const views = new Map<string, ViewCache>();
 
@@ -351,6 +479,7 @@ export function projectView(sessionId: string): ViewNode[] {
       visibleCalls: new Set(),
       toolByCall: new Map(),
       callsOf: new Map(),
+      stateRev: 0,
     };
     views.set(sessionId, c);
     // a miss past the cap evicts the coldest OTHER session; the entry just
@@ -367,22 +496,31 @@ export function projectView(sessionId: string): ViewNode[] {
     const n: ViewNode = { msg: m, content: m.content, deleted: false };
     c.nodes.push(n);
     c.bySeq.set(m.seq, n);
-    // incremental-orphan indexes (see applyOp): tool nodes keyed by the call
-    // they answer, and each assistant's call ids — applyOp flips exactly the
-    // affected nodes instead of rescanning the whole session per op batch
-    if (m.role === "tool" && m.tool_call_id)
+    // incremental orphan maintenance — one arriving row at a time. The old
+    // shape ran a full `repairOrphans` pass over EVERY node whenever the op
+    // log had nothing new, which is the common case on a warm projection, so
+    // every `projectView` call re-walked the whole session: measured 4.5 ms per
+    // call at 21k nodes against 0.08 ms when the pass is skipped.
+    if (m.role === "tool" && m.tool_call_id) {
       c.toolByCall.set(m.tool_call_id, n);
-    if (m.role === "assistant" && m.tool_calls && !n.hidden) {
+      // a result whose call is already visible is not an orphan; one whose
+      // call arrives later is repaired by recheckTools below
+      const orphan = !c.visibleCalls.has(m.tool_call_id);
+      n.orphan = orphan || undefined;
+      n.deleted = !!n.hidden || orphan;
+    } else if (m.role === "assistant" && m.tool_calls && !n.hidden) {
       const calls = parseToolCalls(m).map((x) => x.id);
       if (calls.length) {
         c.callsOf.set(m.seq, calls);
-        if (!n.hidden) for (const cid of calls) c.visibleCalls.add(cid);
+        for (const cid of calls) c.visibleCalls.add(cid);
+        // a late-arriving assistant can un-orphan a result that landed before
+        // it; recheckTools bumps stateRev so derived caches see the flip
+        recheckTools(c, calls);
       }
     }
     if (m.seq > c.lastMsgSeq) c.lastMsgSeq = m.seq;
   }
 
-  const hadNewMsgs = newMsgs.length > 0;
   const newOps =
     c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
   for (const row of newOps) {
@@ -390,10 +528,8 @@ export function projectView(sessionId: string): ViewNode[] {
     if (row.seq > c.lastOpSeq) c.lastOpSeq = row.seq;
   }
 
-  // applyOp now maintains orphan state for op-driven changes; the full pass
-  // is only needed when the message log itself grew (new nodes never seen by
-  // any op) or on the very first build of the session
-  if (hadNewMsgs || newOps.length === 0) repairOrphans(c, c.nodes);
+  // `applyOp` and the incremental pass above both maintain orphan state, so
+  // nothing is left to scan here: the projection is O(new rows).
   return c.nodes;
 }
 
@@ -409,6 +545,106 @@ export function viewStamp(sessionId: string): string {
   return c ? `${c.lastMsgSeq}:${c.lastOpSeq}` : "0:0";
 }
 
+/**
+ * The full cache key for anything derived from the view: the watermark PLUS
+ * `stateRev`. A visibility flip caused by a late-arriving row moves neither
+ * cursor, so the plain stamp alone would let a memo answer with the previous
+ * visibility state's result.
+ */
+export function viewKey(sessionId: string): string {
+  const cur = viewCursor(sessionId);
+  return `${cur.msgSeq}:${cur.opSeq}:${cur.stateRev}`;
+}
+
+/**
+ * The projection's three cursors, for callers that extend a cached result
+ * incrementally rather than keying on one opaque string: `msgSeq`/`opSeq` say
+ * how much of each log has been consumed, `stateRev` whether a visibility flip
+ * happened without either log moving.
+ */
+export function viewCursor(sessionId: string): {
+  msgSeq: number;
+  opSeq: number;
+  stateRev: number;
+} {
+  const c = views.get(sessionId);
+  return c
+    ? { msgSeq: c.lastMsgSeq, opSeq: c.lastOpSeq, stateRev: c.stateRev }
+    : { msgSeq: 0, opSeq: 0, stateRev: 0 };
+}
+
 export function visibleNodes(nodes: ViewNode[]): ViewNode[] {
   return nodes.filter((n) => !n.deleted);
+}
+
+/**
+ * What a cached derivation of the view has consumed, so it can be EXTENDED
+ * instead of recomputed after an append.
+ *
+ * A turn step appends rows every time, so a cache keyed on the view watermark
+ * misses on every step and re-walked the whole history (measured 27–40 ms at
+ * 12k messages). When the derivation is a fold over the visible nodes in order
+ * — the assembled history, the token estimate — the new tail can simply be
+ * appended, provided nothing already consumed can have changed.
+ */
+export interface ViewPrefix {
+  /** how many leading nodes the derivation has folded in */
+  nodesLen: number;
+  /** identity of the node at nodesLen-1: the projection must still be a prefix */
+  lastNode: ViewNode | undefined;
+  /** log cursors at the time the derivation was last extended */
+  opSeq: number;
+  stateRev: number;
+  /** size of the pairing's `toolIds` when it was last folded */
+  toolIdsSize: number;
+}
+
+/**
+ * Could appending new nodes change how an ALREADY-folded node reads?
+ *
+ * Only through pairing: an assistant row whose calls were unpaired becomes
+ * paired when a result lands, and a pair requires the result to IMMEDIATELY
+ * follow the call (skipping deleted and storage-only rows) — so the one
+ * candidate is the last eligible node the prefix consumed. Everything else a
+ * new row could touch (a replaced body, a hidden node, a restored node) moves
+ * `opSeq` or `stateRev`, which {@link viewExtendable} checks separately.
+ */
+function prefixGainedPairing(
+  nodes: ViewNode[],
+  nodesLen: number,
+  prevToolCount: number,
+  toolIds: Set<string>,
+): boolean {
+  if (toolIds.size === prevToolCount) return false;
+  let i = nodesLen - 1;
+  while (i >= 0) {
+    const n = nodes[i]!;
+    if (!n.deleted && n.msg.role !== "think" && n.msg.role !== "system") break;
+    i--;
+  }
+  if (i < 0) return false;
+  const n = nodes[i]!;
+  if (n.msg.role !== "assistant" || !n.msg.tool_calls) return false;
+  return parseToolCalls(n.msg).some((c) => toolIds.has(c.id));
+}
+
+/**
+ * True when a derivation folded up to `prev` can absorb the rows appended since
+ * instead of being recomputed.
+ *
+ * The caller has already projected the view; this reads the resident cache for
+ * the current cursors. `prev.nodesLen > nodes.length` means the projection was
+ * rebuilt smaller (an eviction, a prune), so the prefix is gone and a recompute
+ * is required.
+ */
+export function viewExtendable(sessionId: string, prev: ViewPrefix): boolean {
+  const c = views.get(sessionId);
+  if (!c) return false;
+  if (prev.nodesLen < 0 || prev.nodesLen > c.nodes.length) return false;
+  if (prev.opSeq !== c.lastOpSeq || prev.stateRev !== c.stateRev) return false;
+  if (prev.nodesLen > 0 && c.nodes[prev.nodesLen - 1] !== prev.lastNode)
+    return false;
+  const { toolIds } = viewPairing(sessionId);
+  if (toolIds.size < prev.toolIdsSize) return false;
+  return !prefixGainedPairing(c.nodes, prev.nodesLen, prev.toolIdsSize, toolIds);
 }

@@ -143,41 +143,17 @@ function recheckTools(c: DisplayCache, callIds: string[]): void {
   for (const cid of callIds) {
     const t = c.toolByCall.get(cid);
     if (!t || t.hidden) continue;
-    t.orphan = !c.visibleCalls.has(cid) || undefined;
+    const orphan = !c.visibleCalls.has(cid) || undefined;
+    // a flipped visibility moves neither log cursor (see ViewCache.stateRev)
+    if (!!t.orphan !== !!orphan) c.stateRev++;
+    t.orphan = orphan;
     t.deleted = !!t.orphan;
   }
 }
 
 /**
- * Recompute `deleted` for every node: op-hidden (`hidden`) OR orphaned.
- *
- * Identical to the view's pass, over metadata nodes. On a cold build this is
- * what establishes every relationship; on an incremental build it only runs
- * when the message log grew, because ops maintain the affected nodes directly.
+ * Per-session display cache.
  */
-function repairOrphans(c: DisplayCache, nodes: DisplayNode[]) {
-  const visibleCallIds = c.visibleCalls;
-  for (const n of nodes) {
-    if (n.hidden || n.role !== "assistant" || !n.callIds.length) continue;
-    for (const call of n.callIds) {
-      visibleCallIds.add(call);
-      const existing = c.callsOf.get(n.seq);
-      if (!existing) c.callsOf.set(n.seq, [call]);
-      else if (!existing.includes(call)) existing.push(call);
-    }
-  }
-  for (const n of nodes) {
-    if (n.role === "tool" && n.tool_call_id)
-      c.toolByCall.set(n.tool_call_id, n);
-    const orphan =
-      n.role === "tool" &&
-      !!n.tool_call_id &&
-      !visibleCallIds.has(n.tool_call_id);
-    n.orphan = orphan || undefined;
-    n.deleted = !!n.hidden || orphan;
-  }
-}
-
 interface DisplayCache {
   lastMsgSeq: number;
   lastOpSeq: number;
@@ -186,6 +162,8 @@ interface DisplayCache {
   visibleCalls: Set<string>;
   toolByCall: Map<string, DisplayNode>;
   callsOf: Map<number, string[]>;
+  /** bumped when a node's visibility flips without either log cursor moving */
+  stateRev: number;
 }
 const displays = new Map<string, DisplayCache>();
 
@@ -288,6 +266,7 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
       visibleCalls: new Set(),
       toolByCall: new Map(),
       callsOf: new Map(),
+      stateRev: 0,
     };
     displays.set(sessionId, c);
     evictDisplays(sessionId);
@@ -301,16 +280,24 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
     const n = nodeFromRow(row);
     c.nodes.push(n);
     c.bySeq.set(n.seq, n);
-    if (n.role === "tool" && n.tool_call_id)
+    // incremental orphan maintenance, one arriving row at a time — mirroring
+    // projectView. A full pass over every node whenever the op log had nothing
+    // new (the common case) made every call O(view): the same 4.5 ms-vs-0.08 ms
+    // regression the view carried.
+    if (n.role === "tool" && n.tool_call_id) {
       c.toolByCall.set(n.tool_call_id, n);
-    if (n.role === "assistant" && n.callIds.length && !n.hidden) {
+      const orphan = !c.visibleCalls.has(n.tool_call_id);
+      n.orphan = orphan || undefined;
+      n.deleted = !!n.hidden || orphan;
+    } else if (n.role === "assistant" && n.callIds.length && !n.hidden) {
       c.callsOf.set(n.seq, [...n.callIds]);
-      if (!n.hidden) for (const cid of n.callIds) c.visibleCalls.add(cid);
+      for (const cid of n.callIds) c.visibleCalls.add(cid);
+      // a late-arriving assistant can un-orphan a result that landed before it
+      recheckTools(c, n.callIds);
     }
     if (n.seq > c.lastMsgSeq) c.lastMsgSeq = n.seq;
   }
 
-  const hadNewMsgs = newMsgs.length > 0;
   const newOps =
     c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
   for (const row of newOps) {
@@ -318,7 +305,8 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
     if (row.seq > c.lastOpSeq) c.lastOpSeq = row.seq;
   }
 
-  if (hadNewMsgs || newOps.length === 0) repairOrphans(c, c.nodes);
+  // `applyOp` and the incremental pass above both maintain orphan state, so
+  // nothing is left to scan here.
   return c.nodes;
 }
 
@@ -331,6 +319,34 @@ export function projectDisplay(sessionId: string): DisplayNode[] {
 export function displayStamp(sessionId: string): string {
   const c = displays.get(sessionId);
   return c ? `${c.lastMsgSeq}:${c.lastOpSeq}` : "0:0";
+}
+
+/**
+ * The full cache key for a display projection: the watermark PLUS `stateRev`.
+ *
+ * Same contract as `viewKey`: a visibility flip caused by a late-arriving row
+ * moves neither cursor, so a consumer keyed on the plain stamp alone would miss
+ * it. `VirtualTranscript` uses this to skip a rebuild when the projection has
+ * not moved at all.
+ */
+export function displayKey(sessionId: string): string {
+  const cur = displayCursor(sessionId);
+  return `${cur.msgSeq}:${cur.opSeq}:${cur.stateRev}`;
+}
+
+/**
+ * The projection's three cursors, for a consumer that wants to distinguish
+ * "nothing moved" from "rows were appended" (see `VirtualTranscript.refresh`).
+ */
+export function displayCursor(sessionId: string): {
+  msgSeq: number;
+  opSeq: number;
+  stateRev: number;
+} {
+  const c = displays.get(sessionId);
+  return c
+    ? { msgSeq: c.lastMsgSeq, opSeq: c.lastOpSeq, stateRev: c.stateRev }
+    : { msgSeq: 0, opSeq: 0, stateRev: 0 };
 }
 
 /**

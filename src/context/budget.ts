@@ -2,11 +2,12 @@ import { lookupModel, type ModelInfo } from "../providers/models.ts";
 import { lastPromptTokens } from "../store/db.ts";
 import {
   projectView,
-  visibleNodes,
   parseToolCalls,
-  pairedCallIds,
-  viewStamp,
+  viewCursor,
+  viewExtendable,
+  viewPairing,
   type ViewNode,
+  type ViewPrefix,
 } from "./view.ts";
 import { nodeTokenEstimate } from "./render.ts";
 
@@ -36,23 +37,25 @@ export function nodeRendersToNothing(
 }
 
 /**
- * Per-session memo of the whole-view estimate, keyed on the view watermark.
+ * Per-session memo of the whole-view estimate.
  *
- * The estimate is a pure function of the visible view, and the view is a pure
- * function of `viewStamp` (both logs are append-only and every mutation of an
- * old node is an op — see viewStamp's own note). So an unchanged stamp must
- * produce an unchanged total, and asking twice is redundant work.
+ * The estimate is a fold over the visible nodes in order, so it is EXTENDABLE:
+ * a turn step appends a row, and only the new tail has to be counted. Keyed on
+ * the view cursors (`opSeq`/`stateRev`) plus the length already folded, so a
+ * step that appends costs its own new rows and an unchanged view costs a lookup
+ * (see `viewExtendable` for the soundness conditions).
  *
- * That redundancy is the whole complaint it fixes: the status bar's repaint
- * asks for this on every streamed token AND on the spinner's 140 ms tick. With
- * the per-node memo in place a repeat already costs a few ms; this makes it a
- * map lookup, so the spinner can animate at any rate without touching history.
+ * That cheap repeat is what the status bar needs: its repaint asks for this on
+ * every streamed token AND on the spinner's 140 ms tick.
  *
  * A miss is always safe: the worst case is recomputing from the view. Bounded
  * like the projections it mirrors — an unvisited session's entry is dead weight,
  * and dropping it costs one recompute, never a wrong number.
  */
-const viewEstimates = new Map<string, { stamp: string; total: number }>();
+interface EstimateEntry extends ViewPrefix {
+  total: number;
+}
+const viewEstimates = new Map<string, EstimateEntry>();
 const MAX_VIEW_ESTIMATES = 8;
 
 /** Test hook: drop the estimate memo (a miss is always a safe recompute). */
@@ -72,34 +75,47 @@ export function dropViewEstimateCache(sessionId?: string): void {
  */
 export function estimateViewTokens(sessionId: string): number {
   // Project FIRST: a resident projection's cached stamp does not move when rows
-  // land, it moves when they are replayed. Reading the stamp before this would
-  // serve a total for history the view has not consumed yet.
-  const vis = visibleNodes(projectView(sessionId));
-  const stamp = viewStamp(sessionId);
-  const hit = viewEstimates.get(sessionId);
-  if (hit && hit.stamp === stamp) {
+  // land, it moves when they are replayed. Reading the cursors before this
+  // would serve a total for history the view has not consumed yet.
+  const view = projectView(sessionId);
+  const cur = viewCursor(sessionId);
+  const { toolIds, paired } = viewPairing(sessionId);
+  const prev = viewEstimates.get(sessionId);
+
+  if (prev && viewExtendable(sessionId, prev)) {
+    let total = prev.total;
+    // resume the fold at the first node the memo has not counted
+    for (let i = prev.nodesLen; i < view.length; i++) {
+      const n = view[i]!;
+      if (nodeRendersToNothing(n, toolIds)) continue;
+      total += nodeTokenEstimate(n);
+    }
+    prev.total = total;
+    prev.nodesLen = view.length;
+    prev.lastNode = view[view.length - 1];
+    prev.opSeq = cur.opSeq;
+    prev.stateRev = cur.stateRev;
+    prev.toolIdsSize = toolIds.size;
     viewEstimates.delete(sessionId);
-    viewEstimates.set(sessionId, hit); // LRU: keep the live session resident
-    return hit.total;
+    viewEstimates.set(sessionId, prev); // LRU: keep the live session resident
+    return total;
   }
-  const paired = pairedCallIds(vis);
-  const visibleToolIds = new Set(
-    vis
-      .filter(
-        (n) =>
-          n.msg.role === "tool" &&
-          n.msg.tool_call_id &&
-          paired.has(n.msg.tool_call_id),
-      )
-      .map((n) => n.msg.tool_call_id!),
-  );
+
   let estimated = 0;
-  for (const n of vis) {
-    if (nodeRendersToNothing(n, visibleToolIds)) continue;
+  for (const n of view) {
+    if (nodeRendersToNothing(n, toolIds)) continue;
     estimated += nodeTokenEstimate(n);
   }
+  void paired;
   viewEstimates.delete(sessionId);
-  viewEstimates.set(sessionId, { stamp, total: estimated });
+  viewEstimates.set(sessionId, {
+    total: estimated,
+    nodesLen: view.length,
+    lastNode: view[view.length - 1],
+    opSeq: cur.opSeq,
+    stateRev: cur.stateRev,
+    toolIdsSize: toolIds.size,
+  });
   while (viewEstimates.size > MAX_VIEW_ESTIMATES) {
     const oldest = viewEstimates.keys().next().value;
     if (oldest === undefined) break;

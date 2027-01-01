@@ -4,8 +4,8 @@ import {
   currentViewGeneration,
   projectView,
   parseToolCalls,
-  pairedCallIds,
-  viewStamp,
+  viewCursor,
+  viewPairing,
   type ViewNode,
 } from "./view.ts";
 
@@ -90,16 +90,45 @@ function evictRendered(): void {
 }
 
 /**
- * Assembled-history cache: the walk below is O(view) even with every node a
- * memo hit (10k Map lookups + array pushes per step on a long session), and
- * within a turn the view differs from the previous step only by the tail.
- * The whole visible view is a pure function of (projectView result, markers),
- * and the view itself is a pure function of its watermark (see viewStamp),
- * so an unchanged stamp lets the prefix — everything before `trailing` — be
- * returned as-is. `dropRenderCache` runs on /reload and session delete, where
- * markers can flip or node ids could collide.
+ * Assembled-history cache.
+ *
+ * `renderContext` runs on every step of a turn, and within a turn the view
+ * differs from the previous step by the rows appended since — yet the walk
+ * below is O(view) even when every node is a memo hit (Map lookup + key build +
+ * push per node; measured 27–40 ms on a 12k-message session after ONE appended
+ * row). Two ways to avoid it, both kept here:
+ *
+ *  - an unchanged view (`key` equal) returns the cached prefix as-is;
+ *  - a view that only GREW extends the cached prefix with the new tail instead
+ *    of re-walking the whole history. That is only sound while nothing already
+ *    rendered can change: no op arrived, no visibility flipped (`stateRev`), the
+ *    old nodes are still a prefix of the projection, and the pairing set did not
+ *    gain a call id an already-rendered node reads (a late tool result can turn
+ *    an unpaired assistant call into a kept one).
+ *
+ * `dropRenderCache` runs on /reload and session delete, where markers can flip
+ * or node ids could collide.
  */
-let historyCache: { key: string; out: ChatMessage[] } | null = null;
+interface HistoryCache {
+  /** `<sessionId>:<thread>:<generation>:<markers>` — the full-equality key */
+  key: string;
+  /** the history WITHOUT the system message, safe to append to */
+  out: ChatMessage[];
+  /** how many view nodes the cached `out` accounts for */
+  nodesLen: number;
+  /** last node consumed — identity check that the projection is still a prefix */
+  lastNode: ViewNode | undefined;
+  /** viewCursor() at the time of the last extension */
+  msgSeq: number;
+  opSeq: number;
+  stateRev: number;
+  /** size of the pairing's toolIds set; growth can change an earlier node */
+  toolIdsSize: number;
+  markers: boolean;
+  generation: number;
+  sessionId: string;
+}
+let historyCache: HistoryCache | null = null;
 export function dropRenderCache(): void {
   historyCache = null;
 }
@@ -203,53 +232,24 @@ function renderNode(
 const CONTINUE_FOLLOWUP =
   "(continue from where you stopped — pick the thought above up, do not repeat it)";
 
-export function renderContext(
-  sessionId: string,
-  systemPrompt: string,
-  opts: { markers?: boolean; trailing?: string; prefill?: string } = {},
-): ChatMessage[] {
-  const markers = opts.markers ?? true;
-  // Project FIRST: the cache key must be the watermark AFTER the projection is
-  // up to date, not before. On a cold session `viewStamp` read "0:0", matched
-  // an empty-history entry cached under the same "0:0" key, and returned only
-  // [system] — omitting every message. The stamp read here is then the stamp
-  // stored below, so the entry is never filed under a stale watermark.
-  const view = projectView(sessionId);
-  const hKey = `${sessionId}:${viewStamp(sessionId)}:${currentViewGeneration()}:${markers ? 1 : 0}`;
-  const cached = historyCache?.key === hKey ? historyCache.out : null;
-  if (cached) {
-    const out: ChatMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...cached,
-    ];
-    // Ephemeral tail, rebuilt every step and never stored: the runtime header,
-    // then (for a `/continue`) the assistant prefill and the one-line follow-up
-    // that makes the request well-formed on every provider.
-    if (opts.trailing) out.push({ role: "user", content: opts.trailing });
-    if (opts.prefill) {
-      out.push({ role: "assistant", content: opts.prefill });
-      out.push({ role: "user", content: CONTINUE_FOLLOWUP });
-    }
-    return out;
-  }
-  const out: ChatMessage[] = [{ role: "system", content: systemPrompt }];
-  // "visible" is not enough for a tool result: the provider also requires it to
-  // sit immediately after the call it answers (see pairedCallIds). An aborted
-  // step leaves both halves in the transcript, minutes apart and with a steer
-  // between them, which the API rejects as "Tool result is missing".
-  const paired = pairedCallIds(view);
-  const visibleToolIds = new Set(
-    view
-      .filter(
-        (n) =>
-          !n.deleted &&
-          n.msg.role === "tool" &&
-          n.msg.tool_call_id &&
-          paired.has(n.msg.tool_call_id),
-      )
-      .map((n) => n.msg.tool_call_id!),
-  );
-
+/**
+ * Append the rendered form of `nodes[from..]` to `out`.
+ *
+ * Split out of `renderContext` so an incremental extension can resume at the
+ * first node it has not rendered yet instead of re-walking the whole history —
+ * the cache-hit path only covers an UNCHANGED view, and a turn step appends a
+ * row every time, so the expensive case was the one right after an append.
+ *
+ * `pending` is internal: every call starts and ends with an empty queue, which
+ * is what makes resuming safe (no summary is left half-emitted at the seam).
+ */
+function appendRendered(
+  nodes: ViewNode[],
+  from: number,
+  out: ChatMessage[],
+  visibleToolIds: Set<string>,
+  markers: boolean,
+): void {
   /**
    * Compaction summaries waiting to be emitted.
    *
@@ -277,7 +277,8 @@ export function renderContext(
     pending.length = 0;
   };
 
-  for (const n of view) {
+  for (let i = from; i < nodes.length; i++) {
+    const n = nodes[i]!;
     const m = n.msg;
     // the kept-calls key is computed even on a memo hit: it is the one input
     // that can change under an immutable row (an op hid a tool result)
@@ -322,10 +323,20 @@ export function renderContext(
     out.push(r.msg);
   }
   flush();
-  // cache the prefix (everything before trailing) under the watermark — the
-  // next call with an unchanged stamp reuses it wholesale (see historyCache)
-  const prefix = out.slice(1);
-  historyCache = { key: hKey, out: prefix };
+}
+
+/**
+ * The system message plus a copy of the cached history, then the ephemeral
+ * tail. The copy is what keeps `historyCache.out` append-only: a caller can
+ * freely mutate the array it gets back.
+ */
+function assemble(
+  systemPrompt: string,
+  history: ChatMessage[],
+  opts: { trailing?: string; prefill?: string },
+): ChatMessage[] {
+  const out: ChatMessage[] = [{ role: "system", content: systemPrompt }];
+  for (const m of history) out.push(m);
   // Ephemeral and last: rebuilt every step, never written to storage. Only the
   // bytes after this point may vary — the runtime header, then a `/continue`
   // prefill plus its one-line follow-up (so the model continues the thought it
@@ -338,6 +349,118 @@ export function renderContext(
     out.push({ role: "user", content: CONTINUE_FOLLOWUP });
   }
   return out;
+}
+
+/**
+ * Could appending the new tail change how an ALREADY-rendered node renders?
+ *
+ * Only through pairing: an assistant row whose calls were unpaired becomes
+ * paired when its result lands, and pairing requires the result to IMMEDIATELY
+ * follow (skipping deleted and storage-only rows). So only the last rendered
+ * node can be affected — and only if it is an assistant with calls that just
+ * gained pairing. Everything else a new row could touch (a replaced body, a
+ * hidden node, an un-orphaned result) moves `opSeq` or `stateRev`, which the
+ * caller checks separately.
+ *
+ * `prevToolCount` is the size of the pairing set the cached nodes were rendered
+ * against; when it is unchanged, no call gained a result and nothing can have
+ * moved. Otherwise the one candidate is the last node the cache consumed.
+ */
+function prefixGainedPairing(
+  nodes: ViewNode[],
+  renderedLen: number,
+  prevToolCount: number,
+  toolIds: Set<string>,
+): boolean {
+  if (toolIds.size === prevToolCount) return false;
+  let i = renderedLen - 1;
+  while (i >= 0) {
+    const n = nodes[i]!;
+    if (!n.deleted && n.msg.role !== "think" && n.msg.role !== "system") break;
+    i--;
+  }
+  if (i < 0) return false;
+  const n = nodes[i]!;
+  if (n.msg.role !== "assistant" || !n.msg.tool_calls) return false;
+  // a call of this row that has a result NOW had none when the row rendered
+  return parseToolCalls(n.msg).some((c) => toolIds.has(c.id));
+}
+
+export function renderContext(
+  sessionId: string,
+  systemPrompt: string,
+  opts: { markers?: boolean; trailing?: string; prefill?: string } = {},
+): ChatMessage[] {
+  const markers = opts.markers ?? true;
+  // Project FIRST: the cache key must be the watermark AFTER the projection is
+  // up to date, not before. On a cold session `viewStamp` read "0:0", matched
+  // an empty-history entry cached under the same "0:0" key, and returned only
+  // [system] — omitting every message. The stamp read here is then the stamp
+  // stored below, so the entry is never filed under a stale watermark.
+  const view = projectView(sessionId);
+  const gen = currentViewGeneration();
+  const cur = viewCursor(sessionId);
+  const hKey = `${sessionId}:${cur.msgSeq}:${cur.opSeq}:${cur.stateRev}:${gen}:${markers ? 1 : 0}`;
+  if (historyCache?.key === hKey)
+    return assemble(systemPrompt, historyCache.out, opts);
+
+  // "visible" is not enough for a tool result: the provider also requires it to
+  // sit immediately after the call it answers (see pairedCallIds). An aborted
+  // step leaves both halves in the transcript, minutes apart and with a steer
+  // between them, which the API rejects as "Tool result is missing".
+  const { toolIds, paired } = viewPairing(sessionId);
+
+  // ---- can the cached prefix be extended instead of re-walked? -------------
+  // A turn step appends rows every time, so the exact-key hit above almost
+  // never fires; without this the whole history was re-walked after every
+  // append (measured 27–40 ms at 12k messages). Sound only while nothing
+  // already rendered can change: no op landed since the cache was built
+  // (`opSeq` equal), no visibility flipped (`stateRev`), the pairing did not
+  // gain a call id an earlier assistant row reads, the projection still
+  // starts with the nodes the cache consumed, and markers/widths are the same.
+  const prev = historyCache;
+  const extend =
+    prev !== null &&
+    prev.sessionId === sessionId &&
+    prev.generation === gen &&
+    prev.markers === markers &&
+    prev.opSeq === cur.opSeq &&
+    prev.stateRev === cur.stateRev &&
+    prev.nodesLen > 0 &&
+    prev.nodesLen <= view.length &&
+    view[prev.nodesLen - 1] === prev.lastNode &&
+    prev.toolIdsSize <= toolIds.size &&
+    !prefixGainedPairing(view, prev.nodesLen, prev.toolIdsSize, toolIds);
+
+  if (extend) {
+    appendRendered(view, prev.nodesLen, prev.out, toolIds, markers);
+    // re-key so the very next call with no new rows is an exact hit
+    prev.key = hKey;
+    prev.nodesLen = view.length;
+    prev.lastNode = view[view.length - 1];
+    prev.msgSeq = cur.msgSeq;
+    prev.opSeq = cur.opSeq;
+    prev.stateRev = cur.stateRev;
+    prev.toolIdsSize = toolIds.size;
+    return assemble(systemPrompt, prev.out, opts);
+  }
+
+  const out: ChatMessage[] = [];
+  appendRendered(view, 0, out, toolIds, markers);
+  historyCache = {
+    key: hKey,
+    out,
+    nodesLen: view.length,
+    lastNode: view[view.length - 1],
+    msgSeq: cur.msgSeq,
+    opSeq: cur.opSeq,
+    stateRev: cur.stateRev,
+    toolIdsSize: toolIds.size,
+    markers,
+    generation: gen,
+    sessionId,
+  };
+  return assemble(systemPrompt, out, opts);
 }
 
 /** Estimated tokens of what would actually be sent (markers included). */
