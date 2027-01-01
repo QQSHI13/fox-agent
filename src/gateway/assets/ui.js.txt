@@ -39,7 +39,7 @@
     cards: new Map(), // tool call id -> activity row refs
     oldestSeq: 0,
     hasMore: false,
-    commands: [],
+
     slashSel: 0,
     slashItems: [],
     mentionItems: [],
@@ -47,7 +47,9 @@
     mentionSel: 0,
     attachments: [],
     panelOpen: false,
+    panelRendering: false,
     panelTab: "changes", // changes | files | activity
+
     selected: new Set(),
     themeCatalog: {},
     currentTheme: localStorage.getItem("fox.gw.theme") || "default",
@@ -103,7 +105,7 @@
   }
 
   async function refreshAllOnConnect() {
-    await Promise.allSettled([loadSessions(), loadCommands(), loadThemes()]);
+    await Promise.allSettled([loadSessions(), loadThemes()]);
     syncSubscriptions();
     if (S.sid) {
       refreshTranscript();
@@ -209,7 +211,7 @@
       hdr.appendChild(el("span", "proj-name", shortDir));
       hdr.lastChild.title = cwd;
       hdr.appendChild(el("span", "proj-count", String(rows.length)));
-      hdr.onclick = () => { S.sid && 0; createNewChat(cwd); };
+      hdr.onclick = () => createNewChat(cwd);
       g.appendChild(hdr);
 
       for (const s of rows.slice(0, 30)) {
@@ -278,7 +280,6 @@
   }
   function moveComposerToDock() {
     if (!S.composerInWelcome) return;
-    $("chat-scroll") || document.querySelector(".chat-scroll");
     document.querySelector(".chat-pane").appendChild($("composerDock"));
     S.composerInWelcome = false;
   }
@@ -836,9 +837,9 @@
       wrap.className = "mrow toolrow";
       const a = safeParse(m.toolArgs || "{}") || {};
       const sum = activitySummary(m.toolName || "tool", m.toolArgs || "", m.text);
-      const root = el("div", "act-row");
+      const root = el("div", "act-row" + (m.failed ? " err" : ""));
       const head = el("div", "act-head");
-      head.append(el("span", "act-box", toolGlyph(m.toolName)), el("span", "act-label", sum.verb), el("span", "act-detail-inline", sum.detail || toolNameAndFile(m)), el("span", "act-check", "✓"));
+      head.append(el("span", "act-box", toolGlyph(m.toolName)), el("span", "act-label", sum.verb), el("span", "act-detail-inline", sum.detail || toolNameAndFile(m)), el("span", "act-check", m.failed ? "✕" : "✓"));
       const body = el("div", "act-body hidden");
       const oldStr = a.oldString ?? a.old_str;
       const newStr = a.newString ?? a.new_str;
@@ -1718,8 +1719,21 @@
   $("btnGitCommit").onclick = () => openPanel("changes");
   $("chipBranch").onclick = () => openPanel("changes");
 
+  // Re-entrancy guard: renderPanel's "changes" tab refreshes the workspace,
+  // and refreshWorkspace re-renders the changes panel when it is open. Without
+  // this they call each other forever (an infinite RPC loop while the panel
+  // is open).
   async function renderPanel() {
-    if (!S.panelOpen) return;
+    if (!S.panelOpen || S.panelRendering) return;
+    S.panelRendering = true;
+    try {
+      await renderPanelBody();
+    } finally {
+      S.panelRendering = false;
+    }
+  }
+
+  async function renderPanelBody() {
     const tabs = $("panelTabs");
     tabs.innerHTML = "";
     const g = el("div", "ptab-group");
@@ -2013,9 +2027,6 @@
   }
 
   // Connect transport & show initial new-chat screen once linked
-  async function loadCommands() {
-    try { S.commands = await rpc("command.list"); } catch {}
-  }
   showWelcome();
   if (transport.open) refreshAllOnConnect();
   else {

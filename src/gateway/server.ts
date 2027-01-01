@@ -6,6 +6,7 @@
  * which uses the daemon's own `TurnOwner` and shared turn queue.
  */
 import type { ServerWebSocket } from "bun";
+import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import uiHtmlText from "./assets/ui.html.txt" with { type: "text" };
@@ -77,6 +78,8 @@ export interface CreateGatewayServerOptions {
   port?: number;
   hostname?: string;
   authToken?: string;
+  /** Live token accessor — a rotated token applies without a restart. Falls back to `authToken`. */
+  getAuthToken?: () => string | undefined;
   /** Override UI assets directory (custom frontend without rebuilding fox). */
   uiDir?: string;
   /** Live accessor — when supplied, changes apply without restarting the listener. */
@@ -162,11 +165,27 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     for (const ws of serverWebSockets) sendTo(ws, { push: true, ...payload });
   }
 
+  function liveAuthToken(): string | undefined {
+    return opts.getAuthToken?.() ?? opts.authToken;
+  }
+
   function tokenOk(req: Request, url: URL): boolean {
-    if (!opts.authToken) return true;
-    if (url.searchParams.get("token") === opts.authToken) return true;
-    const auth = req.headers.get("authorization") ?? "";
-    return auth === `Bearer ${opts.authToken}`;
+    const want = liveAuthToken();
+    if (!want) return true;
+    const given = url.searchParams.get("token") ??
+      ((req.headers.get("authorization") ?? "").startsWith("Bearer ")
+        ? (req.headers.get("authorization") ?? "").slice(7)
+        : null);
+    if (given === null) return false;
+    // constant-time on equal length; length compare leaks nothing useful locally
+    return given.length === want.length && timingSafeEqual(Buffer.from(given), Buffer.from(want));
+  }
+
+  /** Clamp a client-supplied limit so `-1`/NaN cannot turn into "unlimited". */
+  function clampLimit(raw: unknown, def: number, max = 500): number {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return def;
+    return Math.max(1, Math.min(max, Math.floor(n)));
   }
 
   function jsonError(msg: string, status = 400): Response {
@@ -175,7 +194,12 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
 
   async function handleHttp(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    const path = decodeURIComponent(url.pathname);
+    let path: string;
+    try {
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      return jsonError("bad request path", 400);
+    }
 
     if (path === "/health" || path === "/api/health") {
       return Response.json({
@@ -251,7 +275,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     if (path.startsWith("/api/")) {
       if (path === "/api/sessions" && req.method === "GET") {
         return Response.json(
-          engine.sessions(Number(url.searchParams.get("limit") ?? 100) || 100),
+          engine.sessions(clampLimit(url.searchParams.get("limit"), 100)),
         );
       }
       if (path === "/api/sessions" && req.method === "POST") {
@@ -285,7 +309,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           const before = url.searchParams.has("before")
             ? Number(url.searchParams.get("before"))
             : undefined;
-          const limit = Number(url.searchParams.get("limit") ?? 120) || 120;
+          const limit = clampLimit(url.searchParams.get("limit"), 120);
           return Response.json({ info, page: engine.transcript(id, before, limit) });
         }
         if (sub === "fork" && req.method === "POST") {
@@ -336,11 +360,11 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
   }
 
   /**
-   * Same-origin only. A browser request carries `Origin`; it is allowed when
-   * it matches this listener's own host or is loopback (localhost dev shells).
-   * Native clients (CLI, curl, desktop shells) send no Origin at all and pass
-   * through. Reflecting an arbitrary Origin is what enabled any visit to a
-   * malicious page to POST /api/sessions and open a WS against localhost.
+   * Same-origin only: a browser `Origin` is allowed when its host:port equals
+   * this request's `Host` (the listener we actually bind). Native clients
+   * (CLI, curl, desktop shells) send no Origin and pass through. A wildcard
+   * loopback allowance let ANY other local web app on localhost drive the
+   * daemon and read responses, so it must be an exact match.
    */
   function allowedOrigin(req: Request): boolean {
     const origin = req.headers.get("origin");
@@ -349,13 +373,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     try {
       const o = new URL(origin);
       const host = req.headers.get("host") ?? "";
-      if (host && o.host === host) return true;
-      return (
-        o.hostname === "127.0.0.1" ||
-        o.hostname === "localhost" ||
-        o.hostname === "::1" ||
-        o.hostname === "[::1]"
-      );
+      return !!host && o.host === host;
     } catch {
       return false;
     }
@@ -412,6 +430,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           pid: process.pid,
           daemon: true,
           capabilities: GATEWAY_PROTOCOL.methods,
+          protocol: GATEWAY_PROTOCOL,
           runningSessions: engine.sessions(200).filter((s) => s.running).map((s) => s.id),
         });
       },
@@ -457,7 +476,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 reply({ ok: true });
                 break;
               case "sessions.list":
-                reply(engine.sessions(Number(p.limit ?? 100) || 100));
+                reply(engine.sessions(clampLimit(p.limit, 100)));
                 break;
               case "sessions.create":
                 reply(engine.createSession(typeof p.cwd === "string" ? p.cwd : undefined));
@@ -470,7 +489,8 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                   page: engine.transcript(
                     sid,
                     p.before !== undefined ? Number(p.before) : undefined,
-                    p.limit !== undefined ? Number(p.limit) : undefined,
+                    p.limit !== undefined ? clampLimit(p.limit, 120) : undefined,
+                    p.includeHidden === true,
                   ),
                 });
                 break;
@@ -481,7 +501,8 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                   engine.transcript(
                     sid,
                     p.before !== undefined ? Number(p.before) : undefined,
-                    p.limit !== undefined ? Number(p.limit) : undefined,
+                    p.limit !== undefined ? clampLimit(p.limit, 200) : undefined,
+                    p.includeHidden === true,
                   ),
                 );
                 break;
@@ -678,6 +699,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                   reply(
                     await fn(p, {
                       plugin: m[1]!,
+                      ...(p.sessionId !== undefined ? { sessionId: String(p.sessionId) } : {}),
                       broadcast: (ev) => broadcastAll({ ...ev, event: `plugin.${m[1]}` }),
                     }),
                   );
@@ -740,25 +762,17 @@ export function createGatewayController(opts: {
     };
   };
 
-  /** The auth token the live listener was created with. */
-  let liveAuthToken: string | undefined;
-
   return {
     async start(o = {}) {
       if (o.port !== undefined || o.hostname !== undefined)
         explicitBind = { port: o.port, hostname: o.hostname };
       const want = effective({ port: o.port, hostname: o.hostname });
       if (handle) {
-        if (
-          handle.port === want.port &&
-          handle.hostname === want.hostname &&
-          liveAuthToken === want.authToken
-        )
+        if (handle.port === want.port && handle.hostname === want.hostname)
           return this.status();
-        // Port, bind or token changed: restart the listener on the new
-        // address/credentials. Create the new one BEFORE stopping the old so a
-        // failed bind (EADDRINUSE) leaves the working listener up instead of
-        // taking the whole gateway down.
+        // Bind changed: create the new listener BEFORE stopping the old so a
+        // failed bind (EADDRINUSE) leaves the working one up. The token is read
+        // live per request, so a token-only change needs no restart at all.
         const old = handle;
         try {
           handle = await createGatewayServer({
@@ -766,10 +780,10 @@ export function createGatewayController(opts: {
             port: want.port,
             hostname: want.hostname,
             authToken: want.authToken,
+            getAuthToken: () => opts.getConfig().gateway?.authToken,
             uiDir: want.uiDir,
             getUiDir: () => opts.getConfig().gateway?.uiDir,
           });
-          liveAuthToken = want.authToken;
         } catch (e) {
           handle = old;
           throw e;
@@ -782,10 +796,10 @@ export function createGatewayController(opts: {
             port: want.port,
             hostname: want.hostname,
             authToken: want.authToken,
+            getAuthToken: () => opts.getConfig().gateway?.authToken,
             uiDir: want.uiDir,
             getUiDir: () => opts.getConfig().gateway?.uiDir,
           });
-          liveAuthToken = want.authToken;
         } catch (e) {
           handle = null;
           throw e;
@@ -814,9 +828,9 @@ export function createGatewayController(opts: {
     },
     onConfigChange() {
       if (!handle) return;
-      // Restart the listener when the global bind or auth config changed
-      // underneath us — a rotated authToken that the live listener never sees
-      // silently leaves the old (or no) token in force.
+      // Restart the listener when the global bind changed underneath us. The
+      // auth token is read live per request, so a rotation applies immediately
+      // without touching the listener.
       const g = opts.getConfig().gateway ?? {};
       const portChanged =
         g.port !== undefined &&
@@ -826,8 +840,7 @@ export function createGatewayController(opts: {
         g.hostname !== undefined &&
         handle.hostname !== g.hostname &&
         explicitBind?.hostname === undefined;
-      const tokenChanged = (g.authToken ?? undefined) !== liveAuthToken;
-      if (!portChanged && !hostChanged && !tokenChanged) return;
+      if (!portChanged && !hostChanged) return;
       void this.start().catch((e) => {
         console.error(
           `fox-agent: gateway restart failed: ${(e as Error)?.message ?? e}\n`,

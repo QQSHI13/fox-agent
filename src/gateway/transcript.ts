@@ -122,10 +122,23 @@ function toWire(n: ViewNode, callInfo: Map<string, { name: string; args: string 
  * ascending `seq` order. `before` (exclusive) pages toward older messages;
  * `limit` caps the page size (default 120, max 500).
  */
+const EMPTY_PAGE: TranscriptPage = {
+  messages: [],
+  hasMore: false,
+  oldestSeq: 0,
+  maxSeq: 0,
+  stamp: "0:0",
+  visibleCount: 0,
+  hiddenCount: 0,
+};
+
 export function transcriptPage(
   sessionId: string,
   opts: { before?: number; limit?: number; includeHidden?: boolean; stampOnly?: string } = {},
 ): TranscriptPage {
+  // An unknown id must not reach projectView/sessionDb: opening the db CREATES
+  // an empty session file on disk, so every bogus id left an orphan .db.
+  if (!getSession(sessionId)) return { ...EMPTY_PAGE };
   const all = projectView(sessionId);
   let maxSeq = 0;
   const callInfo = new Map<string, { name: string; args: string }>();

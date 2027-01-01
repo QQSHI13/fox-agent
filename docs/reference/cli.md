@@ -94,13 +94,16 @@ hostname = "127.0.0.1"
   (`cache-control: no-store`), falling back to the built-in UI for files you
   don't provide (`ui.css`, `markdown.js`, `transport.js`, etc.). Changes show up
   on browser refresh — no `fox` rebuild needed.
-- `GET /api/capabilities` (and the WebSocket `hello` frame's `capabilities`
-  field) lists every RPC method, HTTP route, push event and agent event type.
+- `GET /api/capabilities` returns the protocol manifest (RPC methods, HTTP
+  routes, push events, agent event types). The WebSocket `hello` frame carries
+  `capabilities` (the method list) and `protocol` (the same manifest).
 - Load `/transport.js` in any custom UI (or Tauri/Electron shell): it provides
   `window.FoxTransport.create()` with `request(method, params)` and
   `onMessage(fn)`, working over WebSocket in browsers/PWAs and over native IPC
   bridges when wrapped in Tauri (`window.__TAURI__`) or Electron
-  (`window.FoxDesktop`). CORS is enabled for cross-origin shells.
+  (`window.FoxDesktop`). Browser requests are same-origin only: an `Origin`
+  header is allowed only when its host:port equals the listener's own `Host`
+  (no wildcard loopback allowance); native clients send no `Origin` and pass.
 
 The PWA manifest and service worker are served at `/manifest.webmanifest` and
 `/sw.js`, so the gateway is installable as an app straight from a browser.

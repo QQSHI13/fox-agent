@@ -68,7 +68,11 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.6 var(--font-ui); overflow: hidden; }
 button { font: inherit; color: inherit; cursor: pointer; }
 input, textarea { font: inherit; color: var(--text); }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: none; }
+button:focus-visible, input:focus-visible, textarea:focus-visible,
+a:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 kbd { font: 10.5px var(--font-mono); color: var(--text-4); background: var(--bg-elev); border-radius: 4px; padding: 1px 5px; }
 .hidden { display: none !important; }
 

@@ -62,6 +62,33 @@ import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
 import { transcriptPage, type TranscriptPage } from "./transcript.ts";
 
+/** Cap a `!cmd`'s piped stdout/stderr so one runaway command cannot flood every
+ *  connected browser with a single giant frame (keeps the head, truncates). */
+const SHELL_OUTPUT_CAP = 200_000;
+async function readCapped(stream: ReadableStream<Uint8Array> | null): Promise<string> {
+  if (!stream) return "";
+  const reader = stream.getReader();
+  const dec = new TextDecoder();
+  let out = "";
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (truncated) continue; // drain so the child never blocks on a full pipe
+      out += dec.decode(value, { stream: true });
+      if (out.length > SHELL_OUTPUT_CAP) {
+        out = out.slice(0, SHELL_OUTPUT_CAP);
+        truncated = true;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  out += dec.decode();
+  return truncated ? out + "\n… (output truncated)" : out;
+}
+
 export interface SessionSummary {
   id: string;
   title: string | null;
@@ -120,6 +147,8 @@ export class GatewayEngine {
   private promptByToolKey = new Map<string, { clientId: number; resolve: (v: unknown) => void }>();
   private attached = new Map<string, () => void>();
   private watchCount = new Map<string, number>();
+  /** Session -> pids of in-flight `!cmd` shells, so abort() can kill them. */
+  private shells = new Map<string, Set<number>>();
 
   constructor(
     readonly bridge: GatewayBridge,
@@ -507,6 +536,9 @@ export class GatewayEngine {
     for (const [id, sid] of [...this.promptSessions]) {
       if (sid === sessionId) this.cancelPrompt(id);
     }
+    // `!cmd` shells belong to the session too: an abort must not leave them running.
+    for (const pid of this.shells.get(sessionId) ?? []) killTree(pid);
+    this.shells.delete(sessionId);
     return { ok };
   }
 
@@ -577,6 +609,7 @@ export class GatewayEngine {
   private async runShell(sessionId: string, cmd: string): Promise<void> {
     const st = this.stateFor(sessionId);
     this.hooks.push(sessionId, { event: "shell.start", sessionId, cmd });
+    let pid = 0;
     try {
       const proc = Bun.spawn([shellPath(), "-c", cmd], {
         cwd: st.cwd,
@@ -586,6 +619,10 @@ export class GatewayEngine {
         detached: true,
         env: childEnv(),
       });
+      pid = proc.pid;
+      let set = this.shells.get(sessionId);
+      if (!set) this.shells.set(sessionId, (set = new Set()));
+      set.add(pid);
       // killTree() sends TERM and returns the canceller for its pending KILL;
       // calling `killTree(pid)()` here invoked that canceller immediately and
       // cancelled the SIGKILL, so `!cmd` timeouts never killed a process that
@@ -595,8 +632,8 @@ export class GatewayEngine {
       }, 120_000);
       timer.unref?.();
       const [out, err] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
+        readCapped(proc.stdout),
+        readCapped(proc.stderr),
       ]);
       clearTimeout(timer);
       const code = await proc.exited;
@@ -616,6 +653,12 @@ export class GatewayEngine {
         output: `shell error: ${(e as Error).message}`,
         code: -1,
       });
+    } finally {
+      const set = this.shells.get(sessionId);
+      if (set) {
+        set.delete(pid);
+        if (!set.size) this.shells.delete(sessionId);
+      }
     }
   }
 
@@ -773,7 +816,7 @@ export class GatewayEngine {
       ...(res.exit ? { exit: true } : {}),
       ...(res.storeChanged ? { storeChanged: true } : {}),
     };
-    if (res.picker) out.picker = "sessions";
+    if (res.picker) out.picker = res.picker.kind;
     if (res.task) {
       const task = res.task;
       out.busy = true;
