@@ -82,10 +82,30 @@ with TUI windows on the same session. Configure it in global `config.toml`:
 autoStart = true      # start listening whenever the owner daemon boots
 port = 8787
 hostname = "127.0.0.1"
-# authToken = "secret"  # optional bearer / ?token= protection
+# authToken = "secret"  # optional; otherwise a token is generated and persisted
+# noAuth = true         # explicit opt-out (loopback binds only)
 ```
 
+**Authentication is on by default.** With no `authToken` set, the first start
+generates a random token and stores it 0600 at `$FOX_AGENT_HOME/gateway-token`;
+`fox gateway` prints the URL carrying it once (`/?token=…`), the WS upgrade
+swaps that for an HttpOnly session cookie, and the page scrubs the token from
+the address bar. Programmatic clients send `Authorization: Bearer <token>` or
+`?token=` on the WebSocket URL. `noAuth = true` is the only way to turn auth
+off, and a non-loopback `hostname` with no token is refused at start (the
+gateway refuses to bind `0.0.0.0` unauthenticated).
+
+Browser requests are same-origin only: an `Origin` header is allowed only when
+its host:port equals the request `Host` **and** that host is loopback or the
+configured bind host (a DNS-rebinding page is rejected). Native clients send no
+`Origin` and pass.
+
 `[gateway]` is global-only — a project's `fox-agent.toml` cannot bind a socket.
+
+Commands that change the machine (`/upgrade`, `/login`, `/plugin add`,
+`/settings`, `/export`, `/import`, `/share`, `/reload`, `/theme`, `/thinking`,
+`/prune`, `/delete`, `/init`) are refused over the gateway's `command.run`
+(`CommandSpec.mutates`) — run them in the terminal.
 
 ### Customizing the gateway UI later (no rebuild)
 
@@ -101,9 +121,14 @@ hostname = "127.0.0.1"
   `window.FoxTransport.create()` with `request(method, params)` and
   `onMessage(fn)`, working over WebSocket in browsers/PWAs and over native IPC
   bridges when wrapped in Tauri (`window.__TAURI__`) or Electron
-  (`window.FoxDesktop`). Browser requests are same-origin only: an `Origin`
-  header is allowed only when its host:port equals the listener's own `Host`
-  (no wildcard loopback allowance); native clients send no `Origin` and pass.
+  (`window.FoxDesktop`). Browser requests are same-origin only (see above);
+  native clients send no `Origin` and pass.
+- Workspace reads (`workspace.info`, `workspace.diff`, `workspace.tree`,
+  `files.at`) take a `sessionId`, never a `cwd` — the daemon resolves the
+  directory from the session. `@path` mentions in a gateway turn only inline
+  files inside the session's cwd.
+- `/theme` from the web UI is a local browser preference; the TUI's global
+  theme is not touched.
 
 The PWA manifest and service worker are served at `/manifest.webmanifest` and
 `/sw.js`, so the gateway is installable as an app straight from a browser.

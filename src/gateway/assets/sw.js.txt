@@ -27,12 +27,19 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        if (res.ok && url.origin === location.origin) {
+        const cc = res.headers.get("cache-control") || "";
+        if (res.ok && url.origin === location.origin && !/no-store/i.test(cc)) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match("/"))),
+      .catch(() =>
+        // The app shell answers navigation requests only — an offline asset
+        // request must not get index.html back as if it were that asset.
+        caches
+          .match(e.request)
+          .then((r) => r || (e.request.mode === "navigate" ? caches.match("/") : undefined)),
+      ),
   );
 });

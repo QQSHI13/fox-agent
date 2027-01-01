@@ -14,7 +14,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import { sniffBinary } from "./fs.ts";
 import {
   MAX_ATTACH_BYTES,
@@ -27,7 +27,11 @@ const MAX_FILE_BYTES = 64_000;
 const MAX_TOTAL_BYTES = 200_000;
 
 /** A dropped/pasted token as a real file path, or null. */
-export function droppedPath(tok: string, cwd: string): string | null {
+export function droppedPath(
+  tok: string,
+  cwd: string,
+  opts?: { confine?: boolean },
+): string | null {
   let t = tok.trim();
   if (!t || /\n/.test(t)) return null;
   if (
@@ -42,8 +46,14 @@ export function droppedPath(tok: string, cwd: string): string | null {
       return null;
     }
   }
-  if (t.startsWith("~/") || t === "~") t = homedir() + t.slice(1);
+  if (!opts?.confine && (t.startsWith("~/") || t === "~")) t = homedir() + t.slice(1);
   const p = resolve(cwd, t);
+  // Confined callers (the web gateway) may only inline files inside `cwd`:
+  // `@/etc/passwd` or `@../../secret` must not leak a file into the model.
+  if (opts?.confine) {
+    const root = resolve(cwd);
+    if (p !== root && !p.startsWith(root + sep)) return null;
+  }
   try {
     return statSync(p).isFile() ? p : null;
   } catch {
@@ -76,6 +86,7 @@ export function expandMentions(
   text: string,
   cwd: string,
   model?: string,
+  opts?: { confine?: boolean },
 ): MentionResult {
   const files: string[] = [];
   const media: MediaPart[] = [];
@@ -88,7 +99,7 @@ export function expandMentions(
     /@(?:"([^"]+)"|'([^']+)'|(\S+))/g,
     (m, dq?: string, sq?: string, bare?: string) => {
       const tok = dq ?? sq ?? bare ?? "";
-      const p = droppedPath(tok, cwd);
+      const p = droppedPath(tok, cwd, opts);
       if (!p) return m;
       const mt = mediaTypeOf(p);
       if (mt) {

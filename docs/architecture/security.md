@@ -116,9 +116,14 @@ scripts.
   and _every_ answer is judged by the same rules (not just the URL's host), every
   redirect hop is re-checked, and bodies are stream-capped before truncation.
   `FOX_AGENT_ALLOW_PRIVATE_FETCH=1` re-enables local URLs deliberately.
-- **`fox gateway` binds local-only by default.** It runs inside the owner daemon
-  with full tool access. Set `authToken` under `[gateway]` if you expose it
-  beyond localhost.
+- **`fox gateway` binds local-only by default and requires a token.** It runs
+  inside the owner daemon with full tool access. Auth is on by default (a token
+  persisted 0600 under `$FOX_AGENT_HOME/gateway-token`, or `[gateway] authToken`);
+  `noAuth = true` is the explicit opt-out and is refused on a non-loopback bind.
+  Commands that change the machine (`CommandSpec.mutates`: `/upgrade`, `/login`,
+  `/plugin add`, `/settings`, `/export`, …) are refused over the gateway's
+  `command.run`. Workspace reads resolve `cwd` from the session id, never from
+  the request, and `@path` mentions are confined to the session cwd.
 
 ## What to do about it
 

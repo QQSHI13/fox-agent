@@ -9,7 +9,7 @@
  *  - a `!cmd` shell is killed when the session turn is aborted.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -116,10 +116,10 @@ describe("gateway workspace diff confinement", () => {
 });
 
 describe("gateway server origin and auth", () => {
-  test("origin must match host exactly, sentinel/test origin does not get reflected", async () => {
+  test("origin must match host exactly; another loopback app and a rebinding origin are refused", async () => {
     const { createGatewayServer } = await import("../src/gateway/server.ts");
     const bridge = fakeBridge();
-    const h = await createGatewayServer({ bridge, port: 0, hostname: "127.0.0.1" });
+    const h = await createGatewayServer({ bridge, port: 0, hostname: "127.0.0.1", noAuth: true });
     try {
       // same host:port = same-origin, allowed
       const ok = await fetch(`${h.url}/health`, { headers: { origin: h.url } });
@@ -129,7 +129,7 @@ describe("gateway server origin and auth", () => {
         headers: { origin: "http://localhost:5173" },
       });
       expect(foreign.status).toBe(403);
-      // ...unless its host matches the Host header exactly
+      // a DNS-rebinding host that merely echoes the Host header is not a loopback name
       const evil = await fetch(`${h.url}/health`, {
         headers: { origin: "http://evil.example" },
       });
@@ -139,9 +139,38 @@ describe("gateway server origin and auth", () => {
     }
   });
 
+  test("auth is ON by default: no token → 401, persisted token from FOX_AGENT_HOME works", async () => {
+    const { createGatewayServer } = await import("../src/gateway/server.ts");
+    const { gatewayTokenPath } = await import("../src/gateway/token.ts");
+    // no authToken and no noAuth: a token is generated and required
+    const h = await createGatewayServer({ bridge: fakeBridge(), port: 0, hostname: "127.0.0.1" });
+    try {
+      expect((await fetch(`${h.url}/api/plugins`)).status).toBe(401);
+      // unauthenticated /health is a bare liveness probe, no env detail
+      const health = (await (await fetch(`${h.url}/health`)).json()) as Record<string, unknown>;
+      expect(health).toEqual({ ok: true });
+      const token = readFileSync(gatewayTokenPath(), "utf8").trim();
+      expect(token.length).toBeGreaterThanOrEqual(32);
+      expect(
+        (await fetch(`${h.url}/api/plugins`, { headers: { authorization: `Bearer ${token}` } })).status,
+      ).toBe(200);
+      // the entry URL carries the token once
+      expect(h.entryUrl).toContain(`?token=${encodeURIComponent(token)}`);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test("a non-loopback bind without a token is refused", async () => {
+    const { createGatewayServer } = await import("../src/gateway/server.ts");
+    expect(() =>
+      createGatewayServer({ bridge: fakeBridge(), port: 0, hostname: "0.0.0.0", noAuth: true }),
+    ).toThrow(/without authentication/);
+  });
+
   test("the auth token is read live, so a rotated token applies without a restart", async () => {
     const { createGatewayServer } = await import("../src/gateway/server.ts");
-    let token: string | undefined = "one";
+    let token: string | undefined = "one-token-1234567890";
     const bridge = fakeBridge();
     const h = await createGatewayServer({
       bridge,
@@ -153,12 +182,12 @@ describe("gateway server origin and auth", () => {
       const member = (path: string, t?: string) =>
         fetch(`${h.url}${path}${t ? `?token=${t}` : ""}`);
       expect((await member("/api/plugins")).status).toBe(401);
-      expect((await member("/api/plugins", "one")).status).toBe(200);
-      token = "two";
+      expect((await member("/api/plugins", "one-token-1234567890")).status).toBe(200);
+      token = "two-token-1234567890";
       // old token is rejected immediately, new one accepted — no restart
-      expect((await member("/api/plugins", "one")).status).toBe(401);
-      expect((await member("/api/plugins", "two")).status).toBe(200);
-      // clearing the token reopens the listener
+      expect((await member("/api/plugins", "one-token-1234567890")).status).toBe(401);
+      expect((await member("/api/plugins", "two-token-1234567890")).status).toBe(200);
+      // explicit noAuth reopens the listener
       token = undefined;
       expect((await member("/api/plugins")).status).toBe(200);
     } finally {

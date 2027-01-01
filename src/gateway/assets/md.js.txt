@@ -38,6 +38,9 @@
   function safeUrl(raw) {
     var h = String(raw || "").trim();
     if (!h) return "";
+    // Protocol-relative (//host/path) points at another origin; treat it the
+    // same as any other off-site scheme and unwrap it.
+    if (h.startsWith("//")) return "";
     // Anything with a scheme must be http(s) or mailto. This rejects
     // javascript:, data:, vbscript:, file: - the set that turns a transcript
     // line into an XSS or a local-file probe.
@@ -49,7 +52,7 @@
   function link(href, text, title) {
     var h = safeUrl(href.replace(/&amp;/g, "&"));
     if (!h) return text;
-    var t = title ? ' title="' + title + '"' : "";
+    var t = title ? ' title="' + esc(title) + '"' : "";
     return (
       '<a href="' +
       esc(h) +
@@ -233,17 +236,9 @@
       // blockquote: one level at a time; recursion handles nesting
       if (QUOTE.test(line)) {
         var q = [];
-        while (
-          i < n &&
-          (QUOTE.test(lines[i]) ||
-            (q.length &&
-              !blank(lines[i]) &&
-              !startsBlock(lines[i]) &&
-              !TABLE_SEP.test(lines[i]) &&
-              lines[i][0] === ">"))
-        ) {
+        while (i < n && QUOTE.test(lines[i])) {
           var mq = lines[i].match(QUOTE);
-          q.push(mq ? mq[1] : lines[i]);
+          q.push(mq[1]);
           i++;
         }
         out.push("<blockquote>\n" + blocks(q).join("\n") + "\n</blockquote>");

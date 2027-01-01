@@ -358,8 +358,15 @@ export interface GatewayConfig {
   port?: number;
   /** Bind address — keep 127.0.0.1 unless you know why not. */
   hostname?: string;
-  /** Optional shared bearer token required on HTTP and WebSocket. */
+  /**
+   * Shared bearer token required on HTTP and WebSocket. Auth is ON by default:
+   * when unset, a token is generated and persisted under FOX_AGENT_HOME
+   * (`gateway-token`, 0600) and `fox gateway` prints the URL carrying it.
+   */
   authToken?: string;
+  /** Opt OUT of authentication entirely. Explicit and loud: only for a trusted
+   *  loopback setup; a non-loopback bind with `noAuth` is refused. */
+  noAuth?: boolean;
   /**
    * Serve a custom UI directory instead of the embedded UI (live-editable UI:
    * drop in `ui.html` / `ui.css` / `ui.js` and reload — no binary rebuild).
@@ -720,6 +727,11 @@ function applyTable(
         cur.hostname = g.hostname.trim();
       if (typeof g.authToken === "string" && g.authToken.trim())
         cur.authToken = g.authToken.trim();
+      if (typeof g.noAuth === "boolean") cur.noAuth = g.noAuth;
+      if (typeof g.authToken === "string" && g.authToken.trim() && g.authToken.trim().length < 16)
+        cfg.warnings.push(
+          "[gateway] authToken is short — use a longer random token, or `noAuth = true` to opt out explicitly",
+        );
       if (typeof g.uiDir === "string" && g.uiDir.trim())
         cur.uiDir = g.uiDir.trim();
     }
