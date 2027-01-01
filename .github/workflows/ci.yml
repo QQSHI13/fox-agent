@@ -17,18 +17,26 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+      # Every check runs even if an earlier one failed, so one push shows all
+      # issues instead of only the first. The job still fails if any step did.
       - run: bun run typecheck
+        if: ${{ !cancelled() }}
       - run: bun run lint
+        if: ${{ !cancelled() }}
       - run: bun test
+        if: ${{ !cancelled() }}
       # The bench harness is Python and has no pytest suite; its own checks run
       # here so footprint logic cannot silently regress again (once reported one
       # tool's 140MB downloader as thirteen vendors' footprint).
       - run: python3 scripts/bench/bench.py --self-test
+        if: ${{ !cancelled() }}
 
   # macOS: the release workflow ships darwin binaries but nothing ever RAN on
   # macOS, so every darwin claim in the code and notes was unverified by CI.
   # Same suite as `check` on ubuntu; the lint step needs no Python/bench.
+  # Gated on `check`: a darwin-only failure is only interesting once linux is green.
   macos:
+    needs: check
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
