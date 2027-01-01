@@ -108,7 +108,11 @@ kbd {
 .i-16 { width: 16px; height: 16px; }
 .i-18 { width: 18px; height: 18px; }
 
-#app { display: flex; height: 100vh; height: 100svh; height: 100dvh; }
+/* The app is exactly the visual viewport (ui.js sets --app-h from
+   visualViewport.height — iOS never restores 100dvh after the software
+   keyboard closes, which left a black band under the composer). 100dvh is the
+   pre-JS fallback. */
+#app { display: flex; height: 100vh; height: 100svh; height: var(--app-h, 100dvh); }
 
 /* ---------- Sidebar ---------- */
 .sidebar {

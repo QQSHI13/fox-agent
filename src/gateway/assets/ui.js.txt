@@ -2902,6 +2902,26 @@
     syncSidebarForViewport();
   });
 
+  // ---- Visual viewport height ------------------------------------------------
+  // iOS keeps 100dvh/100vh at the un-keyboarded height after the software
+  // keyboard closes (and during rotation), so the layout stayed taller than
+  // the visible area — a black band at the bottom, and the composer off
+  // screen. The app box follows visualViewport.height exactly; the RVV
+  // change fires both when the keyboard opens/closes and on rotation.
+  const vv = window.visualViewport;
+  if (vv) {
+    const applyViewport = () => {
+      const h = Math.round(vv.height);
+      if (h > 0) document.documentElement.style.setProperty("--app-h", h + "px");
+      // Keep the scroll area's last row reachable when the dock shrinks/grows.
+      afterContentChange();
+    };
+    vv.addEventListener("resize", applyViewport);
+    vv.addEventListener("scroll", applyViewport);
+    window.addEventListener("orientationchange", () => setTimeout(applyViewport, 150));
+    applyViewport();
+  }
+
   // Connect transport & show initial new-chat screen once linked
   showWelcome();
   if (transport.open) refreshAllOnConnect();
