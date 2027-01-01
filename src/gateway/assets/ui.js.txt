@@ -913,6 +913,7 @@
         break;
       case "retry":
         addNotice(`${ev.error || ""} (attempt ${ev.attempt}, retry in ${Math.round((ev.delay_ms || 0)/1000)}s)`, "retry");
+        $("workingText").textContent = `Retrying in ${Math.round((ev.delay_ms || 0) / 1000)}s… (attempt ${ev.attempt})`;
         break;
       case "child_tool":
         upsertSubagentRow(ev);
@@ -1540,9 +1541,12 @@
       : "ctx —";
     ctx.classList.toggle("warn", ratio >= 0.6 && ratio < 0.85);
     ctx.classList.toggle("hot", ratio >= 0.85);
+    const cachePct = u.prompt > 0 ? Math.round((u.cached || 0) / u.prompt * 100) : null;
     ctx.title = `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} tokens`
       + (u.last ? ` · last call ${u.last.toLocaleString()}` : "")
-      + (u.prompt ? ` · session in ${u.prompt} / out ${u.completion}` : "");
+      + (u.prompt ? ` · session in ${u.prompt} / out ${u.completion}` : "")
+      + (cachePct !== null ? ` · cache ${cachePct}%` : "")
+      + (typeof u.cost === "number" ? ` · $${u.cost.toFixed(4)}` : "");
     if (!S.pendingEffort) $("btnEffortLabel").textContent = effortLabel(u.reasoningEffort || "");
   }
 
@@ -1680,7 +1684,7 @@
     }
 
     leaveWelcome();
-    setFollowOn(false);
+    setFollowOn(true);
     if (!S.sid) {
       const cwd = S.info?.cwd;
       try {
@@ -1871,6 +1875,12 @@
       if (e.key === "Escape") { e.preventDefault(); $("mentionMenu").classList.add("hidden"); return; }
     }
     if ((e.metaKey || e.ctrlKey) && e.key === "ArrowUp") { e.preventDefault(); withdrawLastSteer(); return; }
+    if (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "c" && S.running && !window.getSelection().toString()) {
+      // TUI parity: Ctrl+C with no selection aborts a running turn.
+      e.preventDefault();
+      rpc("turn.abort", { sessionId: S.sid }).catch(() => {});
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitInput(); }
     else if (e.key === "Escape" && S.running) { e.preventDefault(); rpc("turn.abort", { sessionId: S.sid }); }
   });
@@ -1940,7 +1950,7 @@
     S.slashItems.forEach((c, i) => {
       const r = el("div", "pop-item" + (i === S.slashSel ? " active" : ""));
       r.appendChild(el("span", "pop-cmd", c.name));
-      r.appendChild(el("span", "pop-desc", c.desc || ""));
+      r.appendChild(el("span", "pop-desc", (c.usage ? c.usage + " — " : "") + (c.desc || "")));
       r.onclick = () => completeSlash(c);
       box.appendChild(r);
     });
@@ -2879,6 +2889,30 @@
       if (row) { e.preventDefault(); openSession(row.id); }
     }
   });
+
+
+  // Code blocks: click-to-copy (TUI copies on select; a page can't).
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest(".copy-code");
+    if (!btn) return;
+    const pre = btn.closest("pre");
+    const codeEl = pre && (pre.querySelector("code") || pre);
+    if (!codeEl) return;
+    navigator.clipboard?.writeText(codeEl.textContent || "").then(() => toast("Copied"), () => {});
+  });
+  $("messages").addEventListener("animationstart", () => {});
+  (function decorateCodeBlocks() {
+    const mo = new MutationObserver(() => {
+      document.querySelectorAll(".md pre.code:not([data-copy])").forEach((pre) => {
+        pre.dataset.copy = "1";
+        const b = el("button", "copy-code", "");
+        b.title = "Copy code"; b.setAttribute("aria-label", "Copy code");
+        b.appendChild(icon("file-text", 14));
+        pre.appendChild(b);
+      });
+    });
+    mo.observe($("messages"), { childList: true, subtree: true });
+  })();
 
   function toast(text) {
     if (!text) return;
