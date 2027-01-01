@@ -13,7 +13,7 @@
  * contradict the binary that serves them. See `docsFingerprint` for why the
  * stamp hashes content and does not trust the version number alone.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { createHash } from "node:crypto";
 import { join } from "path";
 import { agentHome } from "../core/paths.ts";
@@ -70,19 +70,82 @@ function docsFingerprint(): string {
 }
 
 /**
+ * `docsFingerprint()` memoized for the process.
+ *
+ * Its only inputs are compile-time constants (the embedded text and the
+ * version), so it can never change under a running process — yet it was
+ * re-hashed on every call, i.e. once per turn step, since `ensureAgentDocs` runs
+ * from `buildSystemPrompt`. Measured 121 us of the 222 us it cost.
+ */
+let fingerprint: string | undefined;
+function cachedDocsFingerprint(): string {
+  if (fingerprint === undefined) fingerprint = docsFingerprint();
+  return fingerprint;
+}
+
+/**
+ * Per-directory record of the last VERIFIED doc set: what the content check
+ * already proved, so an unchanged dir does not have to be re-read and re-decoded
+ * (43 KB, 71 us) on every turn step.
+ *
+ * The steady state becomes a stat() per file. Any change at all — a rewritten
+ * doc, a deleted file, a touched stamp — moves a size or an mtime and falls
+ * straight through to the content verification below, which is still the
+ * authority; this map only remembers that verification's answer.
+ */
+let verified: {
+  dir: string;
+  fingerprint: string;
+  stats: string;
+} | undefined;
+
+/** `<size>:<mtimeMs>` per file in a directory, or "" when any is missing. */
+function statSignature(dir: string, names: readonly string[]): string {
+  const parts: string[] = [];
+  for (const f of names) {
+    try {
+      const st = statSync(join(dir, f));
+      parts.push(`${st.size}:${st.mtimeMs}`);
+    } catch {
+      return "";
+    }
+  }
+  return parts.join(",");
+}
+
+/**
  * Write the embedded docs to `agentHome()/docs/`. A stamp file carrying the
  * fingerprint above forces a rewrite whenever the embedded text (or the version)
  * changes; same fingerprint + all files present = no writes (the common case —
- * this runs per system-prompt build, but its steady-state cost is a handful of
- * stat()s, so it needs no memo: a memo keyed on anything weaker than the
- * freshness check would serve a stale dir after a test or an admin deletes a
- * file under it).
+ * this runs per system-prompt build, so its steady state must be cheap).
+ *
+ * Two costs live here, and both are kept:
+ *
+ *  - the FINGERPRINT is a process constant, so it is hashed once (see
+ *    `cachedDocsFingerprint`);
+ *  - the VERIFICATION stays content-based, because a stamp naming the right
+ *    version says nothing about what is actually on disk — a tampered or
+ *    half-written doc used to be served as authoritative forever. What is
+ *    memoized is the ANSWER, keyed on the directory plus the stat signature of
+ *    every file: an unchanged dir costs eight stat()s, and anything that edits,
+ *    truncates or deletes a file moves that signature and re-runs the full
+ *    content compare (which is still what decides fresh vs rewrite).
  */
 export function ensureAgentDocs(): string {
   const dir = agentDocsDir();
+  const expected = cachedDocsFingerprint();
+  const names = [...Object.keys(EMBEDDED).map((n) => `${n}.md`), ".version"];
+  const sig = statSignature(dir, names);
+  if (
+    sig &&
+    verified &&
+    verified.dir === dir &&
+    verified.fingerprint === expected &&
+    verified.stats === sig
+  )
+    return dir;
   try {
     const stamp = join(dir, ".version");
-    const expected = docsFingerprint();
     // Verify content, not just existence: a tampered or half-written doc with
     // a matching stamp was served as authoritative forever. Seven small files
     // read synchronously is cheap next to the correctness claim.
@@ -97,7 +160,10 @@ export function ensureAgentDocs(): string {
           return false;
         }
       });
-    if (fresh) return dir;
+    if (fresh) {
+      verified = { dir, fingerprint: expected, stats: statSignature(dir, names) };
+      return dir;
+    }
     // stale or partial: replace wholesale — a doc removed from the source tree
     // must not linger on disk claiming to be current
     rmSync(dir, { recursive: true, force: true });
@@ -106,6 +172,7 @@ export function ensureAgentDocs(): string {
       writeFileSync(join(dir, `${name}.md`), content);
     }
     writeFileSync(stamp, expected + "\n");
+    verified = { dir, fingerprint: expected, stats: statSignature(dir, names) };
     return dir;
   } catch {
     // docs are a convenience — a read-only home must not break startup

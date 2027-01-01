@@ -151,34 +151,72 @@ describe("model view lifetime", () => {
     expect(projectView(retained)).not.toBe(warm);
   });
 
-  test("a completed turn releases its model view", async () => {
-    const { projectView, visibleNodes } =
-      await import("../src/context/view.ts");
-    const { createSession, allMessages } = await import("../src/store/db.ts");
+  // The old contract was "a finished turn drops its projection", which made the
+  // NEXT turn of the same session pay a full cold rebuild (measured 35 ms at
+  // 12k messages: projectView + viewPairing + estimateViewTokens +
+  // renderContext). The warm pin keeps the session the host is working on
+  // resident between turns; the invariants that still hold are that the pin is
+  // ONE session and moves with the host, and that an explicit drop (compaction,
+  // /reload, delete) ignores it.
+  test("a completed turn keeps its projection warm for the next turn", async () => {
+    const { projectView } = await import("../src/context/view.ts");
+    const { createSession } = await import("../src/store/db.ts");
     const { runTurnCore } = await import("../src/loop/turn.ts");
 
     const s = createSession(dir, "m1");
     let during: ReturnType<typeof projectView> | undefined;
     const mock = mockChat([textDone("hello")], () => {
       during = projectView(s.id);
-      // the in-flight projection must survive even if the cache churns
-      for (let i = 0; i < 12; i++) {
-        const other = createSession(dir, "m1");
-        projectView(other.id);
-      }
-      expect(projectView(s.id)).toBe(during);
     });
-
     await collect(
       runTurnCore(s.id, cfg(), "hi", undefined, {
         chat: mock.fn as any,
         quiet: true,
       }),
     );
+    // identity proves the entry was never dropped between the turn and here
+    expect(projectView(s.id)).toBe(during!);
+  });
 
-    expect(allMessages(s.id).length).toBeGreaterThan(0);
-    expect(visibleNodes(during!).length).toBeGreaterThan(0);
-    // after the turn the projection is gone: the next read rebuilds it
-    expect(projectView(s.id)).not.toBe(during);
+  test("a turn on another session moves the warm pin and drops the old one", async () => {
+    const { projectView } = await import("../src/context/view.ts");
+    const { createSession } = await import("../src/store/db.ts");
+    const { runTurnCore } = await import("../src/loop/turn.ts");
+
+    const turnOn = async (id: string) =>
+      collect(
+        runTurnCore(id, cfg(), "hi", undefined, {
+          chat: mockChat([textDone("ok")]) as any,
+          quiet: true,
+        }),
+      );
+    const a = createSession(dir, "m1");
+    const b = createSession(dir, "m1");
+    await turnOn(a.id);
+    const warmA = projectView(a.id);
+    await turnOn(b.id);
+    // b is the session the host moved to, so a's bodies are freed
+    expect(projectView(a.id)).not.toBe(warmA);
+  });
+
+  test("an explicit drop still invalidates the warm session", async () => {
+    const { projectView, dropViewCache } =
+      await import("../src/context/view.ts");
+    const { createSession } = await import("../src/store/db.ts");
+    const { runTurnCore } = await import("../src/loop/turn.ts");
+
+    const s = createSession(dir, "m1");
+    const mock = mockChat([textDone("ok")]);
+    await collect(
+      runTurnCore(s.id, cfg(), "hi", undefined, {
+        chat: mock.fn as any,
+        quiet: true,
+      }),
+    );
+    const warm = projectView(s.id);
+    // /reload, compaction, session delete: an explicit invalidation wins over
+    // the pin (it is where markers can flip or rows can disappear)
+    dropViewCache(s.id);
+    expect(projectView(s.id)).not.toBe(warm);
   });
 });

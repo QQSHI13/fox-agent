@@ -453,9 +453,25 @@ function splitWords(s: string): string[] {
 }
 
 /**
+ * Words per side beyond which the LCS diff is not worth running.
+ *
+ * The DP is O(n*m) with a Uint16Array row per token, so it grows quadratically:
+ * 200 words/line measured 3.2 ms, 500 words 15 ms, 1000 words 85 ms — and it
+ * runs for every paired -/+ line of a diff in an expanded tool body, again on
+ * every re-render of that item (theme switch, resize, a highlight landing). No
+ * human reads a word-level delta inside a 120-word line anyway; past the cap the
+ * whole line is tinted, which is the same fallback the caller uses for a
+ * full-line rewrite.
+ */
+const WORD_DIFF_MAX = 120;
+
+/**
  * Word-level diff of two changed lines (an adjacent -/+ pair): shared words
  * stay plain, words only in the new line tint as additions, words only in the
  * old line tint as deletions. LCS on word tokens, small-N linear DP.
+ *
+ * Past WORD_DIFF_MAX words on either side the quadratic DP is skipped and the
+ * whole line is tinted instead (see the cap's comment).
  */
 export function wordDiff(
   oldLine: string,
@@ -465,6 +481,11 @@ export function wordDiff(
   const b = splitWords(newLine);
   const n = a.length;
   const m2 = b.length;
+  if (n > WORD_DIFF_MAX || m2 > WORD_DIFF_MAX)
+    return {
+      del: [{ t: oldLine, fg: R.DDEL }],
+      add: [{ t: newLine, fg: R.DADD }],
+    };
   // dp[i][j] = LCS length of a[i..], b[j..]
   const dp: Uint16Array[] = Array.from(
     { length: n + 1 },

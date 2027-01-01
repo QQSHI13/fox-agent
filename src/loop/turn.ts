@@ -56,6 +56,7 @@ import {
   visibleNodes,
   retainModelView,
   releaseModelView,
+  retainWarmModelView,
 } from "../context/view.ts";
 import {
   truncateToolResult,
@@ -623,19 +624,27 @@ export async function* runTurnCore(
   const owner = opts.owner ?? defaultOwner;
   owner.turnStarted(sessionId);
   // The full-content projection is worth keeping resident for the whole turn
-  // (every step re-renders it), but not one second longer: an idle TUI would
-  // otherwise hold every body of every settled message for display that now
-  // reads the lightweight display list instead. Counted, so a host that wraps
-  // this turn in another one cannot release the outer turn's view.
+  // (every step re-renders it), and the session a host is working on is worth
+  // keeping BETWEEN turns too: releasing to zero made every turn start pay a
+  // cold rebuild of what the last one had just built (measured 35 ms at 12k
+  // messages: projectView + viewPairing + estimateViewTokens + renderContext).
+  //
+  // Two mechanisms, deliberately separate: the COUNTED retention protects the
+  // ACTIVE turn against LRU churn (a host may nest turns), the single warm pin
+  // protects the session between turns. A turn for another session moves the
+  // pin and drops the previous one, so switching still frees what it must.
   retainModelView(sessionId);
+  const prevWarm = retainWarmModelView(sessionId);
+  // the assembled-history cache holds one session's whole visible transcript:
+  // keep it while the host stays on that session, drop it when the pin moves
+  if (prevWarm !== sessionId) dropRenderCache();
   try {
     yield* turnBody(sessionId, cfg, userText, signal, opts);
   } finally {
     owner.turnEnded(sessionId);
+    // releases the turn's retention; the warm pin keeps the projection (and the
+    // assembled history) resident for the NEXT turn, so its first step is warm
     releaseModelView(sessionId);
-    // the assembled-history cache holds a whole visible transcript, not just
-    // one node: drop it with the projection it was derived from
-    dropRenderCache();
   }
 }
 

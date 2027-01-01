@@ -398,6 +398,42 @@ const MAX_VIEWS = 8;
  */
 const modelRetentions = new Map<string, number>();
 
+/**
+ * The session a host is currently working on, kept resident BETWEEN turns.
+ *
+ * The counted retention below protects an ACTIVE turn, but a host sits between
+ * turns most of the time (an idle TUI, a `fox -c` resume), and releasing to
+ * zero made the next turn's first step pay a cold rebuild of everything the
+ * last one had just built: `projectView`, `viewPairing`, `estimateViewTokens`
+ * and `renderContext` — measured 35 ms at 12k messages (114.6 + 9.7 + 126.9 +
+ * 37.2 ms on the audit's larger box) on every turn start.
+ *
+ * ONE session, and it MOVES: a turn for another session takes the pin with it
+ * and drops the old one right away, so a session switch still frees what it
+ * must. Residency is bounded by one extra view on top of `MAX_VIEWS`, a
+ * non-pinned session is still evictable, and `dropViewCache` (/reload, session
+ * delete, prune, import, compaction, ctx ops) ignores the pin entirely — an
+ * explicit invalidation always wins.
+ */
+let warmView: string | undefined;
+
+/**
+ * Pin this session's projection as the one the host is showing.
+ *
+ * Returns the session that WAS pinned, so a caller holding a cache derived from
+ * it (renderContext's assembled history) can drop that one when the host moves
+ * on. Pinning the session already pinned is a no-op.
+ */
+export function retainWarmModelView(sessionId: string): string | undefined {
+  const prev = warmView;
+  if (prev === sessionId) return prev;
+  warmView = sessionId;
+  // the host moved on: the old session keeps its entry only while a live turn
+  // still holds a counted retention on it
+  if (prev !== undefined && !modelRetentions.has(prev)) dropViewCache(prev);
+  return prev;
+}
+
 /** Keep this session's projection resident for the duration of an active turn. */
 export function retainModelView(sessionId: string): void {
   modelRetentions.set(sessionId, (modelRetentions.get(sessionId) ?? 0) + 1);
@@ -410,6 +446,9 @@ export function retainModelView(sessionId: string): void {
  * (or a front end) is relying on. Dropping is correctness-safe — a missing
  * entry makes `projectView` rebuild byte-identically from SQLite (see the
  * `lastMsgSeq === 0` branch).
+ *
+ * A release that reaches zero on the WARM session keeps the entry: the pin is
+ * what the host is showing, not what the turn was doing (see warmView).
  */
 export function releaseModelView(sessionId: string): void {
   const n = modelRetentions.get(sessionId);
@@ -419,6 +458,7 @@ export function releaseModelView(sessionId: string): void {
     return;
   }
   modelRetentions.delete(sessionId);
+  if (warmView === sessionId) return;
   dropViewCache(sessionId);
 }
 
@@ -426,7 +466,7 @@ export function releaseModelView(sessionId: string): void {
 function evictViews(keep: string): void {
   for (const id of [...views.keys()]) {
     if (views.size <= MAX_VIEWS) return;
-    if (id === keep || modelRetentions.has(id)) continue;
+    if (id === keep || id === warmView || modelRetentions.has(id)) continue;
     dropViewCache(id);
   }
 }
@@ -440,6 +480,10 @@ export function dropViewCache(sessionId?: string): void {
   } else {
     for (const c of views.values()) dropCallCacheFor(c);
     views.clear();
+    // a whole-cache drop is a reset, so the warm pin goes with it; a per-session
+    // drop deliberately leaves the pin alone (invalidating an entry is not the
+    // same as the host having moved to another session)
+    warmView = undefined;
   }
   // Bump the generation so cache keys in other modules (renderContext's
   // assembled-history cache is keyed off this projection's watermark and has

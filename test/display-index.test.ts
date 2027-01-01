@@ -227,6 +227,57 @@ describe("display content projection", () => {
     expect(map.get(u.seq)).toBe("second edit");
     expect(map.has(a.seq)).toBe(false);
   });
+
+  // Regression: the cache key was `displayStamp` = `<lastMsgSeq>:<lastOpSeq>`, so
+  // appending a MESSAGE row (the change almost every render follows) re-walked
+  // and re-parsed the whole op log to rebuild an identical map — 8.88 ms at 1200
+  // ops, called per rendered node from displayRow. Only ops can change it.
+  test("a message append does not recompute the replace map", async () => {
+    const db = await import("../src/store/db.ts");
+    const { projectDisplay, replacedContent } =
+      await import("../src/context/display.ts");
+    const s = db.createSession(dir, "m1");
+    const u = db.appendMessage(s.id, { role: "user", content: "q", tokens: 5 });
+    db.appendOps(s.id, [{ kind: "replace", id: u.seq, content: "edited" }]);
+    projectDisplay(s.id);
+    const first = replacedContent(s.id);
+    db.appendMessage(s.id, { role: "assistant", content: "a", tokens: 5 });
+    projectDisplay(s.id);
+    // identity: the same map object, so nothing was rebuilt
+    expect(replacedContent(s.id)).toBe(first);
+  });
+
+  test("an incremental replace map equals a cold rebuild", async () => {
+    const db = await import("../src/store/db.ts");
+    const { dropDisplayCache, replacedContent } =
+      await import("../src/context/display.ts");
+    const s = db.createSession(dir, "m1");
+    const ids = [1, 2, 3].map(
+      (i) =>
+        db.appendMessage(s.id, { role: "user", content: `m${i}`, tokens: 5 }).seq,
+    );
+    replacedContent(s.id); // warm with an empty op log
+    db.appendOps(s.id, [
+      { kind: "replace", id: ids[0], content: "a", version: 1 },
+      { kind: "replace", id: ids[1], content: "b" },
+    ]);
+    const inc1 = [...replacedContent(s.id)];
+    // a restore drops the entry (the original comes back), a later replace wins
+    db.appendOps(s.id, [{ kind: "restore", ids: [ids[0]] }]);
+    db.appendOps(s.id, [{ kind: "replace", id: ids[2], content: "c" }]);
+    const inc2 = [...replacedContent(s.id)];
+
+    dropDisplayCache(s.id);
+    const cold = [...replacedContent(s.id)];
+    expect(inc2).toEqual(cold);
+    expect(inc1).toEqual([
+      [ids[0], "a"],
+      [ids[1], "b"],
+    ]);
+    expect(cold.map(([id]) => id).sort()).toEqual(
+      [ids[1], ids[2]].sort((x, y) => x - y),
+    );
+  });
 });
 
 describe("display cache", () => {

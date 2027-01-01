@@ -54,7 +54,7 @@ export interface RuntimeBudget {
  * it is the identity sentence, not a rule set, and tagging it would only add
  * tokens before the first tag.
  */
-import { agentDocsDir, ensureAgentDocs } from "../core/selfdocs.ts";
+import { ensureAgentDocs } from "../core/selfdocs.ts";
 
 import type { SkillInfo } from "../skills/load.ts";
 
@@ -69,6 +69,25 @@ export function buildSystemPrompt(opts: {
   skills?: readonly SkillInfo[];
 }): string {
   const have = toolNames(opts.tools);
+  // Materialize the docs FIRST: the prompt routes to that directory, and the
+  // memo below is keyed on it (a test or an admin can move FOX_AGENT_HOME).
+  const docsDir = ensureAgentDocs();
+  // The prompt is a pure function of the tool NAMES (in roster order), the
+  // project instructions, the skill list, and the docs directory — nothing else
+  // reaches the string. Keying on exactly those inputs is what makes a memo
+  // here safe: the same key can never produce a different prompt, and anything
+  // that changes one of them changes the key. Memoizing per STEP is the win:
+  // this ran on every step of every turn and cost 0.49 ms on a warm process
+  // (1.2 ms before the docs verification it calls was memoized too).
+  const key = [
+    docsDir,
+    opts.projectInstructions ?? "",
+    opts.tools.map((t) => t.name).join("\u0000"),
+    (opts.skills ?? [])
+      .map((s) => `${s.name}\u0000${s.description}\u0000${s.path}`)
+      .join("\u0001"),
+  ].join("\u0002");
+  if (promptCache?.key === key) return promptCache.prompt;
   const sections: string[] = [];
 
   // The open-source clause is not decoration: it is the licence the rest of this
@@ -183,11 +202,10 @@ export function buildSystemPrompt(opts: {
   // pi's self-documentation mechanism: ship docs, route to them, and let the
   // ordinary read tool do the rest. Routing lives in the prompt; the content
   // never does — a doc file read on demand costs nothing per turn.
-  ensureAgentDocs();
   sections.push(
     section(
       "self_documentation",
-      `fox-agent's own docs are materialized at ${agentDocsDir()}/ — read them when the user asks about fox-agent itself (config, plugins, tools, sessions, themes, protocols) or how to use or extend it. Not otherwise, and do not list the individual files unless asked. Read a file completely, then follow its cross-references.`,
+      `fox-agent's own docs are materialized at ${docsDir}/ — read them when the user asks about fox-agent itself (config, plugins, tools, sessions, themes, protocols) or how to use or extend it. Not otherwise, and do not list the individual files unless asked. Read a file completely, then follow its cross-references.`,
     ),
   );
 
@@ -202,6 +220,13 @@ export function buildSystemPrompt(opts: {
 
   return sections.join("\n\n");
 }
+
+/**
+ * Memo of the last built system prompt, keyed on every input that reaches it
+ * (see `buildSystemPrompt`). One entry: a host runs one prompt per step, and a
+ * turn changes tools rarely enough that a second slot would never be hit.
+ */
+let promptCache: { key: string; prompt: string } | undefined;
 
 /**
  * Machine facts, read once per process — none of them can change under a live

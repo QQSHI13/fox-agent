@@ -183,6 +183,7 @@ function evictDisplays(keep: string): void {
     if (displays.size <= MAX_DISPLAYS) return;
     if (id === keep) continue;
     displays.delete(id);
+    replaceMaps.delete(id);
   }
 }
 
@@ -200,23 +201,38 @@ export function dropDisplayCache(sessionId?: string): void {
 /** Cached latest-`replace` content per seq, per session. */
 const replaceMaps = new Map<
   string,
-  { stamp: string; map: Map<number, string> }
+  { opSeq: number; map: Map<number, string> }
 >();
 
 /**
  * The projected text of every replaced node: seq -> the newest `replace`
  * content. The transcript renders THIS, not the immutable stored row, so a
  * compaction summary or a ctx edit is visible instead of the node's original
- * words. Cached by the display watermark, so the op log is walked once per
- * change rather than once per rendered row.
+ * words.
+ *
+ * Cached on the OP cursor alone — not on `displayStamp`. Only ops can change
+ * this map, and a message append (the change that happens between almost every
+ * two renders a turn produces) moves the message half of that stamp and nothing
+ * else, so keying on the whole watermark re-walked and re-parsed the entire op
+ * log to rebuild an identical map: measured 8.88 ms at 1200 ops after ONE
+ * appended message. The op tail is now replayed with `opsAfter`, the same
+ * incremental pattern `projectDisplay` uses.
  */
 export function replacedContent(sessionId: string): Map<number, string> {
   projectDisplay(sessionId); // warm the watermark (a no-op walk when nothing new)
-  const stamp = displayStamp(sessionId);
+  const opSeq = displayCursor(sessionId).opSeq;
   const cached = replaceMaps.get(sessionId);
-  if (cached && cached.stamp === stamp) return cached.map;
-  const map = new Map<number, string>();
-  for (const op of allOps(sessionId)) {
+  if (cached && cached.opSeq === opSeq) return cached.map;
+  // a cursor that went BACKWARDS means the op log was reset under the cache
+  // (prune bakes and deletes rows): start over rather than extend a map built
+  // from ops that no longer exist
+  const extend = cached !== undefined && cached.opSeq < opSeq;
+  const map = extend ? cached.map : new Map<number, string>();
+  const ops =
+    extend && cached.opSeq > 0
+      ? opsAfter(sessionId, cached.opSeq)
+      : allOps(sessionId);
+  for (const op of ops) {
     try {
       const p = JSON.parse(op.payload) as {
         kind?: string;
@@ -240,7 +256,7 @@ export function replacedContent(sessionId: string): Map<number, string> {
       /* skip a malformed op rather than fail the whole render */
     }
   }
-  replaceMaps.set(sessionId, { stamp, map });
+  replaceMaps.set(sessionId, { opSeq, map });
   return map;
 }
 
