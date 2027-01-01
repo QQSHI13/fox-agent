@@ -811,6 +811,26 @@ export class GatewayEngine {
         });
       }, 0);
     }
+    // A continuation (`/continue`) is a turn with no user message: the daemon
+    // hangs the step chain off an already-landed message and carries the
+    // prefill, exactly as a wake-driven continuation does.
+    if (res.continueTurn) {
+      const c = res.continueTurn;
+      setTimeout(() => {
+        this.ensureHost(sessionId);
+        this.bridge.enqueueTurn({
+          sessionId,
+          text: "",
+          msg: {
+            source: "gateway",
+            provider: this.stateFor(sessionId).provider,
+            continuationParentId: c.parentId,
+            ...(c.prefill ? { prefill: c.prefill } : {}),
+          },
+          ui: this.uiBridge(sessionId, clientId),
+        });
+      }, 0);
+    }
     return out;
   }
 

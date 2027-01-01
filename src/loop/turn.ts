@@ -134,6 +134,13 @@ export interface TurnOptions {
    */
   continuationParentId?: string;
   /**
+   * Assistant prefill for a continuation: the reasoning the model stopped
+   * inside of, handed back as the request's last assistant message so it
+   * continues the same thought instead of starting it over. Ephemeral (never
+   * stored, never part of the cached prefix) — see loop/continue.ts.
+   */
+  prefill?: string;
+  /**
    * Binary attachments for the user message — `@path` media mentions. Stored
    * on the user row (externalized to `media_blobs` like tool media) and sent
    * to the provider as file parts on the user turn.
@@ -1042,6 +1049,10 @@ async function* turnBody(
 
     const messages = renderContext(sessionId, sysPrompt, {
       markers: effCfg.contextMarkers !== false,
+      // Only the continuation's FIRST step carries the prefill: a later step
+      // has its own assistant turn already in the log, and re-sending the
+      // stale prefill would push the history out of shape.
+      ...(step === 1 && opts.prefill ? { prefill: opts.prefill } : {}),
       // everything that moves — cwd, date, model, version, todos, and the
       // budget figure, which moves EVERY step — rides in the tail
       trailing: buildRuntimeHeader({

@@ -524,6 +524,8 @@ export interface RemoteTurnOptions {
   source?: string;
   lockKind?: string;
   continuationParentId?: string;
+  /** assistant prefill for a continuation (ephemeral, see loop/continue.ts) */
+  prefill?: string;
   /** `@path` media attachments for the user message, sent on the wire. */
   media?: MediaPart[];
   /** Tool names to withhold for this turn (ACP read-only mode), sent on the wire. */
@@ -688,6 +690,7 @@ export async function* runTurnRemote(
         ...(opts.continuationParentId
           ? { continuationParentId: opts.continuationParentId }
           : {}),
+        ...(opts.prefill ? { prefill: opts.prefill } : {}),
         ...(opts.media?.length ? { media: opts.media } : {}),
         ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
         ...(opts.ui ? { ui: true } : {}),

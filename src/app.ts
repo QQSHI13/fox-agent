@@ -648,6 +648,34 @@ export async function run(parsed: Parsed): Promise<void> {
       if (trimmed === "/help" || trimmed === "/?") console.log(helpText());
       else {
         const res = runSlashCommand(trimmed, state);
+        if (res?.continueTurn) {
+          // `/continue` headlessly IS a turn (with no user message): run it
+          // with the same continuation contract a front end passes.
+          for await (const ev of runTurnRouted(
+            sessionId,
+            provider,
+            "",
+            undefined,
+            {
+              maxSteps: config!.maxSteps,
+              source: "print",
+              retryLimit: config!.retryLimit,
+              compactWarnAt: config!.compactWarnAt,
+              compactCtxOnlyAt: config!.compactCtxOnlyAt,
+              projectInstructions: config!.projectInstructions,
+              config,
+              chat: resolveChat,
+              continuationParentId: res.continueTurn.parentId,
+              ...(res.continueTurn.prefill
+                ? { prefill: res.continueTurn.prefill }
+                : {}),
+            },
+          )) {
+            if (jsonMode) console.log(JSON.stringify(ev));
+            else emitHuman(ev);
+          }
+          return;
+        }
         if (res?.output)
           console.log(
             jsonMode
@@ -983,7 +1011,10 @@ async function plainLoop(state: HarnessState) {
   };
 
   /** Send text the USER typed: consume core's turn stream, owning the abort. */
-  const sendMini = async (raw: string): Promise<void> => {
+  const sendMini = async (
+    raw: string,
+    continuation?: { parentId: string; prefill?: string },
+  ): Promise<void> => {
     const ac = new AbortController();
     const sid = ensureSession();
     // Core's abort path reads the controller it was handed (loop/steer.ts), so
@@ -1020,6 +1051,14 @@ async function plainLoop(state: HarnessState) {
           config,
           chat: resolveChat,
           turnId,
+          ...(continuation
+            ? {
+                continuationParentId: continuation.parentId,
+                ...(continuation.prefill
+                  ? { prefill: continuation.prefill }
+                  : {}),
+              }
+            : {}),
           ...(men.media.length ? { media: men.media } : {}),
         },
       )) {
@@ -1093,6 +1132,13 @@ async function plainLoop(state: HarnessState) {
       else {
         const res = runSlashCommand(prompt, state);
         if (res?.output) console.log(res.output);
+        if (res?.continueTurn) {
+          // `/continue` is a turn with no user message; a turn already running
+          // means there is nothing to continue yet
+          if (busy) console.log(st.dim("(a turn is already running — wait, then /continue)"));
+          else await sendMini("", res.continueTurn);
+          return false;
+        }
         if (res?.task) {
           try {
             console.log(await res.task());

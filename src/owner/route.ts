@@ -89,6 +89,7 @@ export async function* runTurnRouted(
         ...(opts.continuationParentId
           ? { continuationParentId: opts.continuationParentId }
           : {}),
+        ...(opts.prefill ? { prefill: opts.prefill } : {}),
         ...(opts.media?.length ? { media: opts.media } : {}),
         ...(opts.excludeTools ? { excludeTools: opts.excludeTools } : {}),
         ...(opts.ui ? { ui: true } : {}),

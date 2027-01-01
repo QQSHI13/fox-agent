@@ -1397,6 +1397,23 @@ export async function startTui(
       }
       return; // a submitting command has no other effect to apply
     }
+    // A continuation (`/continue`) is a turn with no user message: the busy
+    // guard applies the same way a queued message does — a turn is already
+    // running, so there is nothing to continue yet.
+    if (res.continueTurn) {
+      // displayBusy, not tui.busy: a turn running on the owner daemon (another
+      // window, a steered continuation) is equally "nothing to continue yet"
+      if (displayBusy()) {
+        setCmdOut("a turn is already running — wait for it to stop, then /continue");
+        bumpCmdOut();
+      } else {
+        // the command may have dropped a blank reply via a view op — replay
+        // the transcript before the continuation paints onto it
+        if (res.storeChanged) refresh();
+        void sendToAgent("", undefined, res.continueTurn);
+      }
+      return;
+    }
     if (res.newSessionId) switchSession(res.newSessionId);
     if (res.welcome) {
       // /new re-points at a fresh session — the virtual chrome header
@@ -2333,7 +2350,11 @@ export async function startTui(
     raw: string,
     signal: AbortSignal,
     ctl: AbortController,
-    extra?: { continuationParentId?: string; media?: MediaPart[] },
+    extra?: {
+      continuationParentId?: string;
+      media?: MediaPart[];
+      prefill?: string;
+    },
   ): AsyncGenerator<AgentEvent> {
     // Hand core the SAME controller this turn runs under. The abort key paths
     // (esc, ctrl+c, graceful exit) all call abortTurn(sessionId), which reads
@@ -2364,9 +2385,14 @@ export async function startTui(
         // question wizard works whether the turn runs here or in the daemon.
         uiBridge,
         "tui",
-        extra?.continuationParentId,
-        turnId,
-        extra?.media,
+        {
+          ...(extra?.continuationParentId
+            ? { continuationParentId: extra.continuationParentId }
+            : {}),
+          ...(extra?.prefill ? { prefill: extra.prefill } : {}),
+          turnId,
+          ...(extra?.media ? { media: extra.media } : {}),
+        },
       )) {
         renderEvent(ev);
         yield ev; // painted; the consumer (typed turn or core's steer dispatch) decides what next
@@ -2425,12 +2451,24 @@ export async function startTui(
    * controller so esc interrupts it. A steered message takes the same renderer
    * through `attachHost`'s `turn`, so both look identical in the transcript.
    */
-  async function sendToAgent(text: string, media?: MediaPart[]) {
+  async function sendToAgent(
+    text: string,
+    media?: MediaPart[],
+    continuation?: { parentId: string; prefill?: string },
+  ) {
     ensureSession();
     const ctl = new AbortController();
     tui.ac = ctl;
     try {
-      for await (const _ev of turnStream(text, ctl.signal, ctl, { media })) {
+      for await (const _ev of turnStream(text, ctl.signal, ctl, {
+        ...(media ? { media } : {}),
+        ...(continuation
+          ? {
+              continuationParentId: continuation.parentId,
+              ...(continuation.prefill ? { prefill: continuation.prefill } : {}),
+            }
+          : {}),
+      })) {
         // rendering happens inside turnStream; nothing to do with the events here
       }
     } finally {

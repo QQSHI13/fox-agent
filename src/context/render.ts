@@ -191,10 +191,22 @@ function renderNode(
  * on and re-bills every message behind it, which is exactly what the live
  * figure inside the system prompt did to every step.
  */
+/**
+ * The short user line that follows a continuation prefill.
+ *
+ * Ending a request on an `assistant` message is Anthropic-only: OpenAI-shaped
+ * endpoints and Gemini want the turn to be the model's to take. So the prefill
+ * is followed by this line — the same shape the loop's own mid-answer resume
+ * uses (`RESUME_PROMPT` in loop/turn.ts). It says what to do next, not what
+ * happened: the reasoning above it is the model's own.
+ */
+const CONTINUE_FOLLOWUP =
+  "(continue from where you stopped — pick the thought above up, do not repeat it)";
+
 export function renderContext(
   sessionId: string,
   systemPrompt: string,
-  opts: { markers?: boolean; trailing?: string } = {},
+  opts: { markers?: boolean; trailing?: string; prefill?: string } = {},
 ): ChatMessage[] {
   const markers = opts.markers ?? true;
   // Project FIRST: the cache key must be the watermark AFTER the projection is
@@ -210,7 +222,14 @@ export function renderContext(
       { role: "system", content: systemPrompt },
       ...cached,
     ];
+    // Ephemeral tail, rebuilt every step and never stored: the runtime header,
+    // then (for a `/continue`) the assistant prefill and the one-line follow-up
+    // that makes the request well-formed on every provider.
     if (opts.trailing) out.push({ role: "user", content: opts.trailing });
+    if (opts.prefill) {
+      out.push({ role: "assistant", content: opts.prefill });
+      out.push({ role: "user", content: CONTINUE_FOLLOWUP });
+    }
     return out;
   }
   const out: ChatMessage[] = [{ role: "system", content: systemPrompt }];
@@ -308,9 +327,16 @@ export function renderContext(
   const prefix = out.slice(1);
   historyCache = { key: hKey, out: prefix };
   // Ephemeral and last: rebuilt every step, never written to storage. Only the
-  // bytes after this point may vary, and there are none — so the whole prefix
-  // [system … history] above keeps its provider cache breakpoint intact.
+  // bytes after this point may vary — the runtime header, then a `/continue`
+  // prefill plus its one-line follow-up (so the model continues the thought it
+  // stopped inside, and the request stays well-formed on every provider).
+  // Nothing stable sits behind them, so the prefix above keeps its provider
+  // cache breakpoint intact.
   if (opts.trailing) out.push({ role: "user", content: opts.trailing });
+  if (opts.prefill) {
+    out.push({ role: "assistant", content: opts.prefill });
+    out.push({ role: "user", content: CONTINUE_FOLLOWUP });
+  }
   return out;
 }
 

@@ -1,5 +1,6 @@
 import {
   allOps,
+  applyViewOps,
   backfillUsage,
   backfillPreview,
   createSession,
@@ -13,6 +14,7 @@ import {
   undoOp,
   redoOp,
 } from "./store/db.ts";
+import { planContinue } from "./loop/continue.ts";
 import {
   REASONING_EFFORTS,
   isReasoningEffort,
@@ -327,6 +329,14 @@ export interface CommandResult {
    */
   submit?: string;
   /**
+   * The host starts a CONTINUATION turn: no user message is appended, the step
+   * chain hangs off `parentId` (a message already in the log) and `prefill`
+   * rides as the request's trailing assistant message. `/continue` is the only
+   * command that returns one — see loop/continue.ts for why a continuation
+   * needs a parent and a prefill instead of a prompt.
+   */
+  continueTurn?: { parentId: string; prefill?: string };
+  /**
    * The command mutated this session's stored log (prune renumbering, ctx
    * surgery in a task…). The host reloads its items from the store so the
    * transcript reflects what is on disk — stale [N] markers on screen would
@@ -405,9 +415,15 @@ export const COMMANDS: CommandSpec[] = [
     help: "delete that session's database for good — not the current one, and /undo cannot reach it",
   },
   {
+    name: "/continue",
+    desc: "resume the turn where it stopped — no user message",
+    help: "trailing empty reply is dropped, reasoning is handed back as an assistant prefill, and a continuation turn starts from the last landed message",
+  },
+  {
     name: "/undo",
     desc: "undo the last context edit (stacks, like an editor)",
   },
+
   { name: "/redo", desc: "redo a context edit you undid" },
   {
     name: "/prune",
@@ -2200,6 +2216,7 @@ export function runSlashCommand(
     const needsSession = [
       "/undo",
       "/redo",
+      "/continue",
       "/prune",
       "/ops",
       "/view",
@@ -2412,6 +2429,41 @@ Verify what you write: run the commands you document (at least the build/test en
       return {
         handled: true,
         output: deleteSession(id) ? `deleted ${id}` : `unknown session ${id}`,
+      };
+    }
+
+    case "/continue": {
+      // A turn with NO user message: the loop hangs the next step chain off a
+      // message already in the log (loop/continue.ts picks it). A trailing
+      // empty assistant reply is dropped — a view op, so /undo brings it back —
+      // and the reasoning it followed rides back as the request's assistant
+      // prefill so the model continues that thought instead of restarting it.
+      const plan = planContinue(state.sessionId);
+      if (!plan) {
+        return { handled: true, output: "nothing to continue — no messages yet" };
+      }
+      if (plan.drop.length) {
+        applyViewOps(
+          state.sessionId,
+          [{ kind: "delete", ids: plan.drop }],
+          "/continue: dropped the empty reply",
+        );
+        // the model-view cache holds the visible transcript; the next step
+        // renders from the projection the op just changed
+        void import("./context/view.ts")
+          .then((m) => m.dropViewCache(state.sessionId!))
+          .catch(() => {});
+      }
+      return {
+        handled: true,
+        output: plan.summary,
+        // the drop was a view op — the host must replay the transcript before
+        // the continuation paints over it
+        ...(plan.drop.length ? { storeChanged: true } : {}),
+        continueTurn: {
+          parentId: plan.parentId,
+          ...(plan.prefill ? { prefill: plan.prefill } : {}),
+        },
       };
     }
 

@@ -134,6 +134,14 @@ in a session and the list on this page cannot disagree.
 | `/usage`                 | Token totals and budget                             |
 | `/mcp [server]`          | MCP server health: state, tool count, last error    |
 | `/redo`                  | Redo a context edit you undid                       |
+| `/continue`              | Resume the turn where it stopped — no user message  |
+
+`/continue` starts a turn with no user message: it hangs off the last message
+the model actually saw, so after a tool call it simply answers that result.
+When the turn stopped with a thinking block followed by an empty reply, the
+empty reply is dropped (a view op — `/undo` brings it back) and the reasoning
+rides back as an assistant prefill, so the model carries that thought on
+instead of starting it over.
 
 ### Configuration
 

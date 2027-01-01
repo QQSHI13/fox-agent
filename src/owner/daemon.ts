@@ -467,6 +467,9 @@ export async function runOwnerDaemon(
           ...(typeof msg.continuationParentId === "string"
             ? { continuationParentId: msg.continuationParentId }
             : {}),
+          ...(typeof msg.prefill === "string" && msg.prefill
+            ? { prefill: msg.prefill }
+            : {}),
           // `@path` media mentions ride the turn request; base64 in JSON on a
           // local unix socket, which has no practical frame cap
           ...(Array.isArray(msg.media) && msg.media.length
