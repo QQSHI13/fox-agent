@@ -436,16 +436,6 @@ export function createItemRows(deps: ItemRowsDeps) {
     }
   }
 
-  /**
-   * Cheap count for layout's pass 1 when the render cache cannot be trusted:
-   * render the item transiently and measure its edge-stripped span. Counting
-   * through `itemRows` would let a stale cache entry under-report after an
-   * expansion the source invalidated but no per-item revision recorded.
-   */
-  const countItemTransient = (it: Item, w: number): number => {
-    const [a, b] = itemEdgeSpan(buildItemRows(it, w).rows);
-    return b - a;
-  };
 
   /**
    * Incremental stream rendering — delegated to the rows kernel
@@ -602,7 +592,6 @@ export function createItemRows(deps: ItemRowsDeps) {
   return {
     buildItemRows,
     itemRows,
-    countItemTransient,
     streamRows,
     countStreamRows,
     lineCache,

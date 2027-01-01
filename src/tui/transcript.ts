@@ -34,7 +34,6 @@ export interface VirtualTranscriptDeps {
     item: Item,
     width: number,
   ): { rows: Row[]; span: [number, number]; visible: Row[] };
-  countRows(item: Item, width: number): number;
   /**
    * Optional projection cursor (see `displayCursor`). When supplied, `refresh`
    * can tell "nothing moved" from "rows were appended" and skip the O(slots)
@@ -154,6 +153,13 @@ export class VirtualTranscript implements TranscriptSource<Item> {
   private lastNodes: DisplayNode[] | null = null;
   /** settled keys whose materialized item/signature this refresh invalidated */
   private invalidatedKeys: number[] = [];
+  /**
+   * Lowest slot index whose ROW COUNT may have moved since the host last asked,
+   * or null when no slot changed. The host turns it into a layout recount
+   * frontier: an append resumes at the tail, a re-signed slot at that slot, a
+   * removal/rebuild at 0 (indices shifted).
+   */
+  private countDirty: number | null = null;
   /** projection cursor at the last refresh (see deps.cursor) */
   private lastKey: string | null = null;
   private lastOpSeq = -1;
@@ -217,6 +223,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
           for (const id of n.callIds) this.parentCall.set(id, n.seq);
       }
       const empty = new Map<number, Slot>();
+      const appendedAt = this.slots.length;
       for (let i = from; i < raw.length; i++) {
         const n = raw[i]!;
         if (n.deleted) continue;
@@ -239,6 +246,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
           );
         }
       }
+      if (this.slots.length > appendedAt) this.markCountDirty(appendedAt);
       this.consumed = raw.length;
       this.lastKey = key;
       this.lastOpSeq = cur.opSeq;
@@ -252,6 +260,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     const reset = raw !== this.lastNodes;
     this.lastNodes = raw;
     this.invalidatedKeys = [];
+    if (reset) this.markCountDirty(0);
     const prevByKey = new Map<number, Slot>();
     if (!reset) for (const s of this.slots) prevByKey.set(s.key, s);
     else {
@@ -311,6 +320,12 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       this.materialized.delete(k);
       this.materializedSig.delete(k);
     }
+    // A reordered/shrunk table moves every later index; only a pure append can
+    // resume anywhere but the top.
+    if (next.length < this.slots.length) this.markCountDirty(0);
+    next.forEach((s, i) => {
+      if (!prevByKey.has(s.key)) this.markCountDirty(i);
+    });
     for (const pw of this.countCache.values())
       for (const k of pw.keys()) if (!live.has(k)) pw.delete(k);
     for (const pw of this.renderCache.values())
@@ -324,18 +339,20 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     for (const k of prevByKey.keys()) {
       if (!live.has(k)) this.invalidatedKeys.push(k);
     }
-    for (const s of next) {
+    next.forEach((s, i) => {
       const p = prevByKey.get(s.key);
-      // A brand-new slot has no cached rows to invalidate. Only a slot that
-      // EXISTED and whose metadata moved needs the host's row memo dropped.
-      if (!p) continue;
+      // A brand-new slot has no cached rows to invalidate (its count change is
+      // reported above). Only a slot that EXISTED and whose metadata moved
+      // needs the host's row memo dropped.
+      if (!p) return;
       if (p.sig !== s.sig) {
         this.materialized.delete(s.key);
         this.materializedSig.delete(s.key);
         this.forgetCount(s.key);
         this.invalidatedKeys.push(s.key);
+        this.markCountDirty(i);
       }
-    }
+    });
     this.slots = next;
     this.index = new Map(next.map((s, i) => [s.key, i]));
     this.consumed = raw.length;
@@ -362,6 +379,22 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     const keys = this.invalidatedKeys;
     this.invalidatedKeys = [];
     return keys;
+  }
+
+  /**
+   * Lowest slot index whose row count may have moved since the last call, or
+   * null when nothing moved. Draining keeps the report exactly-once; the host
+   * turns it into layout's recount frontier (see CountCache.changes).
+   */
+  takeCountDirty(): number | null {
+    const d = this.countDirty;
+    this.countDirty = null;
+    return d;
+  }
+
+  private markCountDirty(index: number): void {
+    this.countDirty =
+      this.countDirty === null ? index : Math.min(this.countDirty, index);
   }
 
   private slot(
@@ -495,19 +528,9 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       return hit.rows;
     }
     const rows = this.deps.buildRows(this.itemAt(index), width).visible;
-    let m = pw;
-    if (!m) {
-      m = new Map();
-      this.renderCache.set(width, m);
-    }
-    m.set(slot.key, { signature, rows });
-    // Bound retained rows to a few screens; only rendered (window) items ever
-    // land here, so this holds the working set, not the whole history.
-    while (m.size > RENDER_CACHE_MAX) {
-      const oldest = m.keys().next().value;
-      if (oldest === undefined) break;
-      m.delete(oldest);
-    }
+    // Bound retained rows to a few screens; the count pass files every slot here
+    // too, so this holds the most recent working set rather than all history.
+    this.storeRendered(width, slot.key, signature, rows);
     return rows;
   }
 
@@ -517,7 +540,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
 
   countAt(index: number, width: number): number {
     const slot = this.slots[index];
-    if (!slot) return this.deps.countRows(MISSING, width);
+    if (!slot) return 0;
     // Bound width entries to the widths in play (the frame's W and the
     // scrollbar's W-2). LRU, not a whole-map clear — see renderAt.
     if (this.countCache.size > 4 && !this.countCache.has(width)) {
@@ -528,8 +551,8 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     }
     const signature = this.countSignature(slot);
     const hit = this.countCache.get(width)?.get(slot.key);
-    // A hit neither calls deps.countRows nor materializes: the signature names
-    // every input that could have moved the count.
+    // A hit neither builds rows nor materializes: the signature names every
+    // input that could have moved the count.
     if (hit && hit.signature === signature) return hit.rows;
     // The cached item may predate this signature (a kept-char cap or expansion
     // change). Drop it so the recount is built from current state; otherwise a
@@ -539,21 +562,40 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       this.materialized.delete(slot.key);
       this.materializedSig.delete(slot.key);
     }
-    const rows = this.deps.countRows(this.itemAt(index), width);
-    // A cold count only needed the item transiently. Keep the exact row count,
-    // but do not retain every settled body after the count pass; paint will
-    // materialize its visible window again.
-    if (!wasCurrent) {
-      this.materialized.delete(slot.key);
-      this.materializedSig.delete(slot.key);
-    }
+    // ONE build answers both passes: its visible rows are the count AND the
+    // array renderAt serves under this same signature. Count and render cannot
+    // disagree, and the count pass no longer throws the work away — a second
+    // width re-counts the RETAINED item instead of re-reading it from SQLite
+    // and re-building it.
+    const built = this.deps.buildRows(this.itemAt(index), width);
     let pw = this.countCache.get(width);
     if (!pw) {
       pw = new Map();
       this.countCache.set(width, pw);
     }
-    pw.set(slot.key, { signature, rows });
-    return rows;
+    pw.set(slot.key, { signature, rows: built.visible.length });
+    this.storeRendered(width, slot.key, signature, built.visible);
+    return built.visible.length;
+  }
+
+  /** File visible rows in the render cache, bounded per width (LRU). */
+  private storeRendered(
+    width: number,
+    key: number,
+    signature: string,
+    rows: Row[],
+  ): void {
+    let m = this.renderCache.get(width);
+    if (!m) {
+      m = new Map();
+      this.renderCache.set(width, m);
+    }
+    m.set(key, { signature, rows });
+    while (m.size > RENDER_CACHE_MAX) {
+      const oldest = m.keys().next().value;
+      if (oldest === undefined) break;
+      m.delete(oldest);
+    }
   }
 
   indexOfKey(key: number): number {
@@ -571,12 +613,21 @@ export class VirtualTranscript implements TranscriptSource<Item> {
 
   /** Drop one seq's materialized items and signatures; the next refresh rebuilds. */
   touchSeq(seq: number): void {
-    for (const s of this.slots) {
-      if (s.seq !== seq) continue;
-      this.materialized.delete(s.key);
-      this.materializedSig.delete(s.key);
-      this.forgetCount(s.key);
+    // A seq owns at most its three slot keys (row, tool head, tool body) — reach
+    // them through the key index instead of scanning every slot: a /revert that
+    // touched 5000 seqs walked the whole 6666-slot table once per seq (649 ms).
+    for (let slot = 0; slot <= 2; slot++) {
+      const key = this.deps.key(seq, slot as 0 | 1 | 2);
+      const i = this.index.get(key);
+      if (i === undefined) continue;
+      const s = this.slots[i];
+      // defensive: a host key function that is not seq-derived could collide
+      if (!s || s.seq !== seq) continue;
+      this.materialized.delete(key);
+      this.materializedSig.delete(key);
+      this.forgetCount(key);
       s.sig = "";
+      this.markCountDirty(i);
     }
   }
 
@@ -600,6 +651,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       this.materializedSig.delete(s.key);
       this.forgetCount(s.key);
     }
+    if (changed) this.markCountDirty(0);
     return changed;
   }
 
@@ -632,6 +684,7 @@ export class VirtualTranscript implements TranscriptSource<Item> {
       this.materializedSig.set(key, this.countSignature(slot));
     }
     this.forgetCount(key);
+    this.markCountDirty(i);
   }
 }
 

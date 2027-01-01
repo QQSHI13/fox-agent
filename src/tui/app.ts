@@ -29,6 +29,7 @@ import {
   contentOriginForChip,
   scrollPositionLabel,
   type CountEntry,
+  type CountChange,
   type Frame,
   type FrameInput,
   type TranscriptSource,
@@ -773,9 +774,34 @@ export async function startTui(
   const revs = new Map<number, number>();
   /** per-width pass-1 memo; see FrameInput.countCache */
   const countCache = new Map<number, CountEntry>();
+  /**
+   * Invalidation log for layout's count memo (see CountCache.changes): one
+   * `{version, from}` per countRev bump, `from` the lowest source index whose
+   * row count could have moved. Bounded — a dropped prefix makes layout fall
+   * back to a full recount (safe).
+   */
+  const countChanges: CountChange[] = [];
+  const bumpCountFrom = (from: number) => {
+    tui.countRev++;
+    // indexOfKey answers -1 for a removed key: clamp so the frontier is a real
+    // index (0 = recount everything, the safe floor).
+    countChanges.push({ version: tui.countRev, from: Math.max(0, from) });
+    if (countChanges.length > 128) countChanges.splice(0, 64);
+  };
+  /** number of virtual chrome items ahead of the transcript in the source */
+  const chromeLead = () => (chromeVisible() ? 2 : 0);
+  /** first source index that is an OVERLAY item (settled history ends here) */
+  const overlayStart = () => chromeLead() + transcript.length;
   const touch = (k: number) => {
     revs.set(k, (revs.get(k) ?? 0) + 1);
-    tui.countRev++;
+    // A settled key's slot has a known position: resume the recount there. A
+    // chrome or overlay key never moves the settled geometry before it, so its
+    // frontier is the start of the region it lives in — an appended reasoning
+    // delta no longer recounts 12000 settled slots.
+    if (transcript.hasKey(k))
+      bumpCountFrom(chromeLead() + transcript.indexOfKey(k));
+    else if (chromeKeys().includes(k)) bumpCountFrom(0);
+    else bumpCountFrom(overlayStart());
   };
 
   // ---- reactive state ----
@@ -825,9 +851,10 @@ export async function startTui(
   /** bumps when `painted` is replaced — hit-tests and float anchoring read it */
   const paintedV = counter("painted");
 
-  /** Mark the transcript's item list as changed. */
-  const bumpItems = () => {
-    tui.countRev++;
+  /** Mark the transcript's item list as changed; `from` = first index that
+   *  could have moved (0 = whole list, the safe default). */
+  const bumpItems = (from = 0) => {
+    bumpCountFrom(from);
     itemsV.bump();
   };
   /** Mark the streaming tail as changed. */
@@ -876,7 +903,7 @@ export async function startTui(
     // theme, forced repaint) and a caller that reaches it may well have changed
     // an item's row count without touching the list — a theme switch does not,
     // but a resize does, and the cache must not outlive either.
-    tui.countRev++;
+    bumpCountFrom(0);
     itemsV.bump();
     streamV.bump();
     scrollV.bump();
@@ -1104,7 +1131,7 @@ export async function startTui(
     };
     tui.items.push(it);
     touch(it.k);
-    bumpItems();
+    bumpItems(overlayStart());
     return it;
   }
 
@@ -1136,7 +1163,7 @@ export async function startTui(
       // reasoning first), so the reply's seq is one higher than predicted — bump it
       if (tui.streamSeq > 0) tui.streamSeq++;
     }
-    bumpItems();
+    bumpItems(overlayStart());
   }
 
   /**
@@ -1179,7 +1206,6 @@ export async function startTui(
       // count/render tear (blank bottom). Fresh build + signature cache = the
       // rendered rows are always the ones the count pass measured.
       buildRows: (it, w) => buildItemRows(it, w),
-      countRows: (it, w) => countItemTransient(it, w),
       cursor: () =>
         state.sessionId
           ? displayCursor(state.sessionId)
@@ -1232,8 +1258,13 @@ export async function startTui(
       itemSigs,
     ))
       touch(k);
-    // the rebuild drops any chrome header lifetime — it re-derives from state
-    bumpItems();
+    // The rebuild drops any chrome header lifetime — it re-derives from state.
+    // The REPAINT is unconditional, but layout's count memo only moves from the
+    // frontier the transcript reported: a no-op refresh (0.15 ms) or an append
+    // no longer invalidates the geometry of 20k settled slots.
+    const dirtyFrom = transcript.takeCountDirty();
+    if (dirtyFrom !== null) bumpCountFrom(chromeLead() + dirtyFrom);
+    itemsV.bump();
     bumpStats();
   }
 
@@ -2158,7 +2189,7 @@ export async function startTui(
       live.text = (live.text + ev.delta).slice(-KEPT_TOOL_CHARS);
       live.body.text = live.text;
       touch(live.body.k);
-      bumpItems();
+      bumpItems(overlayStart());
     } else if (ev.type === "tool_end") {
       tui.liveThink = null;
       // swap the live pair for the settled result, keeping whatever the
@@ -4121,7 +4152,7 @@ export async function startTui(
     toolInputFits,
     fillDetail,
   });
-  const { buildItemRows, itemRows, countItemTransient, streamRows, countStreamRows, lineCache, streamKernels, thinkKernels } =
+  const { buildItemRows, itemRows, streamRows, countStreamRows, lineCache, streamKernels, thinkKernels } =
     itemRowsMod;
   // A cap change re-wraps settled tool bodies: drop the memo and re-ask counts.
   onTuiCapsChange(() => {
@@ -4211,7 +4242,7 @@ export async function startTui(
       // Pass 1's per-item row counts, reused across frames while no item's row
       // count has moved. Streaming bumps neither `countRev` path, so a token
       // costs the tail's count and nothing else — that is the whole point.
-      countCache: { version: () => tui.countRev, at: countCache },
+      countCache: { version: () => tui.countRev, at: countCache, changes: countChanges },
     };
   }
 
@@ -4806,7 +4837,7 @@ export async function startTui(
         ) {
           blankHeals++;
           countCache.clear();
-          tui.countRev++;
+          bumpCountFrom(0);
           void pushTranscriptFrame();
           return;
         }

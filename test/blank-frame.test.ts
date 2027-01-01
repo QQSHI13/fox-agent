@@ -101,7 +101,6 @@ async function makeRig(id: string): Promise<Rig> {
       summarize: (name, args) => `${name}${args}`,
       row: (seq) => db.getMessage(id, seq),
       buildRows,
-      countRows,
     },
     () => projectDisplay(id),
   );
@@ -309,7 +308,6 @@ describe("blank transcript repro", () => {
         summarize: (name, args) => `${name}${args}`,
         row: (seq) => db.getMessage(s.id, seq),
         buildRows,
-        countRows,
       },
       () => projectDisplay(s.id),
     );
@@ -408,7 +406,6 @@ describe("blank transcript repro", () => {
         summarize: (name, args) => `${name}${args}`,
         row: (seq) => db.getMessage(s.id, seq),
         buildRows,
-        countRows,
       },
       () => projectDisplay(s.id),
     );
@@ -474,7 +471,6 @@ describe("blank transcript repro", () => {
         summarize: (name, args) => `${name}${args}`,
         row: (seq) => db.getMessage(s.id, seq),
         buildRows,
-        countRows,
       },
       () => projectDisplay(s.id),
     );

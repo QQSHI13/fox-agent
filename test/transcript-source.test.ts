@@ -84,13 +84,6 @@ async function makeDeps(id: string) {
       const span = itemEdgeSpan(rows);
       return { rows, span, visible: rows.slice(span[0], span[1]) };
     },
-    countRows: (
-      item: { kind: string; text: string; expanded?: boolean },
-      width: number,
-    ) => {
-      const [a, b] = deps.buildRows(item, width).span;
-      return b - a;
-    },
   };
   return deps;
 }
@@ -176,12 +169,12 @@ describe("virtual transcript source", () => {
     const calls: string[] = [];
     const countingDeps = {
       ...deps,
-      countRows: (
+      buildRows: (
         it: { k: number; kind: string; text: string; expanded?: boolean },
         width: number,
       ) => {
         calls.push(`${it.k}:${width}`);
-        return deps.countRows(it, width);
+        return deps.buildRows(it, width);
       },
     };
     const counted = new VirtualTranscript(countingDeps, () =>
@@ -200,13 +193,75 @@ describe("virtual transcript source", () => {
     expect(counted.countAt(2, w)).toBeGreaterThan(1);
   });
 
-  test("a cold count pass does not retain counted-only items", async () => {
+  // touchSeq used to walk every slot looking for the seq's slots (O(slots) per
+  // seq — 649 ms for a 5000-seq revert). It now reaches the seq's three keys
+  // through the key index: only those slots lose their memo, and the host is
+  // told the recount resumes at the first of them.
+  test("touchSeq drops only that seq's slots and reports its index", async () => {
+    const { projectDisplay } = await import("../src/context/display.ts");
+    const { VirtualTranscript } = await import("../src/tui/transcript.ts");
+    const { id } = await seed();
+    const deps = await makeDeps(id);
+    const w = 40;
+    const builds: number[] = [];
+    const spied = {
+      ...deps,
+      buildRows: (
+        item: { k: number; kind: string; text: string; expanded?: boolean },
+        width: number,
+      ) => {
+        builds.push(item.k);
+        return deps.buildRows(item, width);
+      },
+    };
+    const src = new VirtualTranscript(spied, () => projectDisplay(id));
+    src.takeCountDirty(); // drain the initial table build
+    for (let i = 0; i < src.length; i++) src.countAt(i, w);
+    expect(src.takeCountDirty()).toBeNull(); // counting is not a change
+
+    const toolSeq = projectDisplay(id).find((n) => n.role === "tool")!.seq;
+    builds.length = 0;
+    src.touchSeq(toolSeq);
+    expect(src.takeCountDirty()).toBe(2); // first touched slot, not 0
+    for (let i = 0; i < src.length; i++) src.countAt(i, w);
+    // only the two tool slots rebuilt; user + assistant stayed cached
+    expect(builds.sort()).toEqual(
+      [deps.key(toolSeq, 1), deps.key(toolSeq, 2)].sort(),
+    );
+    // then drained: a recount of unchanged slots reports nothing
+    expect(src.takeCountDirty()).toBeNull();
+  });
+
+  // The host turns takeCountDirty() into a layout recount frontier: an append
+  // resumes at the first new slot, so a turn landing must not recount history.
+  test("a refresh reports the lowest index whose row count may have moved", async () => {
+    const { projectDisplay } = await import("../src/context/display.ts");
+    const { VirtualTranscript } = await import("../src/tui/transcript.ts");
+    const db = await import("../src/store/db.ts");
+    const { id } = await seed();
+    const deps = await makeDeps(id);
+    const src = new VirtualTranscript(deps, () => projectDisplay(id));
+    src.takeCountDirty(); // drain the initial table build
+    const before = src.length;
+    src.refresh();
+    expect(src.takeCountDirty()).toBeNull(); // nothing moved
+
+    db.appendMessage(id, { role: "user", content: "next", tokens: 5 });
+    src.refresh();
+    expect(src.length).toBe(before + 1);
+    expect(src.takeCountDirty()).toBe(before); // resume at the appended slot
+    expect(src.takeCountDirty()).toBeNull(); // drained once
+  });
+
+  // The count pass and the paint pass share one build: countAt builds an
+  // item's rows once, keeps the visible slice in the render cache, and a
+  // following renderAt serves those same rows instead of building again.
+  test("a cold count pass builds each item once and its rows serve paint", async () => {
     const { projectDisplay } = await import("../src/context/display.ts");
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
     const { id } = await seed();
     const deps = await makeDeps(id);
     const builds: number[] = [];
-    const counts: number[] = [];
     const spiedDeps = {
       ...deps,
       buildRows: (
@@ -216,25 +271,18 @@ describe("virtual transcript source", () => {
         builds.push(item.k);
         return deps.buildRows(item, width);
       },
-      countRows: (
-        item: { k: number; kind: string; text: string; expanded?: boolean },
-        width: number,
-      ) => {
-        counts.push(item.k);
-        return deps.countRows(item, width);
-      },
     };
     const src = new VirtualTranscript(spiedDeps, () => projectDisplay(id));
     const w = 40;
     for (let i = 0; i < src.length; i++) src.countAt(i, w);
-    expect(counts).toHaveLength(4);
-    expect(builds).toHaveLength(0);
+    expect(builds).toHaveLength(4);
 
-    // If countAt retained the item, paint would reuse it and buildRows would not
-    // run. Rebuilding here proves a count-only slot does not hold settled content.
+    // Paint reads the retained rows under the counted signature: no rebuild,
+    // and the painted row count is the counted row count.
     builds.length = 0;
-    expect(src.renderAt(0, w).length).toBeGreaterThan(0);
-    expect(builds).toEqual([deps.key(1, 0)]);
+    const counted = src.countAt(0, w);
+    expect(src.renderAt(0, w)).toHaveLength(counted);
+    expect(builds).toEqual([]);
   });
 
   test("a count miss rebuilds an item under the current kept-char cap and expansion", async () => {
@@ -311,10 +359,6 @@ describe("virtual transcript source", () => {
                 .map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
         const span = itemEdgeSpan(built);
         return { rows: built, span, visible: built.slice(span[0], span[1]) };
-      },
-      countRows: (it, width) => {
-        const [a, b] = deps.buildRows(it, width).span;
-        return b - a;
       },
     };
     const src = new VirtualTranscript(deps, () => nodes);
@@ -416,12 +460,8 @@ describe("virtual transcript source", () => {
                 .split("\n")
                 .map((line) => ({ segs: [{ t: line.slice(0, width) }] }));
         const span = itemEdgeSpan(built);
-        return { rows: built, span, visible: built.slice(span[0], span[1]) };
-      },
-      countRows: (it, width) => {
         counted.push({ it, width });
-        const [a, b] = deps.buildRows(it, width).span;
-        return b - a;
+        return { rows: built, span, visible: built.slice(span[0], span[1]) };
       },
     };
     const src = new VirtualTranscript(deps, () => nodes);
@@ -565,10 +605,6 @@ describe("virtual transcript source", () => {
         const span = itemEdgeSpan(built);
         return { rows: built, span, visible: built.slice(span[0], span[1]) };
       },
-      countRows: (it, width) => {
-        const [a, b] = deps.buildRows(it, width).span;
-        return b - a;
-      },
     };
     const src = new VirtualTranscript(deps, () => nodes);
 
@@ -619,7 +655,6 @@ describe("virtual transcript source", () => {
       summarize: (name, args) => `${name}${args}`,
       row: () => row,
       buildRows: () => ({ rows: oneRow, span: [0, 1], visible: oneRow }),
-      countRows: () => 1,
     };
     const src = new VirtualTranscript(deps, () => nodes);
     src.itemAt(0);

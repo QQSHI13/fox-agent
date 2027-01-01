@@ -435,13 +435,19 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
   // long session that dominated a streamed token even though a token changes no
   // item's row count. Measured at 8000 items: 2.68 ms/token without the memo,
   // 0.17 ms with it, and countItem calls drop from 16000 to 0.
-  function rig(nItems: number) {
-    const items = Array.from({ length: nItems }, (_, i) => ({
-      kind: i % 3 === 0 ? "user" : "md",
-      k: i,
-    }));
+  function rig(nItems: number, log = false) {
+    const items: Array<{ kind: string; k: number }> = Array.from(
+      { length: nItems },
+      (_, i) => ({
+        kind: i % 3 === 0 ? "user" : "md",
+        k: i,
+      }),
+    );
     let rev = 0;
     let calls = 0;
+    /** per-key row count override so a single item's count can move */
+    const rows = new Map<number, number>();
+    const changes: Array<{ version: number; from: number }> = [];
     const inp: any = {
       W: 120,
       H: 40,
@@ -451,9 +457,9 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
       items,
       streamText: null,
       renderItem: () => [{ segs: [{ t: "x" }] }, { segs: [{ t: "y" }] }],
-      countItem: () => {
+      countItem: (it: { k: number }) => {
         calls++;
-        return 2;
+        return rows.get(it.k) ?? 2;
       },
       renderStream: (t: string) => [{ segs: [{ t: t.slice(0, 20) }] }],
       countStream: (t: string) => Math.ceil(t.length / 120),
@@ -461,12 +467,22 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
       caretRow: 0,
       INPUT_MAX_ROWS: 8,
       pendingCount: 0,
-      countCache: { version: () => rev, at: new Map() },
+      countCache: log
+        ? { version: () => rev, at: new Map(), changes }
+        : { version: () => rev, at: new Map() },
     };
     return {
       computeFrame,
       inp,
+      items,
+      rows,
+      changes,
       bump: () => rev++,
+      /** a logged bump: `from` the lowest index whose row count may have moved */
+      bumpFrom: (from: number) => {
+        rev++;
+        changes.push({ version: rev, from });
+      },
       calls: () => calls,
       resetCalls: () => {
         calls = 0;
@@ -514,5 +530,54 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
     g.resetCalls();
     g.computeFrame(g.inp);
     expect(g.calls()).toBe(0); // both widths hit
+  });
+
+  // An invalidation log tells pass 1 WHERE the change was: an appended item or
+  // a touched item at index 400 resumes at 400 instead of recounting the 400
+  // settled items before it. Without the log the same bump recounts everything.
+  test("a logged frontier resumes the recount at that item", () => {
+    const g = rig(500, true);
+    g.computeFrame(g.inp); // counts at W then W-2; both widths cached
+    g.resetCalls();
+    g.bumpFrom(400);
+    g.computeFrame(g.inp);
+    // 100 tail items per width (W and W-2), not 500
+    expect(g.calls()).toBe(200);
+  });
+
+  test("the frontier recount still produces the same total", () => {
+    const g = rig(200, true);
+    const before = g.computeFrame(g.inp).total;
+    // grow one item in the tail: 2 rows -> 5 (index 151 is already an "md")
+    g.rows.set(151, 5);
+    g.bumpFrom(151);
+    const after = g.computeFrame(g.inp).total;
+    expect(after).toBe(before + 3);
+    // and the total matches a cold recount of the same data
+    const cold = rig(200, true);
+    cold.rows.set(151, 5);
+    expect(cold.computeFrame(cold.inp).total).toBe(after);
+  });
+
+  // A log that cannot place the change (a missing version: the host bumped
+  // without recording, or the log was trimmed past the entry's version) must
+  // fall back to a full recount — a wrong `from` is the blank-bottom bug.
+  test("a log gap falls back to a full recount", () => {
+    const g = rig(300, true);
+    g.computeFrame(g.inp);
+    g.resetCalls();
+    g.bump(); // unlogged bump
+    g.computeFrame(g.inp);
+    expect(g.calls()).toBe(600); // both widths recount everything
+  });
+
+  test("an empty log falls back to a full recount", () => {
+    const g = rig(300, true);
+    g.computeFrame(g.inp);
+    g.resetCalls();
+    g.changes.length = 0; // log trimmed away
+    g.bump();
+    g.computeFrame(g.inp);
+    expect(g.calls()).toBe(600);
   });
 });

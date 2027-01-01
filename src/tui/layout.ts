@@ -327,6 +327,15 @@ export interface CountEntry extends CountGeometry {
 }
 
 /**
+ * One recorded invalidation: the `version()` it bumped to, and the lowest item
+ * index whose row count it may have moved (0 = unknown, i.e. everything).
+ */
+export interface CountChange {
+  version: number;
+  from: number;
+}
+
+/**
  * Per-width memo for pass 1; see {@link FrameInput.countCache}.
  *
  * `version()` must change whenever any item's rendered row count could change:
@@ -337,6 +346,38 @@ export interface CountEntry extends CountGeometry {
 export interface CountCache {
   version: () => number;
   at: Map<number, CountEntry>;
+  /**
+   * Optional invalidation log, oldest first, one entry per `version()` bump.
+   *
+   * Without it a bump invalidates the whole geometry and pass 1 re-walks every
+   * item — 13.8 ms at 12000 slots, paid on every streamed reasoning delta even
+   * though the delta touched one OVERLAY row the settled history does not
+   * contain. With it, pass 1 resumes at the lowest index the versions after an
+   * entry's own named: an appended slot costs one count, a live overlay row
+   * costs the overlay.
+   *
+   * The host must log EVERY bump (a missing version makes the log unusable and
+   * the walk falls back to a full recount) and `from` must be a lower bound on
+   * the indices that moved — too low only wastes work, too high is the
+   * blank-bottom bug.
+   */
+  changes?: readonly CountChange[];
+}
+
+/** Where pass 1 can resume for an entry built at `builtAt`, or 0 when the log
+ *  cannot prove which indices moved since. */
+function recountFrom(cache: CountCache, builtAt: number, now: number): number {
+  const log = cache.changes;
+  if (!log || !log.length) return 0;
+  // A gap between the entry's version and the oldest record means a change we
+  // cannot place; so does a log that does not reach the current version.
+  if (log[0].version > builtAt + 1) return 0;
+  if (log[log.length - 1].version < now) return 0;
+  let from = Infinity;
+  for (const c of log) {
+    if (c.version > builtAt && c.version <= now && c.from < from) from = c.from;
+  }
+  return from === Infinity ? 0 : from;
 }
 
 /** Pass 1: cheap per-item row counts at width `w`, blank separators included.
@@ -366,20 +407,57 @@ function countRows(
   }
 
   const length = src.length;
+  const prior = cache?.at.get(w);
   // A version bump means the values are stale, not necessarily the shape: when
   // the item count is unchanged, refill the same typed arrays instead of
   // allocating a new geometry set for every expand/collapse or ctx op.
-  const prior = cache?.at.get(w);
-  const reusable =
-    prior !== undefined &&
-    prior.windowIndex.length === length * 2 &&
-    prior.hasBlank.length === length;
-  const windowIndex =
-    prior && reusable ? prior.windowIndex : new Uint32Array(length * 2);
-  const hasBlank = prior && reusable ? prior.hasBlank : new Uint8Array(length);
-  let total = 0;
+  const sameShape =
+    prior !== undefined && prior.hasBlank.length === length;
+  let windowIndex: Uint32Array;
+  let hasBlank: Uint8Array;
+  if (prior && sameShape) {
+    windowIndex = prior.windowIndex;
+    hasBlank = prior.hasBlank;
+  } else if (prior) {
+    // Grown list: the prefix before the first new slot is still valid, so copy
+    // it and count only the tail. Shrunk list: indices may have shifted.
+    windowIndex = new Uint32Array(length * 2);
+    hasBlank = new Uint8Array(length);
+    const copy = Math.min(prior.hasBlank.length, length);
+    windowIndex.set(prior.windowIndex.subarray(0, copy * 2));
+    hasBlank.set(prior.hasBlank.subarray(0, copy));
+  } else {
+    windowIndex = new Uint32Array(length * 2);
+    hasBlank = new Uint8Array(length);
+  }
+
+  // Where does this recount have to start? With the invalidation log the host
+  // provides, an append resumes at the first new slot and a touched item
+  // resumes at that slot — the whole history before it is still valid. Without
+  // a usable log, start over: a wrong `from` is the blank-bottom bug.
+  let from = 0;
+  if (prior && cache) {
+    // A shrunk list cannot resume anywhere (indices moved); a same-length or
+    // grown one resumes at the logged frontier, bounded by what existed then.
+    const limit = prior.hasBlank.length > length ? 0 : prior.hasBlank.length;
+    from = Math.min(recountFrom(cache, prior.version, version), limit);
+  }
+  // `prevKind` is the kind of the last non-empty item before `from`; scan back
+  // over metadata only (kindAt), never counting, and stop at the first item
+  // that actually carries rows.
   let prevKind: string | null = null;
-  for (let i = 0; i < length; i++) {
+  if (from > 0) {
+    for (let j = from - 1; j >= 0; j--) {
+      const rows =
+        windowIndex[j * 2 + 1] - windowIndex[j * 2] - hasBlank[j];
+      if (rows > 0) {
+        prevKind = src.kindAt(j);
+        break;
+      }
+    }
+  }
+  let total = from > 0 ? windowIndex[(from - 1) * 2 + 1] : 0;
+  for (let i = from; i < length; i++) {
     // Count first, then read the metadata kind. `itemAt` here would defeat a
     // lazy source's transient non-retention: counting must never materialize
     // settled history just to decide whether a separator blank belongs.
