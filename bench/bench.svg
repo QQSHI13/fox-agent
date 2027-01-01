@@ -35,12 +35,12 @@
 <rect x="190" y="267.0" width="19.0" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="278.0" text-anchor="end" fill="#8a8578" font-size="13">51 ms</text>
 <text x="47" y="306.0" text-anchor="end" fill="#8a8578" font-size="11.5">6</text>
-<text x="56" y="306.0" fill="#8a8578" font-size="14">claude code</text>
+<text x="56" y="306.0" fill="#8a8578" font-size="14">kimi code</text>
 <rect x="190" y="295.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="295.0" width="21.2" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="306.0" text-anchor="end" fill="#8a8578" font-size="13">64 ms</text>
 <text x="47" y="334.0" text-anchor="end" fill="#8a8578" font-size="11.5">7</text>
-<text x="56" y="334.0" fill="#8a8578" font-size="14">kimi code</text>
+<text x="56" y="334.0" fill="#8a8578" font-size="14">claude code</text>
 <rect x="190" y="323.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="190" y="323.0" width="23.2" height="14" rx="3" fill="#5b7fa6"/>
 <text x="394" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">76 ms</text>
@@ -169,7 +169,7 @@
 <rect x="578" y="379.0" width="42.9" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">120 MB</text>
 <text x="435" y="418.0" text-anchor="end" fill="#8a8578" font-size="11.5">10</text>
-<text x="444" y="418.0" fill="#8a8578" font-size="14">pi</text>
+<text x="444" y="418.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="578" y="407.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="407.0" width="44.4" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">128 MB</text>
