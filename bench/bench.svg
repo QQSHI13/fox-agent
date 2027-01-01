@@ -1,153 +1,148 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="836" font-family="ui-monospace,SFMono-Regular,JetBrains Mono,Menlo,Consolas,monospace">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="808" font-family="ui-monospace,SFMono-Regular,JetBrains Mono,Menlo,Consolas,monospace">
 <defs><linearGradient id="dhdr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#242019"/><stop offset="1" stop-color="#1b1916"/></linearGradient><linearGradient id="drule" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e0803c"/><stop offset="1" stop-color="#e0803c" stop-opacity="0"/></linearGradient></defs>
-<rect width="1200" height="836" fill="#141310"/>
+<rect width="1200" height="808" fill="#141310"/>
 <rect width="1200" height="112" fill="url(#dhdr)"/>
 <rect x="0" y="109" width="1200" height="3" fill="url(#drule)"/>
 <text x="28" y="44" fill="#e6e1d8" font-size="26" font-weight="bold">fox-agent · harness bench</text>
 <text x="28" y="72" fill="#8a8578" font-size="15">startup · idle memory · installed size</text>
 <text x="28" y="96" fill="#8a8578" font-size="12" opacity="0.85">p50 of successful launches · durations from a forkless pipe-pane stream, timed from exec (no polling floor, no tmux spawn cost)</text>
 <text x="28" y="131" fill="#e6e1d8" font-size="16" font-weight="bold">1st byte</text>
-<text x="394" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">22 measured</text>
+<text x="394" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">21 measured · 1 n/a</text>
 <rect x="28" y="139" width="366" height="1" fill="#2e2b25"/>
 <text x="47" y="166.0" text-anchor="end" fill="#8a8578" font-size="11.5">1</text>
 <text x="56" y="166.0" fill="#e6e1d8" font-size="14">jcode</text>
 <rect x="190" y="155.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="155.0" width="9.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="166.0" text-anchor="end" fill="#8a8578" font-size="13">11 ms</text>
+<rect x="190" y="155.0" width="9.6" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="166.0" text-anchor="end" fill="#8a8578" font-size="13">13 ms</text>
 <text x="47" y="194.0" text-anchor="end" fill="#8a8578" font-size="11.5">2</text>
 <text x="56" y="194.0" fill="#e6e1d8" font-size="14">pi-bolt</text>
 <rect x="190" y="183.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="183.0" width="10.8" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="194.0" text-anchor="end" fill="#8a8578" font-size="13">16 ms</text>
+<rect x="190" y="183.0" width="11.1" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="194.0" text-anchor="end" fill="#8a8578" font-size="13">17 ms</text>
 <text x="47" y="222.0" text-anchor="end" fill="#e0803c" font-size="11.5">3</text>
 <text x="56" y="222.0" fill="#e0803c" font-size="14" font-weight="bold">fox-agent</text>
 <rect x="190" y="211.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="211.0" width="11.5" height="14" rx="3" fill="#e0803c"/>
-<text x="394" y="222.0" text-anchor="end" fill="#e6e1d8" font-size="13">18 ms</text>
+<rect x="190" y="211.0" width="11.6" height="14" rx="3" fill="#e0803c"/>
+<text x="394" y="222.0" text-anchor="end" fill="#e6e1d8" font-size="13">19 ms</text>
 <text x="47" y="250.0" text-anchor="end" fill="#8a8578" font-size="11.5">4</text>
 <text x="56" y="250.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="190" y="239.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="239.0" width="15.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="250.0" text-anchor="end" fill="#8a8578" font-size="13">32 ms</text>
+<rect x="190" y="239.0" width="16.2" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="250.0" text-anchor="end" fill="#8a8578" font-size="13">37 ms</text>
 <text x="47" y="278.0" text-anchor="end" fill="#8a8578" font-size="11.5">5</text>
 <text x="56" y="278.0" fill="#8a8578" font-size="14">devin</text>
 <rect x="190" y="267.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="267.0" width="18.2" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="278.0" text-anchor="end" fill="#8a8578" font-size="13">46 ms</text>
+<rect x="190" y="267.0" width="18.3" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="278.0" text-anchor="end" fill="#8a8578" font-size="13">48 ms</text>
 <text x="47" y="306.0" text-anchor="end" fill="#8a8578" font-size="11.5">6</text>
 <text x="56" y="306.0" fill="#8a8578" font-size="14">claude code</text>
 <rect x="190" y="295.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="295.0" width="20.5" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="306.0" text-anchor="end" fill="#8a8578" font-size="13">58 ms</text>
+<rect x="190" y="295.0" width="21.4" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="306.0" text-anchor="end" fill="#8a8578" font-size="13">65 ms</text>
 <text x="47" y="334.0" text-anchor="end" fill="#8a8578" font-size="11.5">7</text>
 <text x="56" y="334.0" fill="#8a8578" font-size="14">kimi code</text>
 <rect x="190" y="323.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="323.0" width="22.9" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">72 ms</text>
+<rect x="190" y="323.0" width="23.9" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">81 ms</text>
 <text x="47" y="362.0" text-anchor="end" fill="#8a8578" font-size="11.5">8</text>
 <text x="56" y="362.0" fill="#8a8578" font-size="14">opencode v2</text>
 <rect x="190" y="351.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="351.0" width="28.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="362.0" text-anchor="end" fill="#8a8578" font-size="13">112 ms</text>
+<rect x="190" y="351.0" width="29.0" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="362.0" text-anchor="end" fill="#8a8578" font-size="13">119 ms</text>
 <text x="47" y="390.0" text-anchor="end" fill="#8a8578" font-size="11.5">9</text>
 <text x="56" y="390.0" fill="#8a8578" font-size="14">crush</text>
 <rect x="190" y="379.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="379.0" width="32.3" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">144 ms</text>
+<rect x="190" y="379.0" width="33.5" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">159 ms</text>
 <text x="47" y="418.0" text-anchor="end" fill="#8a8578" font-size="11.5">10</text>
-<text x="56" y="418.0" fill="#8a8578" font-size="14">amp</text>
+<text x="56" y="418.0" fill="#8a8578" font-size="14">droid</text>
 <rect x="190" y="407.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="407.0" width="36.8" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">186 ms</text>
+<rect x="190" y="407.0" width="36.9" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">193 ms</text>
 <text x="47" y="446.0" text-anchor="end" fill="#8a8578" font-size="11.5">11</text>
-<text x="56" y="446.0" fill="#8a8578" font-size="14">droid</text>
+<text x="56" y="446.0" fill="#8a8578" font-size="14">amp</text>
 <rect x="190" y="435.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="435.0" width="37.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="446.0" text-anchor="end" fill="#8a8578" font-size="13">190 ms</text>
+<rect x="190" y="435.0" width="38.2" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="446.0" text-anchor="end" fill="#8a8578" font-size="13">207 ms</text>
 <text x="47" y="474.0" text-anchor="end" fill="#8a8578" font-size="11.5">12</text>
 <text x="56" y="474.0" fill="#8a8578" font-size="14">codebuff</text>
 <rect x="190" y="463.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="463.0" width="39.7" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="474.0" text-anchor="end" fill="#8a8578" font-size="13">216 ms</text>
+<rect x="190" y="463.0" width="39.5" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="474.0" text-anchor="end" fill="#8a8578" font-size="13">222 ms</text>
 <text x="47" y="502.0" text-anchor="end" fill="#8a8578" font-size="11.5">13</text>
 <text x="56" y="502.0" fill="#8a8578" font-size="14">pi</text>
 <rect x="190" y="491.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="491.0" width="40.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="502.0" text-anchor="end" fill="#8a8578" font-size="13">226 ms</text>
+<rect x="190" y="491.0" width="41.7" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="502.0" text-anchor="end" fill="#8a8578" font-size="13">246 ms</text>
 <text x="47" y="530.0" text-anchor="end" fill="#8a8578" font-size="11.5">14</text>
-<text x="56" y="530.0" fill="#8a8578" font-size="14">qwen code</text>
+<text x="56" y="530.0" fill="#8a8578" font-size="14">copilot cli</text>
 <rect x="190" y="519.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="519.0" width="52.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="530.0" text-anchor="end" fill="#8a8578" font-size="13">381 ms</text>
+<rect x="190" y="519.0" width="55.9" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="530.0" text-anchor="end" fill="#8a8578" font-size="13">443 ms</text>
 <text x="47" y="558.0" text-anchor="end" fill="#8a8578" font-size="11.5">15</text>
-<text x="56" y="558.0" fill="#8a8578" font-size="14">copilot cli</text>
+<text x="56" y="558.0" fill="#8a8578" font-size="14">aider</text>
 <rect x="190" y="547.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="547.0" width="55.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="558.0" text-anchor="end" fill="#8a8578" font-size="13">417 ms</text>
+<rect x="190" y="547.0" width="61.7" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="558.0" text-anchor="end" fill="#8a8578" font-size="13">539 ms</text>
 <text x="47" y="586.0" text-anchor="end" fill="#8a8578" font-size="11.5">16</text>
-<text x="56" y="586.0" fill="#8a8578" font-size="14">aider</text>
+<text x="56" y="586.0" fill="#8a8578" font-size="14">cursor-agent</text>
 <rect x="190" y="575.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="575.0" width="58.4" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="586.0" text-anchor="end" fill="#8a8578" font-size="13">469 ms</text>
+<rect x="190" y="575.0" width="63.9" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="586.0" text-anchor="end" fill="#8a8578" font-size="13">579 ms</text>
 <text x="47" y="614.0" text-anchor="end" fill="#8a8578" font-size="11.5">17</text>
-<text x="56" y="614.0" fill="#8a8578" font-size="14">cursor-agent</text>
+<text x="56" y="614.0" fill="#8a8578" font-size="14">cline</text>
 <rect x="190" y="603.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="603.0" width="62.2" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="614.0" text-anchor="end" fill="#8a8578" font-size="13">531 ms</text>
+<rect x="190" y="603.0" width="66.6" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="614.0" text-anchor="end" fill="#8a8578" font-size="13">628 ms</text>
 <text x="47" y="642.0" text-anchor="end" fill="#8a8578" font-size="11.5">18</text>
-<text x="56" y="642.0" fill="#8a8578" font-size="14">cline</text>
+<text x="56" y="642.0" fill="#8a8578" font-size="14">iflow cli</text>
 <rect x="190" y="631.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="631.0" width="66.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="642.0" text-anchor="end" fill="#8a8578" font-size="13">600 ms</text>
+<rect x="190" y="631.0" width="85.0" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="642.0" text-anchor="end" fill="#8a8578" font-size="13">1,025 ms</text>
 <text x="47" y="670.0" text-anchor="end" fill="#8a8578" font-size="11.5">19</text>
-<text x="56" y="670.0" fill="#8a8578" font-size="14">iflow cli</text>
+<text x="56" y="670.0" fill="#8a8578" font-size="14">continue</text>
 <rect x="190" y="659.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="659.0" width="81.8" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">919 ms</text>
+<rect x="190" y="659.0" width="92.2" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">1,205 ms</text>
 <text x="47" y="698.0" text-anchor="end" fill="#8a8578" font-size="11.5">20</text>
-<text x="56" y="698.0" fill="#8a8578" font-size="14">continue</text>
+<text x="56" y="698.0" fill="#8a8578" font-size="14">gemini cli</text>
 <rect x="190" y="687.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="687.0" width="83.2" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">951 ms</text>
+<rect x="190" y="687.0" width="95.0" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">1,280 ms</text>
 <text x="47" y="726.0" text-anchor="end" fill="#8a8578" font-size="11.5">21</text>
-<text x="56" y="726.0" fill="#8a8578" font-size="14">gemini cli</text>
+<text x="56" y="726.0" fill="#8a8578" font-size="14">kilo code</text>
 <rect x="190" y="715.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="715.0" width="91.4" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">1,149 ms</text>
-<text x="47" y="754.0" text-anchor="end" fill="#8a8578" font-size="11.5">22</text>
-<text x="56" y="754.0" fill="#8a8578" font-size="14">kilo code</text>
-<rect x="190" y="743.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="190" y="743.0" width="126.0" height="14" rx="3" fill="#5b7fa6"/>
-<text x="394" y="754.0" text-anchor="end" fill="#8a8578" font-size="13">2,182 ms</text>
-<text x="28" y="779" fill="#8a8578" font-size="11">exec to first byte on the wire</text>
+<rect x="190" y="715.0" width="126.0" height="14" rx="3" fill="#5b7fa6"/>
+<text x="394" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">2,251 ms</text>
+<text x="28" y="751" fill="#8a8578" font-size="11">exec to first byte on the wire</text>
 <text x="416" y="131" fill="#e6e1d8" font-size="16" font-weight="bold">idle memory</text>
-<text x="782" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">22 measured</text>
+<text x="782" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">21 measured · 1 n/a</text>
 <rect x="416" y="139" width="366" height="1" fill="#2e2b25"/>
 <text x="435" y="166.0" text-anchor="end" fill="#8a8578" font-size="11.5">1</text>
 <text x="444" y="166.0" fill="#e6e1d8" font-size="14">cursor-agent</text>
 <rect x="578" y="155.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="155.0" width="8.0" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="166.0" text-anchor="end" fill="#8a8578" font-size="13">4 MB</text>
+<rect x="578" y="155.0" width="7.1" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="166.0" text-anchor="end" fill="#8a8578" font-size="13">3 MB</text>
 <text x="435" y="194.0" text-anchor="end" fill="#8a8578" font-size="11.5">2</text>
 <text x="444" y="194.0" fill="#e6e1d8" font-size="14">jcode</text>
 <rect x="578" y="183.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="183.0" width="25.4" height="14" rx="3" fill="#5b7fa6"/>
+<rect x="578" y="183.0" width="25.3" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="194.0" text-anchor="end" fill="#8a8578" font-size="13">41 MB</text>
 <text x="435" y="222.0" text-anchor="end" fill="#e0803c" font-size="11.5">3</text>
 <text x="444" y="222.0" fill="#e0803c" font-size="14" font-weight="bold">fox-agent</text>
 <rect x="578" y="211.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="211.0" width="27.4" height="14" rx="3" fill="#e0803c"/>
-<text x="782" y="222.0" text-anchor="end" fill="#e6e1d8" font-size="13">48 MB</text>
+<rect x="578" y="211.0" width="27.6" height="14" rx="3" fill="#e0803c"/>
+<text x="782" y="222.0" text-anchor="end" fill="#e6e1d8" font-size="13">49 MB</text>
 <text x="435" y="250.0" text-anchor="end" fill="#8a8578" font-size="11.5">4</text>
 <text x="444" y="250.0" fill="#8a8578" font-size="14">pi-bolt</text>
 <rect x="578" y="239.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="239.0" width="27.9" height="14" rx="3" fill="#5b7fa6"/>
+<rect x="578" y="239.0" width="28.0" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="250.0" text-anchor="end" fill="#8a8578" font-size="13">50 MB</text>
 <text x="435" y="278.0" text-anchor="end" fill="#8a8578" font-size="11.5">5</text>
 <text x="444" y="278.0" fill="#8a8578" font-size="14">aider</text>
 <rect x="578" y="267.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="267.0" width="32.7" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="278.0" text-anchor="end" fill="#8a8578" font-size="13">69 MB</text>
+<text x="782" y="278.0" text-anchor="end" fill="#8a8578" font-size="13">68 MB</text>
 <text x="435" y="306.0" text-anchor="end" fill="#8a8578" font-size="11.5">6</text>
 <text x="444" y="306.0" fill="#8a8578" font-size="14">devin</text>
 <rect x="578" y="295.0" width="126" height="14" rx="3" fill="#221f1a"/>
@@ -157,85 +152,80 @@
 <text x="444" y="334.0" fill="#8a8578" font-size="14">opencode v2</text>
 <rect x="578" y="323.0" width="126" height="14" rx="3" fill="#221f1a"/>
 <rect x="578" y="323.0" width="39.0" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">97 MB</text>
+<text x="782" y="334.0" text-anchor="end" fill="#8a8578" font-size="13">98 MB</text>
 <text x="435" y="362.0" text-anchor="end" fill="#8a8578" font-size="11.5">8</text>
-<text x="444" y="362.0" fill="#8a8578" font-size="14">codex</text>
+<text x="444" y="362.0" fill="#8a8578" font-size="14">claude code</text>
 <rect x="578" y="351.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="351.0" width="43.2" height="14" rx="3" fill="#5b7fa6"/>
+<rect x="578" y="351.0" width="43.3" height="14" rx="3" fill="#5b7fa6"/>
 <text x="782" y="362.0" text-anchor="end" fill="#8a8578" font-size="13">120 MB</text>
 <text x="435" y="390.0" text-anchor="end" fill="#8a8578" font-size="11.5">9</text>
-<text x="444" y="390.0" fill="#8a8578" font-size="14">claude code</text>
+<text x="444" y="390.0" fill="#8a8578" font-size="14">pi</text>
 <rect x="578" y="379.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="379.0" width="43.3" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">120 MB</text>
+<rect x="578" y="379.0" width="44.5" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="390.0" text-anchor="end" fill="#8a8578" font-size="13">127 MB</text>
 <text x="435" y="418.0" text-anchor="end" fill="#8a8578" font-size="11.5">10</text>
-<text x="444" y="418.0" fill="#8a8578" font-size="14">pi</text>
+<text x="444" y="418.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="578" y="407.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="407.0" width="44.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">125 MB</text>
+<rect x="578" y="407.0" width="45.8" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="418.0" text-anchor="end" fill="#8a8578" font-size="13">134 MB</text>
 <text x="435" y="446.0" text-anchor="end" fill="#8a8578" font-size="11.5">11</text>
 <text x="444" y="446.0" fill="#8a8578" font-size="14">codebuff</text>
 <rect x="578" y="435.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="435.0" width="46.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="446.0" text-anchor="end" fill="#8a8578" font-size="13">139 MB</text>
+<rect x="578" y="435.0" width="46.7" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="446.0" text-anchor="end" fill="#8a8578" font-size="13">140 MB</text>
 <text x="435" y="474.0" text-anchor="end" fill="#8a8578" font-size="11.5">12</text>
 <text x="444" y="474.0" fill="#8a8578" font-size="14">amp</text>
 <rect x="578" y="463.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="463.0" width="49.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="474.0" text-anchor="end" fill="#8a8578" font-size="13">154 MB</text>
+<rect x="578" y="463.0" width="49.3" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="474.0" text-anchor="end" fill="#8a8578" font-size="13">155 MB</text>
 <text x="435" y="502.0" text-anchor="end" fill="#8a8578" font-size="11.5">13</text>
 <text x="444" y="502.0" fill="#8a8578" font-size="14">gemini cli</text>
 <rect x="578" y="491.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="491.0" width="49.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="502.0" text-anchor="end" fill="#8a8578" font-size="13">155 MB</text>
+<rect x="578" y="491.0" width="49.7" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="502.0" text-anchor="end" fill="#8a8578" font-size="13">158 MB</text>
 <text x="435" y="530.0" text-anchor="end" fill="#8a8578" font-size="11.5">14</text>
 <text x="444" y="530.0" fill="#8a8578" font-size="14">crush</text>
 <rect x="578" y="519.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="519.0" width="49.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="530.0" text-anchor="end" fill="#8a8578" font-size="13">158 MB</text>
+<rect x="578" y="519.0" width="50.5" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="530.0" text-anchor="end" fill="#8a8578" font-size="13">163 MB</text>
 <text x="435" y="558.0" text-anchor="end" fill="#8a8578" font-size="11.5">15</text>
 <text x="444" y="558.0" fill="#8a8578" font-size="14">cline</text>
 <rect x="578" y="547.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="547.0" width="58.9" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="558.0" text-anchor="end" fill="#8a8578" font-size="13">222 MB</text>
+<rect x="578" y="547.0" width="58.8" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="558.0" text-anchor="end" fill="#8a8578" font-size="13">221 MB</text>
 <text x="435" y="586.0" text-anchor="end" fill="#8a8578" font-size="11.5">16</text>
 <text x="444" y="586.0" fill="#8a8578" font-size="14">droid</text>
 <rect x="578" y="575.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="575.0" width="61.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="586.0" text-anchor="end" fill="#8a8578" font-size="13">240 MB</text>
+<rect x="578" y="575.0" width="60.9" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="586.0" text-anchor="end" fill="#8a8578" font-size="13">238 MB</text>
 <text x="435" y="614.0" text-anchor="end" fill="#8a8578" font-size="11.5">17</text>
-<text x="444" y="614.0" fill="#8a8578" font-size="14">qwen code</text>
+<text x="444" y="614.0" fill="#8a8578" font-size="14">continue</text>
 <rect x="578" y="603.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="603.0" width="63.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="614.0" text-anchor="end" fill="#8a8578" font-size="13">259 MB</text>
+<rect x="578" y="603.0" width="69.7" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="614.0" text-anchor="end" fill="#8a8578" font-size="13">311 MB</text>
 <text x="435" y="642.0" text-anchor="end" fill="#8a8578" font-size="11.5">18</text>
 <text x="444" y="642.0" fill="#8a8578" font-size="14">kimi code</text>
 <rect x="578" y="631.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="631.0" width="69.5" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="642.0" text-anchor="end" fill="#8a8578" font-size="13">310 MB</text>
+<rect x="578" y="631.0" width="71.1" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="642.0" text-anchor="end" fill="#8a8578" font-size="13">323 MB</text>
 <text x="435" y="670.0" text-anchor="end" fill="#8a8578" font-size="11.5">19</text>
-<text x="444" y="670.0" fill="#8a8578" font-size="14">continue</text>
+<text x="444" y="670.0" fill="#8a8578" font-size="14">iflow cli</text>
 <rect x="578" y="659.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="659.0" width="70.2" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">316 MB</text>
+<rect x="578" y="659.0" width="73.6" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">346 MB</text>
 <text x="435" y="698.0" text-anchor="end" fill="#8a8578" font-size="11.5">20</text>
-<text x="444" y="698.0" fill="#8a8578" font-size="14">iflow cli</text>
+<text x="444" y="698.0" fill="#8a8578" font-size="14">copilot cli</text>
 <rect x="578" y="687.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="687.0" width="73.4" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">345 MB</text>
+<rect x="578" y="687.0" width="77.1" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">380 MB</text>
 <text x="435" y="726.0" text-anchor="end" fill="#8a8578" font-size="11.5">21</text>
-<text x="444" y="726.0" fill="#8a8578" font-size="14">copilot cli</text>
+<text x="444" y="726.0" fill="#8a8578" font-size="14">kilo code</text>
 <rect x="578" y="715.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="715.0" width="76.7" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">378 MB</text>
-<text x="435" y="754.0" text-anchor="end" fill="#8a8578" font-size="11.5">22</text>
-<text x="444" y="754.0" fill="#8a8578" font-size="14">kilo code</text>
-<rect x="578" y="743.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="578" y="743.0" width="126.0" height="14" rx="3" fill="#5b7fa6"/>
-<text x="782" y="754.0" text-anchor="end" fill="#8a8578" font-size="13">1018 MB</text>
-<text x="416" y="779" fill="#8a8578" font-size="11">PSS of the whole process tree at rest</text>
+<rect x="578" y="715.0" width="126.0" height="14" rx="3" fill="#5b7fa6"/>
+<text x="782" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">1016 MB</text>
+<text x="416" y="751" fill="#8a8578" font-size="11">PSS of the whole process tree at rest</text>
 <text x="804" y="131" fill="#e6e1d8" font-size="16" font-weight="bold">bundle</text>
-<text x="1170" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">22 measured</text>
+<text x="1170" y="131" text-anchor="end" fill="#8a8578" font-size="11.5">21 measured · 1 n/a</text>
 <rect x="804" y="139" width="366" height="1" fill="#2e2b25"/>
 <text x="823" y="166.0" text-anchor="end" fill="#8a8578" font-size="11.5">1</text>
 <text x="832" y="166.0" fill="#e6e1d8" font-size="14">continue</text>
@@ -313,44 +303,39 @@
 <rect x="966" y="547.0" width="76.7" height="14" rx="3" fill="#5b7fa6"/>
 <text x="1170" y="558.0" text-anchor="end" fill="#8a8578" font-size="13">281 MB</text>
 <text x="823" y="586.0" text-anchor="end" fill="#8a8578" font-size="11.5">16</text>
-<text x="832" y="586.0" fill="#8a8578" font-size="14">qwen code</text>
+<text x="832" y="586.0" fill="#8a8578" font-size="14">claude code</text>
 <rect x="966" y="575.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="575.0" width="77.5" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="586.0" text-anchor="end" fill="#8a8578" font-size="13">287 MB</text>
+<rect x="966" y="575.0" width="82.7" height="14" rx="3" fill="#5b7fa6"/>
+<text x="1170" y="586.0" text-anchor="end" fill="#8a8578" font-size="13">326 MB</text>
 <text x="823" y="614.0" text-anchor="end" fill="#8a8578" font-size="11.5">17</text>
-<text x="832" y="614.0" fill="#8a8578" font-size="14">claude code</text>
+<text x="832" y="614.0" fill="#8a8578" font-size="14">cline</text>
 <rect x="966" y="603.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="603.0" width="82.7" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="614.0" text-anchor="end" fill="#8a8578" font-size="13">326 MB</text>
+<rect x="966" y="603.0" width="84.9" height="14" rx="3" fill="#5b7fa6"/>
+<text x="1170" y="614.0" text-anchor="end" fill="#8a8578" font-size="13">344 MB</text>
 <text x="823" y="642.0" text-anchor="end" fill="#8a8578" font-size="11.5">18</text>
-<text x="832" y="642.0" fill="#8a8578" font-size="14">cline</text>
+<text x="832" y="642.0" fill="#8a8578" font-size="14">codex</text>
 <rect x="966" y="631.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="631.0" width="84.9" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="642.0" text-anchor="end" fill="#8a8578" font-size="13">344 MB</text>
+<rect x="966" y="631.0" width="95.6" height="14" rx="3" fill="#5b7fa6"/>
+<text x="1170" y="642.0" text-anchor="end" fill="#8a8578" font-size="13">436 MB</text>
 <text x="823" y="670.0" text-anchor="end" fill="#8a8578" font-size="11.5">19</text>
-<text x="832" y="670.0" fill="#8a8578" font-size="14">codex</text>
+<text x="832" y="670.0" fill="#8a8578" font-size="14">cursor-agent</text>
 <rect x="966" y="659.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="659.0" width="95.6" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">436 MB</text>
+<rect x="966" y="659.0" width="105.2" height="14" rx="3" fill="#5b7fa6"/>
+<text x="1170" y="670.0" text-anchor="end" fill="#8a8578" font-size="13">529 MB</text>
 <text x="823" y="698.0" text-anchor="end" fill="#8a8578" font-size="11.5">20</text>
-<text x="832" y="698.0" fill="#8a8578" font-size="14">cursor-agent</text>
+<text x="832" y="698.0" fill="#8a8578" font-size="14">aider</text>
 <rect x="966" y="687.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="687.0" width="105.2" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">529 MB</text>
+<rect x="966" y="687.0" width="116.1" height="14" rx="3" fill="#5b7fa6"/>
+<text x="1170" y="698.0" text-anchor="end" fill="#8a8578" font-size="13">644 MB</text>
 <text x="823" y="726.0" text-anchor="end" fill="#8a8578" font-size="11.5">21</text>
-<text x="832" y="726.0" fill="#8a8578" font-size="14">aider</text>
+<text x="832" y="726.0" fill="#8a8578" font-size="14">kilo code</text>
 <rect x="966" y="715.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="715.0" width="116.1" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">644 MB</text>
-<text x="823" y="754.0" text-anchor="end" fill="#8a8578" font-size="11.5">22</text>
-<text x="832" y="754.0" fill="#8a8578" font-size="14">kilo code</text>
-<rect x="966" y="743.0" width="126" height="14" rx="3" fill="#221f1a"/>
-<rect x="966" y="743.0" width="126.0" height="14" rx="3" fill="#5b7fa6"/>
-<text x="1170" y="754.0" text-anchor="end" fill="#8a8578" font-size="13">758 MB</text>
-<text x="804" y="779" fill="#8a8578" font-size="11">binary, or package dir for script CLIs</text>
-<rect x="28" y="806" width="11" height="11" rx="2" fill="#e0803c"/>
-<text x="46" y="816" fill="#8a8578" font-size="12">fox-agent</text>
-<rect x="136" y="806" width="11" height="11" rx="2" fill="#5b7fa6"/>
-<text x="154" y="816" fill="#8a8578" font-size="12">other tools</text>
-<text x="264" y="816" fill="#8a8578" font-size="12" opacity="0.85">lower is better · sqrt-scaled bars (values printed) · n/a collapsed, full list in table · 4 cpu, load 1.39</text>
+<rect x="966" y="715.0" width="126.0" height="14" rx="3" fill="#5b7fa6"/>
+<text x="1170" y="726.0" text-anchor="end" fill="#8a8578" font-size="13">758 MB</text>
+<text x="804" y="751" fill="#8a8578" font-size="11">binary, or package dir for script CLIs</text>
+<rect x="28" y="778" width="11" height="11" rx="2" fill="#e0803c"/>
+<text x="46" y="788" fill="#8a8578" font-size="12">fox-agent</text>
+<rect x="136" y="778" width="11" height="11" rx="2" fill="#5b7fa6"/>
+<text x="154" y="788" fill="#8a8578" font-size="12">other tools</text>
+<text x="264" y="788" fill="#8a8578" font-size="12" opacity="0.85">lower is better · sqrt-scaled bars (values printed) · n/a collapsed, full list in table · 4 cpu, load 0.83</text>
 </svg>
