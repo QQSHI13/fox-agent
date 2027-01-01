@@ -35,6 +35,14 @@ export interface VirtualTranscriptDeps {
     width: number,
   ): { rows: Row[]; span: [number, number]; visible: Row[] };
   countRows(item: Item, width: number): number;
+  /**
+   * Optional projection cursor (see `displayCursor`). When supplied, `refresh`
+   * can tell "nothing moved" from "rows were appended" and skip the O(slots)
+   * rebuild entirely — a no-change refresh of a 20k-slot session measured 17 ms
+   * per store change otherwise. Hosts that do not supply it (tests driving a
+   * hand-built node array) get the full rebuild, which is always correct.
+   */
+  cursor?: () => { msgSeq: number; opSeq: number; stateRev: number };
 }
 
 type SlotKind = "user" | "think" | "assistant" | "toolhead" | "toolbody";
@@ -146,6 +154,12 @@ export class VirtualTranscript implements TranscriptSource<Item> {
   private lastNodes: DisplayNode[] | null = null;
   /** settled keys whose materialized item/signature this refresh invalidated */
   private invalidatedKeys: number[] = [];
+  /** projection cursor at the last refresh (see deps.cursor) */
+  private lastKey: string | null = null;
+  private lastOpSeq = -1;
+  private lastStateRev = -1;
+  /** how many raw projection nodes `slots`/`index` account for */
+  private consumed = 0;
 
   constructor(
     private readonly deps: VirtualTranscriptDeps,
@@ -161,6 +175,77 @@ export class VirtualTranscript implements TranscriptSource<Item> {
   /** Rebuild the slot table from the projection, preserving unchanged slots. */
   refresh(): void {
     const raw = this.nodes();
+    const cur = this.deps.cursor?.() ?? null;
+    const key = cur ? `${cur.msgSeq}:${cur.opSeq}:${cur.stateRev}` : null;
+
+    // ---- nothing moved: keep the whole table as-is -------------------------
+    // Every store change used to rebuild `bySeq`, `parentCall`, each slot's
+    // signature string and the key index, then sweep three caches: 17 ms on a
+    // 20k-slot session for a projection that had not gained a row.
+    if (
+      key !== null &&
+      raw === this.lastNodes &&
+      key === this.lastKey &&
+      raw.length === this.consumed
+    )
+      return;
+
+    // ---- append-only: only the new tail needs a slot ------------------------
+    // Sound only when no op landed and no visibility flipped (both would rewrite
+    // an existing node), the projection is the same array, and it only GREW.
+    // Episodes where an earlier node changes (a ctx delete, a late-arriving
+    // assistant un-orphaning a result) move `opSeq`/`stateRev` and take the
+    // full rebuild below.
+    if (
+      cur !== null &&
+      key !== null &&
+      this.lastKey !== null &&
+      raw === this.lastNodes &&
+      cur.opSeq === this.lastOpSeq &&
+      cur.stateRev === this.lastStateRev &&
+      raw.length > this.consumed
+    ) {
+      const from = this.consumed;
+      // parentCall first for the whole batch (a tool head's `hasCall` looks at
+      // an assistant that may sit later in the same batch — the full rebuild
+      // builds the whole map first, and the two must agree)
+      for (let i = from; i < raw.length; i++) {
+        const n = raw[i]!;
+        if (n.deleted) continue;
+        this.bySeq.set(n.seq, n);
+        if (n.role === "assistant")
+          for (const id of n.callIds) this.parentCall.set(id, n.seq);
+      }
+      const empty = new Map<number, Slot>();
+      for (let i = from; i < raw.length; i++) {
+        const n = raw[i]!;
+        if (n.deleted) continue;
+        const base = `${n.role}|${n.contentLen}|${n.contentRev ?? ""}|${n.tool_call_id ?? ""}`;
+        if (n.role === "tool") {
+          const hasCall = !!n.tool_call_id && this.parentCall.has(n.tool_call_id);
+          this.pushSlot(
+            this.slot(n, 1, "toolhead", `${base}|${hasCall ? 1 : 0}`, hasCall, true, empty),
+          );
+          this.pushSlot(this.slot(n, 2, "toolbody", base, true, false, empty));
+        } else {
+          const kind: SlotKind =
+            n.role === "user"
+              ? "user"
+              : n.role === "think"
+                ? "think"
+                : "assistant";
+          this.pushSlot(
+            this.slot(n, 0, kind, base, kind === "think", false, empty),
+          );
+        }
+      }
+      this.consumed = raw.length;
+      this.lastKey = key;
+      this.lastOpSeq = cur.opSeq;
+      this.lastStateRev = cur.stateRev;
+      return;
+    }
+
     // projectDisplay returns its cached array for a session. A different array
     // identity means a different session (or an evicted cache): seq-derived keys
     // could otherwise collide and keep another session's materialized content.
@@ -253,6 +338,17 @@ export class VirtualTranscript implements TranscriptSource<Item> {
     }
     this.slots = next;
     this.index = new Map(next.map((s, i) => [s.key, i]));
+    this.consumed = raw.length;
+    this.lastNodes = raw;
+    this.lastKey = key;
+    this.lastOpSeq = cur ? cur.opSeq : -1;
+    this.lastStateRev = cur ? cur.stateRev : -1;
+  }
+
+  /** Append one slot to the live table and key index (the append-only path). */
+  private pushSlot(s: Slot): void {
+    this.slots.push(s);
+    this.index.set(s.key, this.slots.length - 1);
   }
 
   /**

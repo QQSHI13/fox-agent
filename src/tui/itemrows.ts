@@ -418,10 +418,18 @@ export function createItemRows(deps: ItemRowsDeps) {
    */
   function pruneLineCache(): void {
     if (lineCache.size <= LINE_CACHE_MAX_ITEMS) return;
-    const exempt = new Set<number>(deps.chromeKeys());
-    for (const it of deps.items()) exempt.add(it.k);
+    const chrome = deps.chromeKeys();
+    // Build the exempt set only once an eviction is actually needed: with
+    // everything over the cap being live/chrome there is nothing to drop, and
+    // rebuilding the set on every call was pure per-render allocation.
+    let exempt: Set<number> | null = null;
     for (const k of lineCache.keys()) {
       if (lineCache.size <= LINE_CACHE_MAX_ITEMS) break;
+      if (chrome.includes(k)) continue;
+      if (!exempt) {
+        exempt = new Set<number>(chrome);
+        for (const it of deps.items()) exempt.add(it.k);
+      }
       if (exempt.has(k)) continue;
       lineCache.delete(k);
       deps.forgetItem(k);

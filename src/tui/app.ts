@@ -73,6 +73,7 @@ import {
   withdrawRemote,
 } from "../owner/client.ts";
 import {
+  displayCursor,
   projectDisplay,
   replacedContent,
   type DisplayNode,
@@ -1179,6 +1180,10 @@ export async function startTui(
       // rendered rows are always the ones the count pass measured.
       buildRows: (it, w) => buildItemRows(it, w),
       countRows: (it, w) => countItemTransient(it, w),
+      cursor: () =>
+        state.sessionId
+          ? displayCursor(state.sessionId)
+          : { msgSeq: 0, opSeq: 0, stateRev: 0 },
     },
     displayNodes,
   );
