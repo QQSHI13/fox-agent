@@ -565,6 +565,40 @@ kbd {
 .sub-row .act-body { padding: 0; background: transparent; border: 0; margin-left: 24px; }
 .sub-row .act-head { padding-left: 8px; }
 
+/* Persisted tool burst of one assistant step: one collapsible header row */
+.act-group { margin: 0; }
+.act-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 2px 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-3);
+  font: 400 var(--fs-code)/1.55 var(--font-mono);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+.act-group-head:hover { background: var(--bg-elev); color: var(--text-2); }
+.act-group-head .i { color: var(--text-3); flex-shrink: 0; transition: transform 0.12s; }
+.act-group.open .act-group-head .i { transform: rotate(90deg); }
+.act-group-lbl { font-weight: 550; color: var(--text-2); flex-shrink: 0; }
+.act-group-verbs {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+}
+.act-group-body { margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--border); }
+
+
 /* Inline diff blocks */
 .diff-block {
   font: 400 var(--fs-code)/1.55 var(--font-mono);
@@ -705,6 +739,36 @@ kbd {
   padding: 4px 8px;
 }
 .steer-chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.queued-row {
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+  padding-left: 17px;
+  font-family: var(--font-mono);
+}
+/* Compact one-line todo strip above the composer dock, only while running */
+.todo-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  width: calc(100% - 48px);
+  max-width: 772px;
+  padding: 6px 12px;
+  margin: 0 24px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.todo-strip .i { color: var(--accent); flex-shrink: 0; }
+.todo-strip:hover { background: var(--bg-hover); color: var(--text); }
+.todo-strip-count { font-family: var(--font-mono); color: var(--text-3); flex-shrink: 0; }
+.todo-strip-item { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Jump-to-latest — pinned above the composer, centred */
 .jump-latest {
@@ -991,6 +1055,18 @@ kbd {
 .usage-bar { height: 4px; border-radius: 4px; background: var(--bg-active); margin: 8px 16px 0; overflow: hidden; }
 .usage-bar i { display: block; height: 100%; background: var(--accent); }
 .panel-acts { display: flex; gap: 8px; padding: 12px 16px; flex-wrap: wrap; }
+.ctx-view-out {
+  margin: 0 16px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font: 400 var(--fs-code)/1.55 var(--font-mono);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 300px;
+}
 
 /* ---------- Modal: pickers, wizards, touch action sheet ---------- */
 .modal-root.sheet { align-items: flex-end; }
@@ -1053,6 +1129,25 @@ kbd {
 .mopt { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
 .mopt:hover { background: var(--bg-hover); }
 .mopt.sel { background: var(--bg-active); }
+/* Per-row "more" verb button: always visible on touch, hover-revealed on pointer */
+.mopt-more {
+  position: relative;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px;
+  color: var(--text-3);
+}
+.mopt-more::before { content: ""; position: absolute; inset: -8px; }
+.mopt:hover .mopt-more, .mopt.sel .mopt-more, .mopt:focus-within .mopt-more { display: inline-flex; }
+.mopt-more:hover { color: var(--text); background: var(--bg-elev); }
+@media (hover: none) {
+  .mopt-more { display: inline-flex; min-width: 44px; min-height: 44px; }
+}
 .mopt-main { flex: 1; min-width: 0; }
 .mopt-label { font-size: var(--fs-item); font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mopt-sub { font-size: var(--fs-meta); color: var(--text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }

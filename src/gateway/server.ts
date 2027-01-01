@@ -151,7 +151,9 @@ export const GATEWAY_PROTOCOL = {
     "themes.catalog", "files.at",
     "command.list", "command.complete", "command.run",
     "prompt.answer", "prompt.cancel",
+    "session.effort",
     "context.apply", "context.undo", "context.redo", "context.ops",
+    "context.view", "context.prune",
     "plugins.list", "plugins.call",
   ],
   httpRoutes: [
@@ -752,13 +754,21 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 reply(engine.steer(String(p.sessionId), String(p.text ?? "")));
                 break;
               case "turn.withdraw":
-                reply(engine.withdraw(String(p.sessionId)));
+                reply(
+                  engine.withdraw(
+                    String(p.sessionId),
+                    typeof p.index === "number" ? p.index : undefined,
+                  ),
+                );
                 break;
               case "turn.abort":
                 reply(engine.abort(String(p.sessionId)));
                 break;
               case "status.get":
                 reply(engine.statusBar(String(p.sessionId)));
+                break;
+              case "session.effort":
+                reply(engine.setEffort(String(p.sessionId), String(p.effort ?? "")));
                 break;
               case "usage.get":
                 reply(engine.usage(String(p.sessionId)));
@@ -845,6 +855,17 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 break;
               case "context.ops":
                 reply(engine.nodeOps(String(p.sessionId)));
+                break;
+              case "context.view":
+                reply(engine.contextView(String(p.sessionId)));
+                break;
+              case "context.prune":
+                reply(
+                  engine.prune(String(p.sessionId), {
+                    ...(p.mode !== undefined ? { mode: String(p.mode) } : {}),
+                    ...(p.confirm === true ? { confirm: true } : {}),
+                  }),
+                );
                 break;
               case "plugins.list":
                 reply(engine.pluginContributions());

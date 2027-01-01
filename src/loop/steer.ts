@@ -147,15 +147,18 @@ export class TurnOwner {
   }
 
   /**
-   * Withdraw the most recently steered message (the back of the queue) before a
-   * turn consumes it, so a UI can hand it back to the editor. Undefined when
-   * there is nothing to withdraw — the queue is empty, or a turn already drained
-   * it into the context.
+   * Withdraw a steered message before a turn consumes it, so a UI can hand it
+   * back to the editor. `index` is the position in the oldest-first queue;
+   * omitted it means the most recent entry (the back of the queue). Undefined
+   * when there is nothing to withdraw — the queue is empty, a turn already
+   * drained it into the context, or the index is out of range.
    */
-  withdrawSteer(sessionId: string): string | undefined {
+  withdrawSteer(sessionId: string, index?: number): string | undefined {
     const q = this.pending.get(sessionId);
     if (!q?.length) return undefined;
-    const text = q.pop();
+    const at = index === undefined ? q.length - 1 : index;
+    if (!Number.isInteger(at) || at < 0 || at >= q.length) return undefined;
+    const [text] = q.splice(at, 1);
     if (!q.length) this.pending.delete(sessionId);
     this.notifySteer(sessionId);
     return text;
@@ -535,8 +538,8 @@ export const peekSteer = (sessionId: string): string[] =>
   defaultOwner.peekSteer(sessionId);
 export const hasSteer = (sessionId: string): boolean =>
   defaultOwner.hasSteer(sessionId);
-export const withdrawSteer = (sessionId: string): string | undefined =>
-  defaultOwner.withdrawSteer(sessionId);
+export const withdrawSteer = (sessionId: string, index?: number): string | undefined =>
+  defaultOwner.withdrawSteer(sessionId, index);
 export const drainSteer = (sessionId: string): string[] =>
   defaultOwner.drainSteer(sessionId);
 export const requeueSteer = (sessionId: string, texts: string[]): void =>

@@ -167,10 +167,14 @@
                 <span id="workingText">Working…</span>
               </div>
               <div id="steerChips" class="steer-chips"></div>
+              <div id="queuedRow" class="queued-row hidden"></div>
             </div>
           </div>
 
         </div>
+
+        <!-- Compact one-line todo strip: only while a turn runs and todos exist -->
+        <button id="todoStrip" class="todo-strip hidden" type="button"></button>
 
         <!-- Floating composer -->
         <div id="composerDock" class="composer-dock">

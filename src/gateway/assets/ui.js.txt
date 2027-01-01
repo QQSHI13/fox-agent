@@ -93,6 +93,7 @@
     oldestSeq: 0,
     hasMore: false,
     foldAll: null, // null | true | false
+    toolGroupsOpen: new Set(), // expanded persisted tool groups, keyed by first call id
 
     slashSel: 0,
     slashItems: [],
@@ -107,7 +108,8 @@
     selected: new Set(),
     collapsed: loadCollapsed(),
     themes: {},
-    currentTheme: localStorage.getItem("fox.gw.theme") || "default",
+    currentTheme: localStorage.getItem("fox.gw.theme") || "dark",
+    wantedTheme: localStorage.getItem("fox.gw.theme") || "dark",
     modal: null,
     modalCleanup: null,
     modalCancelFn: null,
@@ -187,7 +189,7 @@
     }
   }
 
-  // ---- Theme palettes (4 built-in UI themes + local mapping of themes.catalog) ----
+  // ---- Theme palettes (4 built-in UI themes + themes.catalog TUI themes) ----
   const BUILTIN_UI_THEMES = {
     dark: { label: "Dark", bg: "#141414", side: "#0d0d0e", elev: "#1b1b1d", hover: "#232325", active: "#2a2a2d", input: "#1e1e20", bubble: "#2b2b2e", border: "#29292c", text: "#ececee", text2: "#b2b2b8", text3: "#7e7e86", accent: "#e58162", ok: "#5fb87a", bad: "#e36767" },
     light: { label: "Light", bg: "#ffffff", side: "#f7f7f8", elev: "#f4f4f5", hover: "#eaeaeb", active: "#e3e3e6", input: "#ffffff", bubble: "#f0f0f2", border: "#e3e3e6", text: "#18181b", text2: "#4b4b52", text3: "#6c6c74", accent: "#cc5b3a", ok: "#228845", bad: "#cc3d3d" },
@@ -196,61 +198,87 @@
   };
   for (const [k, v] of Object.entries(BUILTIN_UI_THEMES)) S.themes[k] = v;
 
+  // A TUI palette is a terminal palette, so the map onto the web UI's CSS
+  // variables is explicit — surface to surface, foreground rank to rank.
+  function tuiPaletteToUI(t) {
+    const s = (v) => (typeof v === "string" && v ? v : undefined);
+    const bg = s(t.barBg) || s(t.inputBg) || "#141414";
+    const dark = luminance(bg) < 0.5;
+    const elev = s(t.toolBg) || s(t.panelBg) || s(t.inputBg) || bg;
+    const sel = s(t.selBg) || elev;
+    return {
+      bg,
+      side: s(t.barBg) || bg,
+      elev,
+      hover: sel,
+      active: sel,
+      input: s(t.inputBg) || elev,
+      bubble: sel,
+      border: sel,
+      text: s(t.fg) || (dark ? "#ececee" : "#18181b"),
+      text2: s(t.chrome) || s(t.info) || s(t.hint) || (dark ? "#b2b2b8" : "#4b4b52"),
+      text3: s(t.hint) || s(t.chrome) || (dark ? "#7e7e86" : "#6c6c74"),
+      accent: s(t.accent) || s(t.info) || s(t.user) || "#e58162",
+      ok: s(t.ok) || (dark ? "#5fb87a" : "#228845"),
+      bad: s(t.error) || (dark ? "#e36767" : "#cc3d3d"),
+    };
+  }
+
   // themes.catalog is READ ONLY here: a TUI preset is mapped onto the web UI's
   // own CSS variables locally. Picking one never writes the TUI config theme.
   async function loadThemes() {
     try {
       const cat = await rpc("themes.catalog");
       for (const [name, t] of Object.entries(cat?.themes || {})) {
-        if (S.themes[name] && S.themes[name].builtin !== undefined) continue;
-        const ui = {
-          label: name.charAt(0).toUpperCase() + name.slice(1),
-          bg: t.barBg || t.inputBg || "#141414",
-          side: t.barBg || "#0d0d0e",
-          elev: t.toolBg || t.panelBg || t.inputBg || "#1b1b1d",
-          hover: t.selBg || t.toolBg || "#232325",
-          active: t.selBg || t.toolBg || "#2a2a2d",
-          input: t.inputBg || "#1e1e20",
-          bubble: t.toolBg || t.selBg || "#2b2b2e",
-          border: t.selBg || t.toolBg || "#29292c",
-          text: t.fg || "#ececee",
-          text2: t.chrome || t.info || "#b2b2b8",
-          text3: t.hint || "#7e7e86",
-          accent: t.accent || "#e58162",
-          ok: t.ok || "#5fb87a",
-          bad: t.error || "#e36767",
+        if (!t) continue;
+        // Built-in web palettes keep their keys; a catalog theme of the same
+        // name is still listed, under a tui: key.
+        const key = BUILTIN_UI_THEMES[name] ? "tui:" + name : name;
+        S.themes[key] = {
+          label: name.charAt(0).toUpperCase() + name.slice(1) + (BUILTIN_UI_THEMES[name] ? " (TUI)" : ""),
+          ...tuiPaletteToUI(t),
         };
-        S.themes[name] = ui;
       }
+      // The persisted choice may be a catalog theme that only just arrived.
+      setUITheme(S.wantedTheme || S.currentTheme);
     } catch {}
   }
 
   function setUITheme(name) {
-    const th = S.themes[name] || BUILTIN_UI_THEMES.dark;
-    S.currentTheme = S.themes[name] ? name : "dark";
-    try { localStorage.setItem("fox.gw.theme", S.currentTheme); } catch {}
-    const dark = luminance(th.bg) < 0.5;
+    const th = S.themes[name];
+    S.wantedTheme = name;
+    if (th) {
+      S.currentTheme = name;
+      try { localStorage.setItem("fox.gw.theme", name); } catch {}
+    } else {
+      // A catalog theme requested before themes.catalog answered: paint the
+      // fallback but NEVER overwrite the stored preference with it.
+      S.currentTheme = "dark";
+    }
+    const t = th || S.themes.dark || BUILTIN_UI_THEMES.dark;
+    const dark = luminance(t.bg) < 0.5;
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     const s = document.documentElement.style;
-    s.setProperty("--bg", th.bg);
-    s.setProperty("--bg-side", th.side);
-    s.setProperty("--bg-elev", th.elev);
-    s.setProperty("--bg-hover", th.hover);
-    s.setProperty("--bg-active", th.active);
-    s.setProperty("--user-bubble", th.bubble);
-    s.setProperty("--row-bg", th.elev);
-    s.setProperty("--input-bg", th.input);
+    s.setProperty("--bg", t.bg);
+    s.setProperty("--bg-side", t.side);
+    s.setProperty("--bg-elev", t.elev);
+    s.setProperty("--bg-hover", t.hover);
+    s.setProperty("--bg-active", t.active);
+    s.setProperty("--user-bubble", t.bubble);
+    s.setProperty("--row-bg", t.elev);
+    s.setProperty("--input-bg", t.input);
     s.setProperty("--code-bg", dark ? "#0e0e10" : "#f5f5f7");
-    s.setProperty("--border", th.border);
-    s.setProperty("--border-soft", th.border);
-    s.setProperty("--text", th.text);
-    s.setProperty("--text-2", th.text2);
-    s.setProperty("--text-3", th.text3);
-    s.setProperty("--accent", th.accent);
-    s.setProperty("--accent-soft", hexA(th.accent, 0.13));
-    s.setProperty("--ok", th.ok);
-    s.setProperty("--bad", th.bad);
+    s.setProperty("--border", t.border);
+    s.setProperty("--border-soft", t.border);
+    s.setProperty("--text", t.text);
+    s.setProperty("--text-2", t.text2);
+    s.setProperty("--text-3", t.text3);
+    s.setProperty("--accent", t.accent);
+    s.setProperty("--accent-soft", hexA(t.accent, 0.13));
+    s.setProperty("--ok", t.ok);
+    s.setProperty("--bad", t.bad);
   }
+
 
   function luminance(hex) {
     const h = String(hex || "#141414").replace("#", "");
@@ -374,10 +402,15 @@
   }
 
   function openRowSheet(s) {
-    const items = [
+    openSheet(s.title || "Chat", sessionRowActions(s));
+  }
+
+  // Per-row verbs shared by the sidebar sheet and the Ctrl/Cmd+K picker.
+  function sessionRowActions(s) {
+    return [
       { label: "Fork chat", icon: "branch", onClick: async () => { const f = await rpc("sessions.fork", { id: s.id }); openSession(f.id); } },
       { label: "Rename", icon: "pencil", onClick: () => openTextModal("Rename chat", s.title || "", async (v) => {
-        if (v.trim()) await rpc("sessions.rename", { id: s.id, title: v.trim() });
+        if (v.trim()) { await rpc("sessions.rename", { id: s.id, title: v.trim() }); loadSessions(); }
       }) },
       { label: "Delete chat", icon: "trash", danger: true, onClick: () => confirmAction(`Delete "${s.title || s.id}" permanently?`, async () => {
         await rpc("sessions.delete", { id: s.id });
@@ -385,7 +418,6 @@
         loadSessions();
       }) },
     ];
-    openSheet(s.title || "Chat", items);
   }
 
   function relTime(ts) {
@@ -1090,6 +1122,16 @@
       if (body) body.classList.toggle("hidden", fold);
       if (btn) btn.setAttribute("aria-expanded", fold ? "false" : "true");
     }
+    for (const g of document.querySelectorAll("#messages .act-group")) {
+      const body = g.querySelector(".act-group-body");
+      const head = g.querySelector(".act-group-head");
+      if (body) body.classList.toggle("hidden", fold);
+      if (head) head.setAttribute("aria-expanded", fold ? "false" : "true");
+      g.classList.toggle("open", !fold);
+      const key = g.dataset.key || "";
+      if (fold) S.toolGroupsOpen.delete(key);
+      else if (key) S.toolGroupsOpen.add(key);
+    }
     $("foldAllLabel").textContent = fold ? "Expand all" : "Fold all";
   }
 
@@ -1149,6 +1191,7 @@
     S.liveBubble = null; S.liveText = ""; S.liveThink = null; S.liveThinkRow = null; S.liveThinkText = "";
     S.selected.clear();
     S.foldAll = null;
+    S.toolGroupsOpen.clear();
     S.oldestSeq = 0;
     S.hasMore = false;
     $("foldAllLabel").textContent = "Fold all";
@@ -1245,6 +1288,14 @@
         if (r) msgs.insertBefore(r.el, first);
       }
     }
+    // Tag every persisted tool row with its owning assistant step, then fold
+    // consecutive rows of one step into a single collapsible group.
+    const steps = toolStepMap(list);
+    for (const m of list) {
+      const rec = S.nodes.get(m.seq);
+      if (rec) rec.el.dataset.step = steps.get(m.seq) || "";
+    }
+    regroupTools();
     if (list.length && S.sid) {
       // Only hide welcome if this session actually has messages
       $("welcome").classList.add("hidden");
@@ -1270,6 +1321,91 @@
     else $("messages").appendChild(node);
     leaveWelcome();
     afterContentChange();
+  }
+
+  // Which assistant step owns each persisted tool row: its call id's owner in
+  // `m.calls`, else the nearest preceding assistant that made calls.
+  function toolStepMap(list) {
+    const owner = new Map();
+    for (const m of list) {
+      if (m.role === "assistant" && m.calls) for (const c of m.calls) owner.set(c.id, m.seq);
+    }
+    const steps = new Map();
+    let lastAssistant = "";
+    for (const m of list) {
+      if (m.role === "assistant" && m.calls?.length) lastAssistant = String(m.seq);
+      if (m.role !== "tool") continue;
+      const own = m.toolCallId !== undefined ? owner.get(m.toolCallId) : undefined;
+      steps.set(m.seq, String(own ?? lastAssistant));
+    }
+    return steps;
+  }
+
+  // Consecutive persisted tool rows of one assistant step become ONE collapsible
+  // group ("N tools · verbs"): a burst of ten reads must not bury the reply.
+  // Live cards (direct .act-row children) are never grouped.
+  function regroupTools() {
+    const msgs = $("messages");
+    unwrapToolGroups();
+    const kids = [...msgs.children];
+    let i = 0;
+    while (i < kids.length) {
+      const first = kids[i];
+      if (!isPendingToolRow(first)) { i++; continue; }
+      const step = first.dataset.step;
+      let j = i + 1;
+      while (j < kids.length && isPendingToolRow(kids[j]) && kids[j].dataset.step === step) j++;
+      const run = kids.slice(i, j);
+      if (run.length >= 2) wrapToolGroup(run);
+      i = j;
+    }
+  }
+
+  // Put grouped rows back at the top level so insert/paging math sees plain rows.
+  function unwrapToolGroups() {
+    const msgs = $("messages");
+    for (const g of [...msgs.querySelectorAll(":scope > .act-group")]) {
+      const body = g.querySelector(".act-group-body");
+      for (const row of body ? [...body.children] : []) msgs.insertBefore(row, g);
+      g.remove();
+    }
+  }
+
+  function isPendingToolRow(n) {
+    return n.classList.contains("mrow") && n.classList.contains("toolrow") && !!n.dataset.step;
+  }
+
+  function wrapToolGroup(rows) {
+    const key = rows[0].dataset.callId || rows[0].dataset.seq || "";
+    const verbs = [];
+    for (const r of rows) {
+      const v = r.querySelector(".act-label")?.textContent || "";
+      if (v && !verbs.includes(v)) verbs.push(v);
+    }
+    const group = el("div", "act-group");
+    group.dataset.key = key;
+    // Ordering searches (insert-before / show-earlier) look for the first child
+    // with a data-seq: the group must answer for its earliest row.
+    group.dataset.seq = rows[0].dataset.seq || "";
+    const head = el("button", "act-group-head");
+    head.type = "button";
+    const chev = icon("chevron-right", 14);
+    head.appendChild(chev);
+    head.appendChild(el("span", "act-group-lbl", `${rows.length} tools`));
+    if (verbs.length) head.appendChild(el("span", "act-group-verbs", "· " + shortStr(verbs.slice(0, 3).join(", "), 60)));
+    const body = el("div", "act-group-body");
+    for (const r of rows) body.appendChild(r);
+    const setOpen = (open) => {
+      body.classList.toggle("hidden", !open);
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      group.classList.toggle("open", open);
+      if (open) S.toolGroupsOpen.add(key);
+      else S.toolGroupsOpen.delete(key);
+    };
+    head.onclick = () => setOpen(body.classList.contains("hidden"));
+    group.append(head, body);
+    rows[0].before(group);
+    setOpen(S.toolGroupsOpen.has(key));
   }
 
   // An assistant row with no prose is just the tool-call carrier: the tool rows
@@ -1306,7 +1442,10 @@
       const check = el("span", "act-check");
       check.appendChild(icon(m.failed ? "x-circle" : "check", 14));
       head.append(lbl, det, meta, check);
-      const body = el("div", "act-body hidden");
+      // Fold direction memory (TUI parity): once the user picked a direction
+      // with Ctrl+T, replayed rows arrive in that same mode.
+      const unfolded = S.foldAll === false;
+      const body = el("div", "act-body" + (unfolded ? "" : " hidden"));
       const oldStr = a.oldString ?? a.old_str;
       const newStr = a.newString ?? a.new_str;
       if (oldStr !== undefined && newStr !== undefined) body.appendChild(makeDiffFromStrings(String(oldStr), String(newStr)));
@@ -1317,10 +1456,11 @@
         head.setAttribute("aria-expanded", hidden ? "false" : "true");
       };
       kbdClick(head, "button");
-      head.setAttribute("aria-expanded", "false");
+      head.setAttribute("aria-expanded", unfolded ? "true" : "false");
       root.append(head, body);
       wrap.appendChild(root);
       wrap.dataset.mseq = String(m.seq);
+      wrap.dataset.callId = m.toolCallId || String(m.seq);
       addHoverBar(wrap, m.seq, "tool", m.text || "");
       return wrap;
     }
@@ -1340,8 +1480,9 @@
       const btn = el("button", "think-btn");
       btn.appendChild(icon("chevron-right", 14));
       btn.appendChild(el("span", "", "Thought process"));
-      const txt = el("div", "think-txt hidden", m.text || "");
-      btn.setAttribute("aria-expanded", "false");
+      const unfolded = S.foldAll === false;
+      const txt = el("div", "think-txt" + (unfolded ? "" : " hidden"), m.text || "");
+      btn.setAttribute("aria-expanded", unfolded ? "true" : "false");
       btn.onclick = () => {
         const hidden = txt.classList.toggle("hidden");
         btn.setAttribute("aria-expanded", hidden ? "false" : "true");
@@ -1513,8 +1654,12 @@
     try {
       const st = await rpc("status.get", { sessionId: sid });
       if (sid !== S.sid) return;
-      // The server's status is the authority on running state.
-      setSessionRunning(sid, !!st.running, currentRunState().queued || 0);
+      // The server's status is the authority on running state (and queue depth).
+      setSessionRunning(
+        sid,
+        !!st.running,
+        typeof st.queued === "number" ? st.queued : currentRunState().queued || 0,
+      );
       S.steers = st.steers || [];
       S.todos = st.todos || [];
       updateRunningUI();
@@ -1535,13 +1680,14 @@
     const pct = Math.min(100, Math.round(ratio * 100));
     const ctx = $("ctxUsageText");
     // Same figure the TUI status bar shows: contextTokens / window, from the
-    // server's sessionContextTokens (last report + estimate of what appended).
-    ctx.textContent = u.window
+    // server's sessionContextTokens (last report + estimate of what appended),
+    // plus the session-cumulative cache hit rate — "is caching working".
+    const cachePct = u.prompt > 0 ? Math.round((u.cached || 0) / u.prompt * 100) : null;
+    ctx.textContent = (u.window
       ? `ctx ${pct}% · ${kTok(u.contextTokens || 0)}/${kTok(u.window)}`
-      : "ctx —";
+      : "ctx —") + (cachePct !== null ? ` · cache ${cachePct}%` : "");
     ctx.classList.toggle("warn", ratio >= 0.6 && ratio < 0.85);
     ctx.classList.toggle("hot", ratio >= 0.85);
-    const cachePct = u.prompt > 0 ? Math.round((u.cached || 0) / u.prompt * 100) : null;
     ctx.title = `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} tokens`
       + (u.last ? ` · last call ${u.last.toLocaleString()}` : "")
       + (u.prompt ? ` · session in ${u.prompt} / out ${u.completion}` : "")
@@ -1565,7 +1711,7 @@
     $("btnEffortLabel").textContent = effortLabel(eff);
     const sid = S.sid;
     if (!sid) return;
-    rpc("command.run", { sessionId: sid, input: `/thinking ${eff}` }).catch(() => {});
+    rpc("session.effort", { sessionId: sid, effort: eff }).catch(() => {});
   }
 
   function updateRunningUI() {
@@ -1585,11 +1731,13 @@
       send.appendChild(icon("arrow-up", 18));
       send.title = "Send";
     }
-    $("workingRow").classList.toggle("hidden", !running && S.steers.length === 0);
-    const queued = S.steers.length || S.queued;
+    $("workingRow").classList.toggle("hidden", !running && S.steers.length === 0 && !S.queued);
+    const pendingSteers = S.steers.length;
     $("workingText").textContent = running
-      ? (queued > 0 ? `Working… · ${queued} queued` : "Working…")
+      ? (pendingSteers > 0 ? `Working… · ${pendingSteers} steered` : "Working…")
       : "Idle";
+    updateQueuedRow();
+    renderTodoStrip();
     $("btnPermChip").classList.toggle("hidden", !running);
     $("permChipLabel").textContent = S.queueMode ? "Queue next" : "Steer now";
     $("btnPermChip").classList.toggle("on", !S.queueMode);
@@ -1598,30 +1746,63 @@
     updateContinueButtons();
   }
 
-  // The steer queue IS the pending-message list; withdraw is LIFO server-side
-  // (TurnOwner.withdrawSteer pops the back), so only the newest chip can come
-  // back into the input — the older ones are shown but disabled.
+  // The steer queue IS the pending-message list; the server withdraws any
+  // index (the last one when none is given), so every chip comes back.
   function renderSteers() {
     const box = $("steerChips");
     box.innerHTML = "";
     const list = S.steers || [];
     list.forEach((s, i) => {
       const full = String(s ?? "");
-      const last = i === list.length - 1;
       const c = el("button", "steer-chip");
       c.appendChild(icon("undo", 14));
       c.appendChild(el("span", "", shortStr(full, 40)));
-      c.title = last ? full + " — click to withdraw into the input" : full + " (only the newest can be withdrawn)";
-      c.disabled = !last;
-      c.onclick = () => withdrawLastSteer();
+      c.title = full + " — click to withdraw into the input";
+      c.onclick = () => withdrawSteer(i);
       box.appendChild(c);
     });
-    $("workingRow").classList.toggle("hidden", !S.running && !list.length);
+    $("workingRow").classList.toggle("hidden", !S.running && !list.length && !S.queued);
+    updateQueuedRow();
   }
 
-  async function withdrawLastSteer() {
+  // Daemon-queued turns (non-steer): a plain count row under the working row.
+  function updateQueuedRow() {
+    const q = $("queuedRow");
+    if (!q) return;
+    const n = S.queued || 0;
+    q.classList.toggle("hidden", n <= 0);
+    q.textContent = n > 0 ? `${n} queued` : "";
+  }
+
+  // One-line todo strip above the composer dock, only while a turn runs and
+  // the session actually has todos (TUI keeps /todo visible the same way).
+  function renderTodoStrip() {
+    const strip = $("todoStrip");
+    if (!strip) return;
+    const todos = S.todos || [];
+    if (!todos.length || !S.running) {
+      strip.classList.add("hidden");
+      return;
+    }
+    const done = todos.filter((t) => t.status === "done").length;
+    const open = todos.filter((t) => t.status !== "done");
+    const active = open.find((t) => t.status === "in_progress") || open[0];
+    strip.innerHTML = "";
+    strip.appendChild(icon("checklist", 14));
+    strip.appendChild(el("span", "todo-strip-count", `${done}/${todos.length} done`));
+    if (active) strip.appendChild(el("span", "todo-strip-item", shortStr(active.content, 70)));
+    strip.title = todos
+      .map((t) => `${t.status === "done" ? "[x]" : t.status === "in_progress" ? "[~]" : "[ ]"} ${t.content}`)
+      .join("\n");
+    strip.classList.remove("hidden");
+  }
+
+  async function withdrawSteer(index) {
     if (!S.sid || !S.steers.length) return;
-    const r = await rpc("turn.withdraw", { sessionId: S.sid });
+    const r = await rpc("turn.withdraw", {
+      sessionId: S.sid,
+      ...(typeof index === "number" ? { index } : {}),
+    });
     if (!r?.text) return;
     // Do not clobber text the user is typing: append instead of replace.
     if (!input.value) input.value = r.text;
@@ -1629,6 +1810,7 @@
     autoGrow();
     input.focus();
   }
+  const withdrawLastSteer = () => withdrawSteer();
 
   // ---- Sending -------------------------------------------------------------------
 
@@ -1665,6 +1847,15 @@
       }
       if (!S.sid) await ensureSession();
       if (!S.sid) return;
+      // Bare /theme and /thinking are MUTATES commands the gateway refuses,
+      // but the browser has a real chooser for each — open those instead of
+      // surfacing a refusal the user cannot act on.
+      if (word === "/theme" && bare) { openAppearanceModal(); return; }
+      if (word === "/theme") {
+        const want = mapThemeName(cmdText.split(/\s+/)[1] || "");
+        if (S.themes[want]) { setUITheme(want); toast(`Theme: ${S.themes[want].label || want}`); return; }
+      }
+      if (word === "/thinking" && bare) { $("btnEffortChip").click(); return; }
       await executeSlash(cmdText);
       return;
     }
@@ -1754,12 +1945,12 @@
     } catch (e) { toast(e.message); }
   }
 
-  // `/theme` from the gateway maps onto the web UI's local palette only — it
-  // never writes the TUI config theme (the server applies it per-session).
-  const THEME_MAP = { light: "light", default: "dark", mono: "dark", dracula: "charcoal", nord: "charcoal", everforest: "warm" };
+  // `/theme <name>` from the gateway selects the catalog theme of that name in
+  // this browser only — it never writes the TUI config theme.
   function mapThemeName(name) {
-    if (S.themes[name] && !THEME_MAP[name]) return name;
-    return THEME_MAP[name] || (S.themes[name] ? name : "dark");
+    if (!name) return "dark";
+    if (S.themes["tui:" + name]) return "tui:" + name;
+    return S.themes[name] ? name : "dark";
   }
 
   function showCommandResult(res) {
@@ -1828,9 +2019,11 @@
         }
         if (!S.sid) await ensureSession();
         if (!S.sid) return;
-        const r = await rpc("command.run", { sessionId: S.sid, input: `/thinking ${item.id}` });
-        $("btnEffortLabel").textContent = effortLabel(item.id);
-        toast(r.output || `Reasoning effort: ${effortLabel(item.id)}`);
+        try {
+          const r = await rpc("session.effort", { sessionId: S.sid, effort: item.id });
+          $("btnEffortLabel").textContent = effortLabel(item.id === "default" ? "" : r?.effort || "");
+          toast(`Reasoning effort: ${effortLabel(item.id)}`);
+        } catch (e) { toast(e.message); }
       },
     });
   };
@@ -2094,13 +2287,15 @@
 
   async function openSearchModal() {
     await loadSessions();
-    const items = S.sessions.map((s) => ({
+    const toItem = (s) => ({
       id: s.id,
       label: s.title || "Untitled chat",
       group: s.cwd,
       sub: `${s.model || ""} · ${relTime(s.updatedAt)} ago`,
       badge: s.id === S.sid ? "Open" : undefined,
-    }));
+      raw: s,
+    });
+    const items = S.sessions.map(toItem);
     openPickerModal({
       title: "Search chats",
       subtitle: `${S.sessions.length} chats`,
@@ -2111,16 +2306,30 @@
       remoteFilter: async (q) => {
         if (!q.trim()) return items;
         const rows = await rpc("sessions.search", { q, limit: 50 });
-        return rows.map((s) => ({
-          id: s.id,
-          label: s.title || "Untitled chat",
-          group: s.cwd,
-          sub: `${s.model || ""} · ${relTime(s.updatedAt)} ago`,
-          badge: s.id === S.sid ? "Open" : undefined,
-        }));
+        return rows.map(toItem);
       },
-      footerLeft: "Enter open · Esc close",
-      footerButtons: [{ label: "+ New chat", onClick: () => { closeModal(); createNewChat(); } }],
+      rowActions: (it) => sessionRowActions(it.raw || it),
+      // TUI ^n parity: plain "n" starts a new chat, but only on an empty filter
+      // box — with text in it, the letter must type into the search.
+      onKey: (e, st) => {
+        if (e.key !== "n" || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (st.q) return false;
+        closeModal(true);
+        createNewChat();
+        return true;
+      },
+      footerLeft: "Enter open · n new · Esc close",
+      footerButtons: [
+        {
+          label: "New chat in this dir…",
+          onClick: () => openTextModal(
+            "Working directory for new chat",
+            S.info?.cwd || lastCwd(),
+            (cwd) => { closeModal(); createNewChat(cwd.trim() || undefined); },
+          ),
+        },
+        { label: "+ New chat", onClick: () => { closeModal(); createNewChat(); } },
+      ],
       onPick: (it) => openSession(it.id),
     });
   }
@@ -2190,6 +2399,17 @@
         main.appendChild(el("div", "mopt-label", it.label));
         if (it.sub) main.appendChild(el("div", "mopt-sub", it.sub));
         r.appendChild(main);
+        if (opts.rowActions) {
+          const acts = opts.rowActions(it) || [];
+          if (acts.length) {
+            const more = iconBtn("more", "Row actions", "mopt-more");
+            more.addEventListener("click", (e) => {
+              e.stopPropagation();
+              openSheet(it.label, acts);
+            });
+            r.appendChild(more);
+          }
+        }
         if (it.badge) r.appendChild(el("span", "badge accent", it.badge));
         if (it.tags?.length) {
           for (const t of it.tags.slice(0, 3)) r.appendChild(el("span", "badge", t));
@@ -2231,6 +2451,7 @@
       }
     });
     search.addEventListener("keydown", (e) => {
+      if (opts.onKey && opts.onKey(e, st)) { e.preventDefault(); return; }
       if (e.key === "ArrowDown") { e.preventDefault(); st.sel = Math.min(st.shown.length - 1, st.sel + 1); highlight(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); st.sel = Math.max(0, st.sel - 1); highlight(); }
       else if (e.key === "Enter") { e.preventDefault(); choose(st.sel); }
@@ -2492,6 +2713,8 @@
   function togglePanel() { if (S.panelOpen) closePanel(); else openPanel(S.panelTab || "changes"); }
 
   $("btnPanelToggle").onclick = togglePanel;
+  const todoStripBtn = $("todoStrip");
+  if (todoStripBtn) todoStripBtn.onclick = () => openPanel("tasks");
   $("btnDiffPill").onclick = () => openPanel("changes");
   $("chipBranch").onclick = () => openPanel("changes");
 
@@ -2638,13 +2861,47 @@
       }
       const tools = el("div", "panel-acts");
       const viewB = el("button", "mbtn", "View context");
-      viewB.title = "Preview visible nodes ([N] role preview) — /view";
-      viewB.onclick = () => executeSlash("/view");
-      const pruneB = el("button", "mbtn", "Prune");
-      pruneB.title = "Prune old context nodes — /prune";
-      pruneB.onclick = () => executeSlash("/prune");
+      viewB.title = "Preview visible nodes ([N] role preview)";
+      const viewOut = el("pre", "ctx-view-out hidden");
+      viewB.onclick = async () => {
+        try {
+          const r = await rpc("context.view", { sessionId: sid });
+          if (S.sid !== sid) return;
+          viewOut.textContent = r.text || "";
+          viewOut.classList.toggle("hidden", !r.text);
+        } catch (e) { toast(e.message); }
+      };
+      const pruneB = el("button", "mbtn", "Prune…");
+      pruneB.title = "Report and reclaim disk from hidden context nodes";
+      const pruneOut = el("pre", "ctx-view-out hidden");
+      pruneB.onclick = async () => {
+        try {
+          const r = await rpc("context.prune", { sessionId: sid });
+          if (S.sid !== sid) return;
+          pruneOut.textContent = r.output || "";
+          pruneOut.classList.remove("hidden");
+          if (!r.applied) {
+            // Nothing was deleted: offer the confirming second press that the
+            // TUI's "yes" suffix does, never a silent destructive action.
+            if (!pruneB.dataset.armed) {
+              pruneB.dataset.armed = "1";
+              pruneB.textContent = "Prune (confirm)";
+              pruneB.title = "Run the prune for real — this cannot be undone";
+              return;
+            }
+            const r2 = await rpc("context.prune", { sessionId: sid, confirm: true });
+            if (S.sid !== sid) return;
+            pruneOut.textContent = r2.output || "";
+            delete pruneB.dataset.armed;
+            pruneB.textContent = "Prune…";
+            refreshTranscript();
+            refreshStatus();
+          }
+        } catch (e) { toast(e.message); }
+      };
       tools.append(viewB, pruneB);
       body.appendChild(tools);
+      body.append(viewOut, pruneOut);
 
       body.appendChild(el("div", "panel-section-hdr", `Operations (${st.opsCount || 0})`));
       const ops = await rpc("context.ops", { sessionId: sid });
@@ -2857,7 +3114,38 @@
     });
   }
 
+  // Transcript paging (TUI parity): PageUp/PageDown scroll the transcript even
+  // while the composer has focus, where the browser would only move the caret.
+  // Home/End keep their field meaning inside a text box.
   document.addEventListener("keydown", (e) => {
+    const pageKey = e.key === "PageUp" || e.key === "PageDown";
+    const inField = e.target === input || e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA";
+    if (pageKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const sc = $("scrollArea");
+      const step = sc.clientHeight * 0.9;
+      sc.scrollTop += e.key === "PageUp" ? -step : step;
+      if (e.key === "PageUp") setFollowOff();
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Home" && (e.ctrlKey || e.metaKey)) {
+      const sc = $("scrollArea");
+      setFollowOff();
+      sc.scrollTop = 0;
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "End" && (e.ctrlKey || e.metaKey)) {
+      setFollowOn(true);
+      e.preventDefault();
+      return;
+    }
+    if (!inField && (e.key === "Home" || e.key === "End")) {
+      const sc = $("scrollArea");
+      if (e.key === "Home") { setFollowOff(); sc.scrollTop = 0; } else { setFollowOn(true); }
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Escape") {
       if (!$("lightbox").classList.contains("hidden")) { $("lightbox").classList.add("hidden"); return; }
       if (S.modal) { closeModal(); return; }

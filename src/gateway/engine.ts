@@ -22,6 +22,9 @@ import {
   deleteSession,
   forkSession,
   getSession,
+  kvDelete,
+  kvGet,
+  kvSet,
   lastPromptTokens,
   lastUsedModel,
   listSessions,
@@ -32,6 +35,13 @@ import {
   type ViewOp,
 } from "../store/db.ts";
 import { projectView } from "../context/view.ts";
+import { viewTokenEstimate } from "../context/render.ts";
+import {
+  formatPruneReport,
+  pruneSession,
+  PRUNE_MODES,
+  type PruneMode,
+} from "../store/prune.ts";
 import { getTodos, type TodoItem } from "../plugins/bundled/todo.ts";
 import { modelBudget } from "../context/budget.ts";
 import { sessionContextTokens } from "../context/budget.ts";
@@ -45,6 +55,7 @@ import type { MediaPart } from "../providers/types.ts";
 import type { Config } from "../core/config.ts";
 import { effectiveConfigPath, loadConfig, resolveProfile } from "../core/config.ts";
 import { isTrusted } from "../core/trust.ts";
+import { isReasoningEffort, REASONING_EFFORTS } from "../core/reasoning.ts";
 import {
   allCommandSpecs,
   applySessionModel,
@@ -59,6 +70,8 @@ import {
 import { THEME_PRESETS, themeName } from "../tui/themes.ts";
 import type { Theme } from "../tui/themes.ts";
 import type { UiBridge, UiStep } from "../core/ui.ts";
+import { bundledDisabled } from "../plugins/bundled.ts";
+import { sessionCost } from "../plugins/bundled/cost.ts";
 import { killTree } from "../tools/exec.ts";
 import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
@@ -119,6 +132,8 @@ export interface UsageInfo {
   provider: string;
   baseUrl: string;
   reasoningEffort?: string;
+  /** Session cost in USD from the bundled:cost plugin (tokens x catalog rates). */
+  cost?: number;
 }
 
 export interface CommandReply {
@@ -246,7 +261,28 @@ export class GatewayEngine {
       interactive: true,
     };
     if (s) applySessionModel(s, state);
+    // A per-session reasoning effort (the web effort chip) overrides the global
+    // one — `/thinking` is refused over the gateway (mutates), so this is the
+    // only way a browser can set it without rewriting the owner's config.
+    const effort = kvGet<string>(sessionId, "reasoningEffort");
+    if (isReasoningEffort(effort)) {
+      state.provider = {
+        ...state.provider,
+        sampling: { ...state.provider.sampling, reasoningEffort: effort },
+      };
+    }
     return state;
+  }
+
+  /** Set (or clear) this session's reasoning effort. Returns what is now set. */
+  setEffort(sessionId: string, effort: string): { effort: string | undefined } {
+    if (!getSession(sessionId)) throw new Error("no such session");
+    const v = effort === "default" || effort === "" ? "" : effort;
+    if (v && !isReasoningEffort(v))
+      throw new Error(`unknown reasoning effort: ${effort} — use ${REASONING_EFFORTS.join("|")} or default`);
+    if (v) kvSet(sessionId, "reasoningEffort", v);
+    else kvDelete(sessionId, "reasoningEffort");
+    return { effort: v || undefined };
   }
 
   private uiBridge(sessionId: string, clientId?: number): UiBridge {
@@ -510,6 +546,11 @@ export class GatewayEngine {
     // Dividing `last` alone by the window read far below what is on the wire
     // whenever a step appended tool output after the last call.
     const contextTokens = sessionContextTokens(id);
+    // Cost is a plugin surface (bundled:cost), not a core number — hidden when
+    // the plugin is disabled or the catalog has no rate for this model.
+    const cost = bundledDisabled("bundled:cost", cfg.disabledPlugins ?? [])
+      ? undefined
+      : (sessionCost(id, st.provider.model) ?? undefined);
     return {
       ...u,
       last,
@@ -519,7 +560,13 @@ export class GatewayEngine {
       model: st.provider.model,
       provider: st.provider.label ?? st.provider.provider ?? "openai-compatible",
       baseUrl: st.provider.baseUrl,
-      ...(cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {}),
+      ...(cost !== undefined ? { cost } : {}),
+      ...((st.provider.sampling?.reasoningEffort as string | undefined) ?? cfg.reasoningEffort
+        ? {
+            reasoningEffort:
+              (st.provider.sampling?.reasoningEffort as string | undefined) ?? cfg.reasoningEffort,
+          }
+        : {}),
     } as UsageInfo;
   }
 
@@ -528,6 +575,7 @@ export class GatewayEngine {
     return {
       running: this.bridge.owner.turnRunning(id),
       steers: this.bridge.owner.peekSteer(id),
+      queued: this.bridge.queuedCount?.(id) ?? 0,
       usage: this.usage(id),
       todos: this.todos(id),
       opsCount: allOps(id).length,
@@ -618,8 +666,39 @@ export class GatewayEngine {
     return { ok: true };
   }
 
-  withdraw(sessionId: string): { text?: string } {
-    return { text: this.bridge.owner.withdrawSteer(sessionId) };
+  withdraw(sessionId: string, index?: number): { text?: string } {
+    return { text: this.bridge.owner.withdrawSteer(sessionId, index) };
+  }
+
+  /** `/view` as data: the same lines the command prints, for a web panel. */
+  contextView(sessionId: string): { text: string; lines: string[]; visible: number; est: number } {
+    if (!getSession(sessionId)) return { text: "no such session", lines: [], visible: 0, est: 0 };
+    const nodes = projectView(sessionId);
+    const visible = nodes.filter((n) => !n.deleted);
+    const lines = visible.slice(-30).map((n) =>
+      `[${n.msg.seq}] ${n.msg.role.padEnd(9)} ${String(n.content).replace(/\n/g, " ").slice(0, 70)}`,
+    );
+    const est = viewTokenEstimate(nodes);
+    return {
+      text: `(last 30 visible of ${visible.length}; ~${est} est tok)\n${lines.join("\n")}`,
+      lines,
+      visible: visible.length,
+      est,
+    };
+  }
+
+  /** `/prune` as an RPC: the mutates gate keeps the command refused, so the
+   *  web context panel calls this instead. Dry run unless `confirm` is set. */
+  prune(
+    sessionId: string,
+    opts: { mode?: string; confirm?: boolean } = {},
+  ): { output: string; applied: boolean } {
+    if (!getSession(sessionId)) throw new Error("no such session");
+    const mode = (opts.mode ?? "hidden") as PruneMode;
+    if (!PRUNE_MODES.includes(mode)) throw new Error(`unknown prune mode: ${mode}`);
+    const report = pruneSession(sessionId, { mode, dryRun: opts.confirm !== true });
+    if (report.applied) this.notifyStoreChanged(sessionId, `prune ${mode}`);
+    return { output: formatPruneReport(report), applied: report.applied };
   }
 
   abort(sessionId: string): { ok: boolean } {
