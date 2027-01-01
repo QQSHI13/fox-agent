@@ -117,6 +117,12 @@ export interface Theme {
   /** diff/patch: a "+" line and a "-" line */
   hlInsert?: string;
   hlDeleted?: string;
+  /**
+   * Markdown `**bold**` text color. Optional — falls back to `fg`. Prose bold
+   * had no color slot; a theme that wants bold to stand out (not just by
+   * weight) sets one here.
+   */
+  bold?: string;
 }
 
 export const THEME_PRESETS: Record<string, Theme> = {
@@ -347,6 +353,33 @@ export const THEME_PRESETS: Record<string, Theme> = {
     toolBg: "#e6dcd0",
     think: "#5a6296",
     sbTrack: "#c3c9de",
+  },
+  // Lifted, saturated take on `default`: near-black neutral surfaces with
+  // punchy accents (one-dark style), every foreground >= 5.5:1 on inputBg,
+  // and bold markdown gets an orange of its own (hue 34, amber not red).
+  bright: {
+    fg: "#eeeeee",
+    user: "#5c9cf5",
+    tool: "#e5c07b",
+    info: "#56b6c2",
+    hint: "#9a9a9a",
+    error: "#e06c75",
+    chrome: "#9a9a9a",
+    hintSel: "#ffffff",
+    accent: "#9d7cd8",
+    prompt: "#b48ef0",
+    wizard: "#fab283",
+    cmd: "#56b6c2",
+    shell: "#7fd88f",
+    ok: "#7fd88f",
+    bold: "#ffb454",
+    barBg: "#101010",
+    inputBg: "#1e1e1e",
+    selBg: "#2f3a56",
+    toolBg: "#1b1b1b",
+    think: "#8b9be0",
+    sbTrack: "#2e2e2e",
+    markerBg: "#6b8fc4",
   },
   everforest: {
     fg: "#d3c6aa",

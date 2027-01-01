@@ -103,7 +103,8 @@ its position visible.
 `/theme` opens a searchable chooser; `/theme <name>` switches and saves to the
 global config. Built-in presets: `default`, `light`, `mono`, `solarized-dark`,
 `dracula`, `nord`, `catppuccin-mocha`, `gruvbox-dark`, `rose-pine`, `tokyo-day`,
-`everforest`. Custom themes come from plugins — see [Plugins](../plugins/index.md).
+`everforest`, `bright`. Custom themes come from plugins — see
+[Plugins](../plugins/index.md).
 
 ## When it feels slow
 

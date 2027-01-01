@@ -2,7 +2,7 @@
 
 ## Themes
 
-A theme is a record of named colors (`fg`, `dim`, `accent`, `user`, `think`, `tool`, `error`, `selBg`, ... — full shape in `src/tui/themes.ts`, `Theme` interface). Built-in presets live in `THEME_PRESETS` in the same file: `default`, `light`, `mono`, `solarized-dark`, `dracula`, `nord`, `catppuccin-mocha`, `gruvbox-dark`, `rose-pine`, `tokyo-day`, `everforest`.
+A theme is a record of named colors (`fg`, `dim`, `accent`, `user`, `think`, `tool`, `error`, `selBg`, ... — full shape in `src/tui/themes.ts`, `Theme` interface). Built-in presets live in `THEME_PRESETS` in the same file: `default`, `light`, `mono`, `solarized-dark`, `dracula`, `nord`, `catppuccin-mocha`, `gruvbox-dark`, `rose-pine`, `tokyo-day`, `everforest`, `bright`.
 
 - Switch: `/theme` (searchable chooser) or `/theme <name>`; saves to the global config.
 - Custom themes come from plugins (`FoxPlugin.themes`, keyed by name) — see the plugins doc. `theme = "<name>"` in config selects one; `registerThemes` makes it available.

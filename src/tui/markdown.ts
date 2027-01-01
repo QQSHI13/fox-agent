@@ -6,13 +6,22 @@ import { wrapSegs, type WrapOpts } from "./wrap.ts";
 import { highlightBlockRich, diffFenceLine, jsonSegs } from "./highlight.ts";
 
 // live theme lookups: a /theme switch recolors markdown on the next frame
-const MD = liveTheme<"ACCENT" | "CODE_FG" | "HEAD" | "DIM" | "LINK">({
+const MD = liveTheme<
+  "ACCENT" | "CODE_FG" | "HEAD" | "DIM" | "LINK" | "BOLD"
+>({
   ACCENT: "accent",
   CODE_FG: "ok",
   HEAD: "user",
   DIM: "hint",
   LINK: "info",
+  BOLD: "bold",
 });
+/** Bold text takes the theme's `bold` slot when it has one; otherwise it keeps
+ *  inheriting whatever fg the surrounding text has. */
+const boldFg = (): { fg?: string } => {
+  const c = MD.BOLD;
+  return c ? { fg: c } : {};
+};
 
 /**
  * Grammar highlighting is always on (there is no "rich" toggle): code fences
@@ -118,10 +127,17 @@ export function renderMarkdown(
         // ***bold italic*** / ___bold italic___: recurse on the inner text so
         // nested inline (code, links) still parses, then apply both styles
         segs.push(
-          ...inline(m[2] ?? m[3]!, { ...base, bold: true, italic: true }),
+          ...inline(m[2] ?? m[3]!, {
+            ...boldFg(),
+            ...base,
+            bold: true,
+            italic: true,
+          }),
         );
       } else if (m[4] !== undefined || m[5] !== undefined) {
-        segs.push(...inline(m[4] ?? m[5]!, { ...base, bold: true }));
+        segs.push(
+          ...inline(m[4] ?? m[5]!, { ...boldFg(), ...base, bold: true }),
+        );
       } else if (m[6] !== undefined)
         segs.push(...inline(m[6], { ...base, italic: true }));
       else if (m[7] !== undefined)

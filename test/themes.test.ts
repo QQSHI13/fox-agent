@@ -34,6 +34,11 @@ test("every preset defines the full palette", () => {
   }
 });
 
+test("bright: bold markdown takes the theme's bold slot, others inherit" , () => {
+  expect(THEME_PRESETS.bright.bold).toMatch(/^#[0-9a-f]{6}$/i);
+  expect(THEME_PRESETS.default.bold).toBeUndefined();
+});
+
 test("setTheme switches by name and rejects unknown ones", () => {
   expect(setTheme("dracula")).toBe(true);
   expect(themeName()).toBe("dracula");
