@@ -76,7 +76,7 @@ import { sessionCost } from "../plugins/bundled/cost.ts";
 import { killTree } from "../tools/exec.ts";
 import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
-import { transcriptPage, type TranscriptPage } from "./transcript.ts";
+import { transcriptPage, transcriptStamp, type TranscriptPage } from "./transcript.ts";
 
 /** Cap a `!cmd`'s piped stdout/stderr so one runaway command cannot flood every
  *  connected browser with a single giant frame (keeps the head, truncates). */
@@ -550,8 +550,8 @@ export class GatewayEngine {
     };
   }
 
-  transcript(id: string, before?: number, limit?: number, includeHidden?: boolean): TranscriptPage {
-    return transcriptPage(id, { before, limit, includeHidden });
+  transcript(id: string, before?: number, limit?: number, includeHidden?: boolean, stampOnly?: string): TranscriptPage {
+    return transcriptPage(id, { before, limit, includeHidden, stampOnly });
   }
 
   usage(id: string): UsageInfo {
@@ -832,7 +832,7 @@ export class GatewayEngine {
       event: "session.storeChanged",
       sessionId,
       note,
-      stamp: this.transcript(sessionId, undefined, 1).stamp,
+      stamp: transcriptStamp(sessionId, true),
     });
     this.hooks.push(undefined, { event: "sessions.changed" });
   }

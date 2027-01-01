@@ -454,7 +454,8 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
             : undefined;
           const limit = clampLimit(url.searchParams.get("limit"), 120);
           const includeHidden = url.searchParams.get("includeHidden") === "1";
-          return Response.json({ info, page: engine.transcript(id, before, limit, includeHidden) });
+          const stampOnly = url.searchParams.get("stampOnly") ?? undefined;
+          return Response.json({ info, page: engine.transcript(id, before, limit, includeHidden, stampOnly) });
         }
         if (sub === "fork" && req.method === "POST") {
           const body = (await req.json().catch(() => ({}))) as { uptoSeq?: number };
@@ -684,6 +685,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                     p.before !== undefined ? Number(p.before) : undefined,
                     p.limit !== undefined ? clampLimit(p.limit, 120) : undefined,
                     p.includeHidden === true,
+                    typeof p.stampOnly === "string" ? p.stampOnly : undefined,
                   ),
                 });
                 break;
@@ -696,6 +698,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                     p.before !== undefined ? Number(p.before) : undefined,
                     p.limit !== undefined ? clampLimit(p.limit, 200) : undefined,
                     p.includeHidden === true,
+                    typeof p.stampOnly === "string" ? p.stampOnly : undefined,
                   ),
                 );
                 break;

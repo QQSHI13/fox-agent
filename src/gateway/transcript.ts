@@ -11,7 +11,7 @@
  */
 import { projectView, parseToolCalls, viewStamp } from "../context/view.ts";
 import type { ViewNode } from "../context/view.ts";
-import { getMessage, getSession, sessionDb, type MessageRow } from "../store/db.ts";
+import { getMessage, getSession, prep, sessionDb, type MessageRow } from "../store/db.ts";
 import type { MediaPart } from "../providers/types.ts";
 
 export interface WireMedia {
@@ -132,6 +132,18 @@ const EMPTY_PAGE: TranscriptPage = {
   hiddenCount: 0,
 };
 
+/**
+ * The transcript's watermark for a session, without building a page.
+ *
+ * `includeHidden` is part of the stamp because a hidden-row toggle changes
+ * which rows a page returns; a consumer that only needs "did the view move"
+ * (the gateway's storeChanged event) reads this instead of building a page and
+ * throwing it away — that was 10 ms per store change on a 12k-message session.
+ */
+export function transcriptStamp(sessionId: string, includeHidden: boolean): string {
+  return `${viewStamp(sessionId)}:${includeHidden ? 1 : 0}`;
+}
+
 export function transcriptPage(
   sessionId: string,
   opts: { before?: number; limit?: number; includeHidden?: boolean; stampOnly?: string } = {},
@@ -140,31 +152,34 @@ export function transcriptPage(
   // an empty session file on disk, so every bogus id left an orphan .db.
   if (!getSession(sessionId)) return { ...EMPTY_PAGE };
   const all = projectView(sessionId);
+  const stamp = `${viewStamp(sessionId)}:${opts.includeHidden ? 1 : 0}`;
+
+  // Counts and `oldestSeq` are cheap: one pass of two comparisons per node, no
+  // allocations. Everything expensive below (toWire per node, string copies,
+  // media JSON) is skipped entirely for a stamp-only probe — the web UI asks
+  // for the stamp on every store change, and building the whole wire page to
+  // read it cost ~10 ms on a 12k-message session.
   let maxSeq = 0;
-  const callInfo = new Map<string, { name: string; args: string }>();
-  // Build call index over visible rows in order so tool cards resolve names.
-  const mapped: WireNode[] = [];
   let visibleCount = 0;
   let hiddenCount = 0;
+  let oldestSeq = 0;
   for (const n of all) {
     if (n.msg.seq > maxSeq) maxSeq = n.msg.seq;
     if (n.deleted) hiddenCount++;
     else visibleCount++;
-    const w = toWire(n, callInfo, true);
-    if (w) mapped.push(w);
+    if (
+      oldestSeq === 0 &&
+      n.msg.role !== "system" &&
+      (opts.includeHidden || !n.deleted)
+    )
+      oldestSeq = n.msg.seq;
   }
-  // Filter hidden AFTER call-indexing (or deleted parent assistants would
-  // leave their visible children orphaned in the call map — keep all).
-  const pool = opts.includeHidden
-    ? mapped
-    : mapped.filter((m) => !m.deleted);
 
-  const stamp = `${viewStamp(sessionId)}:${opts.includeHidden ? 1 : 0}`;
   if (opts.stampOnly !== undefined && opts.stampOnly === stamp) {
     return {
       messages: [],
       hasMore: false,
-      oldestSeq: pool.length ? pool[0]!.seq : 0,
+      oldestSeq,
       maxSeq,
       stamp,
       visibleCount,
@@ -176,13 +191,61 @@ export function transcriptPage(
   // `slice(-NaN)` is `slice(0)` — an unlimited whole transcript past the cap.
   const asked = Number.isFinite(opts.limit) ? Math.floor(opts.limit!) : 120;
   const limit = Math.min(500, Math.max(1, asked));
-  const filtered = opts.before !== undefined
-    ? pool.filter((m) => m.seq < opts.before!)
-    : pool;
-  const page = filtered.slice(-limit);
+
+  // Walk BACKWARDS from the tail to pick the page, instead of mapping every
+  // node in history and slicing: the page is `limit` rows at the end, so the
+  // work is O(limit) rather than O(history). `hasMore` is one more matching
+  // row before the page's first entry.
+  const picked: number[] = [];
+  let hasMore = false;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const n = all[i]!;
+    if (opts.before !== undefined && n.msg.seq >= opts.before) continue;
+    if (n.msg.role === "system") continue;
+    if (n.deleted && !opts.includeHidden) continue;
+    if (picked.length < limit) picked.push(i);
+    else {
+      hasMore = true;
+      break;
+    }
+  }
+  picked.reverse();
+
+  // Tool cards resolve their name/args from the assistant call they answer.
+  // The owning assistant normally sits immediately before its batch, so a
+  // short backward scan finds it; a miss (a genuinely unpaired result) is
+  // memoized so repeated lookups do not rescan.
+  const callInfo = new Map<string, { name: string; args: string } | null>();
+  const resolveCall = (id: string, from: number): void => {
+    if (callInfo.has(id)) return;
+    callInfo.set(id, null);
+    for (let i = from - 1; i >= 0; i--) {
+      const n = all[i]!;
+      if (n.msg.role !== "assistant" || !n.msg.tool_calls) continue;
+      for (const c of parseToolCalls(n.msg)) {
+        if (c.id === id) {
+          callInfo.set(id, { name: c.name, args: c.arguments });
+          return;
+        }
+      }
+    }
+  };
+
+  const page: WireNode[] = [];
+  for (const idx of picked) {
+    const n = all[idx]!;
+    if (n.msg.role === "tool" && n.msg.tool_call_id && !n.deleted)
+      resolveCall(n.msg.tool_call_id, idx);
+    const w = toWire(
+      n,
+      callInfo as Map<string, { name: string; args: string }>,
+      opts.includeHidden === true,
+    );
+    if (w) page.push(w);
+  }
   return {
     messages: page,
-    hasMore: filtered.length > page.length,
+    hasMore,
     oldestSeq: page.length ? page[0]!.seq : 0,
     maxSeq,
     stamp,
@@ -200,9 +263,10 @@ export function mediaBlob(
   // Reading an unknown session must not CREATE its sqlite file: sessionDb()
   // opens (creating) the db, so every bogus id left an orphan .db on disk.
   if (!getSession(sessionId)) return null;
-  const row = sessionDb(sessionId)
-    .prepare("SELECT mime, data FROM media_blobs WHERE hash = ?")
-    .get(ref) as { mime: string; data: Uint8Array } | undefined;
+  const row = prep(
+    sessionDb(sessionId),
+    "SELECT mime, data FROM media_blobs WHERE hash = ?",
+  ).get(ref) as { mime: string; data: Uint8Array } | undefined;
   if (!row) return null;
   return { mime: row.mime, data: Buffer.from(row.data) };
 }

@@ -109,6 +109,10 @@
     subGroups: new Map(), // subagent session name -> group refs
     oldestSeq: 0,
     hasMore: false,
+    // Server-side transcript watermark of what S.nodes currently reflects. Sent
+    // back as `stampOnly` so a refresh with no view change answers with no page
+    // at all: the full 500-row page was ~400 KB and ~10 ms per store change.
+    transcriptStamp: "",
     foldAll: null, // null | true | false
     toolGroupsOpen: new Set(), // expanded persisted tool groups, keyed by first call id
 
@@ -773,6 +777,7 @@
       const p = data.page;
       S.oldestSeq = p.oldestSeq;
       S.hasMore = p.hasMore;
+      S.transcriptStamp = p.stamp || "";
       $("olderWrap").classList.toggle("hidden", !p.hasMore);
       renderRows(p.messages || [], false);
       renderSessionHeader();
@@ -1481,6 +1486,7 @@
     S.toolGroupsOpen.clear();
     S.oldestSeq = 0;
     S.hasMore = false;
+    S.transcriptStamp = "";
     $("foldAllLabel").textContent = "Fold all";
     refreshFoldAllButton();
     updateSelPill();
@@ -1494,8 +1500,17 @@
     // older than the page's first seq and must survive the refresh — a fixed
     // newest-N window used to delete them and shrink oldestSeq back.
     try {
-      const data = await rpc("sessions.transcript", { id: sid, limit: 500, includeHidden: true });
+      // Send the stamp we already have: an unchanged view answers with an empty
+      // page and `same: true`, so a store-change event costs one viewStamp read
+      // instead of a 500-row wire mapping (~400 KB) on both ends.
+      const req = { id: sid, limit: 500, includeHidden: true };
+      if (S.transcriptStamp) req.stampOnly = S.transcriptStamp;
+      const data = await rpc("sessions.transcript", req);
       if (sid !== S.sid) return;
+      // The server echoes the stamp it computed. Equal to what we sent means the
+      // view did not move, so the page we already rendered is still correct.
+      if (req.stampOnly && data.stamp === req.stampOnly) return;
+      if (data.stamp) S.transcriptStamp = data.stamp;
       const list = data.messages || [];
       const pageOldest = list.length ? list[0].seq : 0;
       const merged = [...list];
