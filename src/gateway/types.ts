@@ -15,7 +15,10 @@ export interface GatewayStatus {
   running: boolean;
   port?: number;
   hostname?: string;
+  /** Bare base URL (`http://host:port`). */
   url?: string;
+  /** Browser entry URL — `/` with `?token=` when auth is on. */
+  entryUrl?: string;
   clients: number;
   startedAt?: number;
 }
@@ -61,4 +64,6 @@ export interface GatewayBridge {
   /** The daemon's live global config controller (`cfg.configFor(cwd)`, `cfg.set`). */
   config: DaemonConfigController;
   activeTurnCount(): number;
+  /** Turns waiting in the daemon's queue for a session (0 when unknown). */
+  queuedCount?(sessionId: string): number;
 }

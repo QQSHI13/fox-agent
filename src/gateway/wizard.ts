@@ -149,23 +149,30 @@ export class PromptSession {
     if (st.kind === "select" && !this.entering) {
       // Jump to custom text box?
       if (input.custom === true) {
-        this.entering = true;
-        return false;
+        if (typeof input.value === "string" && input.value.trim()) {
+          // A typed custom answer, not a request to open the box (`ui.js` sends
+          // {value: q, custom: true} expecting q to be committed).
+          this.answers[st.key] = input.value;
+        } else {
+          this.entering = true;
+          return false;
+        }
+      } else {
+        const opts = this.options();
+        let chosen: { value: string; label: string } | undefined;
+        if (typeof input.index === "number" && opts[input.index]) {
+          chosen = opts[input.index];
+          this.sel = input.index!;
+        } else if (typeof input.value === "string" && input.value !== "") {
+          chosen = opts.find((o) => o.value === input.value);
+        }
+        if (!chosen) return false;
+        if (isCustomOption(chosen)) {
+          this.entering = true;
+          return false;
+        }
+        this.answers[st.key] = chosen.value;
       }
-      const opts = this.options();
-      let chosen: { value: string; label: string } | undefined;
-      if (typeof input.index === "number" && opts[input.index]) {
-        chosen = opts[input.index];
-        this.sel = input.index!;
-      } else if (typeof input.value === "string" && input.value !== "") {
-        chosen = opts.find((o) => o.value === input.value);
-      }
-      if (!chosen) return false;
-      if (isCustomOption(chosen)) {
-        this.entering = true;
-        return false;
-      }
-      this.answers[st.key] = chosen.value;
     } else {
       const typed = (input.value ?? "").trim();
       if (!typed) {

@@ -182,13 +182,28 @@ const plugin: FoxPlugin = {
   // methods (RPC), routes (HTTP, keyed by path segment), panels (sandboxed iframe)
   gateway: {
     methods: { status: () => ({ ok: true }) },        // client calls plugin.mine.status
-    routes: { "health": () => new Response("ok") },   // served at /plugin/mine/health
+    routes: { "health": () => new Response("ok") },   // GET|POST /plugin/mine/health
     panels: { main: { title: "Mine", html: "<p>hi</p>" } },
   },
 };
 
 export default plugin;
 ```
+
+Gateway contributions are served behind the gateway's auth token (see
+`docs/reference/cli.md`). Plugin `routes` accept `GET` and `POST` only; a
+`methods` entry is called as `plugin.<name>.<method>` (or `plugins.call`) and
+receives `(params, { plugin, sessionId?, broadcast })`. Methods/routes are
+looked up with `Object.hasOwn`, so `constructor`/`toString` never resolve.
+
+**Panel iframe bridge.** A panel (`panels[id]`) is served at
+`/plugin/<name>/<id>.html` in a sandboxed iframe (`allow-scripts allow-forms`,
+opaque origin) on the gateway's own origin, authorized by the session cookie —
+no token in the URL. It talks to the gateway only by postMessage: the parent
+sends `{ type: "fox.hello", plugin }` with a transferred `MessagePort` after
+load; the panel sends `{ type: "fox.rpc", id, method, params }` on that port
+and receives `{ type: "fox.reply", id, result | error }`. `fox.rpc` can reach
+this plugin's `methods` and nothing else.
 
 A top-level CLI subcommand is also available to bundled/trusted plugins
 (`cliCommand: { name, description, run }`) — it is how `fox gateway` could have

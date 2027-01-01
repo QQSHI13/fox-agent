@@ -6,8 +6,9 @@
  * which uses the daemon's own `TurnOwner` and shared turn queue.
  */
 import type { ServerWebSocket } from "bun";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { timingSafeEqual } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, join, sep } from "node:path";
 import uiHtmlText from "./assets/ui.html.txt" with { type: "text" };
 import uiCssText from "./assets/ui.css.txt" with { type: "text" };
 import uiJsText from "./assets/ui.js.txt" with { type: "text" };
@@ -22,11 +23,15 @@ import { GatewayEngine } from "./engine.ts";
 import { mediaBlob } from "./transcript.ts";
 import { workspaceInfo, workspaceDiff, workspaceTree } from "./workspace.ts";
 import { activePlugins } from "../plugins/load.ts";
+import { effectiveAuthToken, isLoopbackHost, persistedGatewayToken } from "./token.ts";
 
 export interface GatewayHandle {
   port: number;
   hostname: string;
+  /** Bare base URL (`http://host:port`). */
   url: string;
+  /** URL to open in a browser — carries the token once when auth is on. */
+  entryUrl: string;
   clients(): number;
   stop(): Promise<void>;
 }
@@ -41,6 +46,43 @@ const MIME = {
   js: "application/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
 } as const;
+
+/** Content type for a uiDir file, by extension; octet-stream for anything else. */
+const EXT_MIME: Record<string, string> = {
+  ".html": MIME.html,
+  ".js": MIME.js,
+  ".mjs": MIME.js,
+  ".css": MIME.css,
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".map": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+};
+function extensionMime(path: string): string {
+  return EXT_MIME[extname(path).toLowerCase()] ?? "application/octet-stream";
+}
+
+/** Mimes a media blob may be served with; anything else is octet-stream. */
+function safeMediaMime(mime: string): string {
+  const m = mime.trim().toLowerCase();
+  if (
+    /^image\/(png|jpeg|webp|gif|avif|bmp)$/.test(m) ||
+    /^audio\/[a-z0-9.+-]+$/.test(m) ||
+    /^video\/(mp4|webm|ogg|quicktime)$/.test(m) ||
+    m === "application/pdf"
+  )
+    return mime;
+  return "application/octet-stream";
+}
 
 /**
  * Assets are embedded into the binary at build time (`with { type: "text" }`),
@@ -76,7 +118,14 @@ export interface CreateGatewayServerOptions {
   bridge: GatewayBridge;
   port?: number;
   hostname?: string;
+  /** Explicit token. When omitted AND `getAuthToken` returns undefined, the
+   *  persisted default token (gateway-token, 0600) is required — auth is ON by
+   *  default. Pass `noAuth: true` to opt out (loopback only). */
   authToken?: string;
+  /** Live token accessor — a rotated token applies without a restart. */
+  getAuthToken?: () => string | undefined;
+  /** Explicit opt-out of authentication (loopback bind only). */
+  noAuth?: boolean;
   /** Override UI assets directory (custom frontend without rebuilding fox). */
   uiDir?: string;
   /** Live accessor — when supplied, changes apply without restarting the listener. */
@@ -106,18 +155,19 @@ export const GATEWAY_PROTOCOL = {
     "plugins.list", "plugins.call",
   ],
   httpRoutes: [
-    "GET /health",
+    "GET /health", "GET /api/health",
+    "OPTIONS *",
     "GET /api/sessions", "POST /api/sessions",
     "GET /api/session/:id", "POST /api/session/:id/fork", "POST /api/session/:id/rename", "DELETE /api/session/:id",
     "GET /api/media/:sessionId/:hash",
     "GET /api/themes", "GET /api/plugins", "GET /api/capabilities",
-    "* /plugin/:plugin/:path",
+    "GET|POST /plugin/:plugin/:path (plugin panels at /plugin/:plugin/:id.html)",
   ],
   pushEvents: [
     "hello", "agent", "agent.turn_end",
     "session.running", "session.steers", "session.storeChanged",
-    "sessions.changed", "command.result", "ui.prompt", "notice",
-    "shell.start", "shell.end",
+    "sessions.changed", "command.result", "ui.prompt", "ui.prompt_done", "notice",
+    "shell.start", "shell.end", "plugin.<name>",
   ],
   agentEventTypes: [
     "user", "assistant", "reasoning", "text", "tool_start", "tool_output",
@@ -126,6 +176,8 @@ export const GATEWAY_PROTOCOL = {
   transport: {
     wsPath: "/ws",
     bridgeScript: "/transport.js",
+    auth:
+      "Auth is on by default: a token from [gateway] authToken, or the persisted FOX_AGENT_HOME/gateway-token. Send it once on the WS URL (?token=), as `Authorization: Bearer`, or ?token= on the first request; the WS upgrade also sets an HttpOnly session cookie so subresources need no token.",
     note: "Use /transport.js (window.FoxTransport.create()) to run in browser, PWA, Tauri or Electron with zero transport changes.",
   },
 };
@@ -162,22 +214,110 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     for (const ws of serverWebSockets) sendTo(ws, { push: true, ...payload });
   }
 
+  /**
+   * The token this listener requires. Auth is ON by default:
+   *  - `noAuth: true` (or `getAuthToken()` returning undefined after an explicit
+   *    opt-out) turns it OFF, and that is refused on a non-loopback bind;
+   *  - otherwise an explicit `authToken` wins, and failing that the persisted
+   *    token (`FOX_AGENT_HOME/gateway-token`, 0600) is generated and required.
+   */
+  function liveAuthToken(): string | undefined {
+    if (opts.noAuth) return undefined;
+    if (opts.getAuthToken) return opts.getAuthToken();
+    if (opts.authToken) return opts.authToken;
+    return persistedGatewayToken();
+  }
+
+  const boundHost = opts.hostname ?? "127.0.0.1";
+  if (!isLoopbackHost(boundHost) && liveAuthToken() === undefined) {
+    throw new Error(
+      `gateway: refusing to bind ${boundHost} without authentication — set [gateway] authToken or bind 127.0.0.1`,
+    );
+  }
+
+  /** Token carried by the session cookie the WS upgrade sets (so media/img and
+   *  sandboxed plugin panels never need `?token=` in their URLs). */
+  const AUTH_COOKIE = "fox_gwid";
+  function cookieToken(req: Request): string | null {
+    const header = req.headers.get("cookie") ?? "";
+    for (const part of header.split(";")) {
+      const i = part.indexOf("=");
+      if (i < 0) continue;
+      if (part.slice(0, i).trim() === AUTH_COOKIE) {
+        try {
+          return decodeURIComponent(part.slice(i + 1).trim());
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
   function tokenOk(req: Request, url: URL): boolean {
-    if (!opts.authToken) return true;
-    if (url.searchParams.get("token") === opts.authToken) return true;
-    const auth = req.headers.get("authorization") ?? "";
-    return auth === `Bearer ${opts.authToken}`;
+    const want = liveAuthToken();
+    if (!want) return true;
+    const bearer = req.headers.get("authorization") ?? "";
+    const given =
+      url.searchParams.get("token") ??
+      (bearer.startsWith("Bearer ") ? bearer.slice(7) : null) ??
+      cookieToken(req);
+    if (given === null) return false;
+    // constant-time on equal length; length compare leaks nothing useful locally
+    return given.length === want.length && timingSafeEqual(Buffer.from(given), Buffer.from(want));
+  }
+
+  /** Clamp a client-supplied limit so `-1`/NaN cannot turn into "unlimited". */
+  function clampLimit(raw: unknown, def: number, max = 500): number {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return def;
+    return Math.max(1, Math.min(max, Math.floor(n)));
   }
 
   function jsonError(msg: string, status = 400): Response {
     return Response.json({ error: msg }, { status });
   }
 
+  /** Resolve a path inside uiDir with symlink confinement (realpath prefix). */
+  function uiDirFile(uiDir: string, rel: string): string | null {
+    if (!rel || rel.includes("\0")) return null;
+    let root: string;
+    try {
+      root = realpathSync(uiDir);
+    } catch {
+      return null;
+    }
+    const p = join(root, rel);
+    let real: string;
+    try {
+      real = realpathSync(p);
+    } catch {
+      return null;
+    }
+    if (real !== root && !real.startsWith(root + sep)) return null;
+    try {
+      if (!statSync(real).isFile()) return null;
+    } catch {
+      return null;
+    }
+    return real;
+  }
+
   async function handleHttp(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    const path = decodeURIComponent(url.pathname);
+    let path: string;
+    try {
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      return jsonError("bad request path", 400);
+    }
 
+    if (req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), req);
+
+    // Unauthenticated liveness probe: minimal, no pid/env/version. Everything
+    // else (capabilities, assets, api, plugin routes) needs the token.
     if (path === "/health" || path === "/api/health") {
+      if (!tokenOk(req, url)) return Response.json({ ok: true });
       return Response.json({
         ok: true,
         version: VERSION,
@@ -188,6 +328,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
         clients: clients.size,
       });
     }
+    if (!tokenOk(req, url)) return withCors(jsonError("unauthorized", 401), req);
 
     if (path === "/api/capabilities") return Response.json(GATEWAY_PROTOCOL);
 
@@ -196,16 +337,24 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     const uiDir = opts.getUiDir?.() ?? opts.uiDir;
     const serveFile = (name: string, contentType: string): Response | null => {
       if (uiDir) {
-        const p = join(uiDir, name);
-        if (existsSync(p) && statSync(p).isFile()) {
+        const p = uiDirFile(uiDir, name);
+        if (p) {
           return new Response(readFileSync(p), {
-            headers: { "content-type": contentType, "cache-control": "no-store" },
+            headers: {
+              "content-type": contentType,
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff",
+            },
           });
         }
       }
       if (ASSETS[name] !== undefined) {
         return new Response(ASSETS[name], {
-          headers: { "content-type": contentType, "cache-control": "no-cache" },
+          headers: {
+            "content-type": contentType,
+            "cache-control": "no-cache",
+            "x-content-type-options": "nosniff",
+          },
         });
       }
       return null;
@@ -218,11 +367,11 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       );
     }
     const staticFiles: Record<string, string> = {
-      "/ui.js": "application/javascript; charset=utf-8",
-      "/markdown.js": "application/javascript; charset=utf-8",
-      "/transport.js": "application/javascript; charset=utf-8",
-      "/ui.css": "text/css; charset=utf-8",
-      "/sw.js": "application/javascript; charset=utf-8",
+      "/ui.js": MIME.js,
+      "/markdown.js": MIME.js,
+      "/transport.js": MIME.js,
+      "/ui.css": MIME.css,
+      "/sw.js": MIME.js,
       "/manifest.webmanifest": "application/manifest+json",
       "/icon.svg": "image/svg+xml",
     };
@@ -232,31 +381,38 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       if (r) return r;
     }
     if (uiDir && path !== "/ws" && !path.startsWith("/api/") && !path.startsWith("/plugin/")) {
-      // Custom asset fallback for uiDir (confined to uiDir, prevents traversal)
+      // Custom asset fallback for uiDir (realpath-confined, typed by extension)
       const safe = /^[A-Za-z0-9_./-]+$/.test(path.slice(1)) && !path.slice(1).includes("..");
       if (safe) {
-        const custom = join(uiDir, path.slice(1));
-        if (existsSync(custom) && statSync(custom).isFile()) {
+        const custom = uiDirFile(uiDir, path.slice(1));
+        if (custom) {
           return new Response(readFileSync(custom), {
-            headers: { "cache-control": "no-store" },
+            headers: {
+              "content-type": extensionMime(custom),
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff",
+            },
           });
         }
       }
     }
 
-    if (req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), req);
-    // Everything below requires the token when configured
-    if (!tokenOk(req, url)) return withCors(jsonError("unauthorized", 401), req);
-
     if (path.startsWith("/api/")) {
+      const listLimit = clampLimit(url.searchParams.get("limit"), 100);
       if (path === "/api/sessions" && req.method === "GET") {
-        return Response.json(
-          engine.sessions(Number(url.searchParams.get("limit") ?? 100) || 100),
-        );
+        const cwd = url.searchParams.get("cwd") ?? undefined;
+        return Response.json(engine.sessions(listLimit, cwd));
       }
       if (path === "/api/sessions" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as { cwd?: string };
-        return Response.json(engine.createSession(body.cwd));
+        const created = engine.createSession(body.cwd);
+        broadcastAll({ event: "sessions.changed" });
+        return Response.json(created);
+      }
+      if (path === "/api/search" && req.method === "GET") {
+        return Response.json(
+          engine.searchSessions(url.searchParams.get("q") ?? "", listLimit),
+        );
       }
       if (path === "/api/themes" && req.method === "GET") {
         return Response.json(themeNames());
@@ -268,10 +424,15 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       if (mediaM) {
         const blob = mediaBlob(mediaM[1]!, mediaM[2]!);
         if (!blob) return new Response("not found", { status: 404 });
+        const mime = safeMediaMime(blob.mime);
         return new Response(new Uint8Array(blob.data), {
           headers: {
-            "content-type": blob.mime,
+            "content-type": mime,
             "cache-control": "public, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+            ...(mime === "application/octet-stream"
+              ? { "content-disposition": "attachment" }
+              : {}),
           },
         });
       }
@@ -285,8 +446,9 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           const before = url.searchParams.has("before")
             ? Number(url.searchParams.get("before"))
             : undefined;
-          const limit = Number(url.searchParams.get("limit") ?? 120) || 120;
-          return Response.json({ info, page: engine.transcript(id, before, limit) });
+          const limit = clampLimit(url.searchParams.get("limit"), 120);
+          const includeHidden = url.searchParams.get("includeHidden") === "1";
+          return Response.json({ info, page: engine.transcript(id, before, limit, includeHidden) });
         }
         if (sub === "fork" && req.method === "POST") {
           const body = (await req.json().catch(() => ({}))) as { uptoSeq?: number };
@@ -314,12 +476,14 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     if (plugM) {
       const name = plugM[1]!;
       const rest = plugM[2]!;
+      if (req.method !== "GET" && req.method !== "POST")
+        return new Response("method not allowed", { status: 405 });
       const plugin = activePlugins().find((p) => p.name === name && p.gateway);
       if (!plugin?.gateway) return new Response("unknown gateway plugin", { status: 404 });
       // Panel HTML: /<panelId>.html
       if (rest.endsWith(".html") && plugin.gateway.panels) {
         const pid = rest.slice(0, -5);
-        const panel = plugin.gateway.panels[pid];
+        const panel = Object.hasOwn(plugin.gateway.panels, pid) ? plugin.gateway.panels[pid] : undefined;
         if (panel) {
           const html = typeof panel.html === "function" ? panel.html() : panel.html;
           return new Response(html, {
@@ -327,7 +491,8 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           });
         }
       }
-      const handler = plugin.gateway.routes?.[rest];
+      const routes = plugin.gateway.routes ?? {};
+      const handler = Object.hasOwn(routes, rest) ? routes[rest] : undefined;
       if (handler) return await handler(req);
       return new Response("not found", { status: 404 });
     }
@@ -336,11 +501,12 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
   }
 
   /**
-   * Same-origin only. A browser request carries `Origin`; it is allowed when
-   * it matches this listener's own host or is loopback (localhost dev shells).
-   * Native clients (CLI, curl, desktop shells) send no Origin at all and pass
-   * through. Reflecting an arbitrary Origin is what enabled any visit to a
-   * malicious page to POST /api/sessions and open a WS against localhost.
+   * Same-origin only: a browser `Origin` is allowed when its host:port equals
+   * this request's `Host`, AND that Host is in this listener's own allowlist
+   * (the configured bind host or a loopback name). Comparing Origin to the
+   * attacker-supplied Host alone let a DNS-rebinding page (evil.com pointing at
+   * 127.0.0.1) through. Native clients (CLI, curl, desktop shells) send no
+   * Origin and pass through.
    */
   function allowedOrigin(req: Request): boolean {
     const origin = req.headers.get("origin");
@@ -349,13 +515,9 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     try {
       const o = new URL(origin);
       const host = req.headers.get("host") ?? "";
-      if (host && o.host === host) return true;
-      return (
-        o.hostname === "127.0.0.1" ||
-        o.hostname === "localhost" ||
-        o.hostname === "::1" ||
-        o.hostname === "[::1]"
-      );
+      const hostname = o.hostname.toLowerCase();
+      if (!(isLoopbackHost(hostname) || hostname === boundHost.toLowerCase())) return false;
+      return !!host && o.host === host;
     } catch {
       return false;
     }
@@ -369,13 +531,16 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       res.headers.set("access-control-allow-headers", "authorization, content-type");
       res.headers.set("vary", "origin");
     }
+    res.headers.set("x-content-type-options", "nosniff");
     return res;
   }
 
   const server = Bun.serve<WsClientData>({
     port: opts.port ?? 8787,
     hostname: opts.hostname ?? "127.0.0.1",
-    idleTimeout: 0,
+    // Keepalive: ping + drop sockets that stop answering. `0` (the old value)
+    // left half-open connections holding subscriptions forever.
+    idleTimeout: 120,
     async fetch(req, srv) {
       const url = new URL(req.url);
       // A cross-origin request has no business reaching a localhost daemon:
@@ -386,8 +551,19 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       if (url.pathname === "/ws") {
         if (!tokenOk(req, url)) return new Response("unauthorized", { status: 401 });
         const cid = nextClientId++;
+        // The bootstrap token arrived in the WS URL; hand the page an HttpOnly
+        // cookie so later subresource loads (media, plugin panels) authorize
+        // without a `?token=` in their URLs.
+        const tok = liveAuthToken();
         const ok = srv.upgrade(req, {
           data: { id: cid, sessions: new Set<string>() },
+          ...(tok
+            ? {
+                headers: {
+                  "set-cookie": `${AUTH_COOKIE}=${encodeURIComponent(tok)}; HttpOnly; SameSite=Strict; Path=/`,
+                },
+              }
+            : {}),
         });
         if (!ok) return new Response("upgrade failed", { status: 400 });
         return undefined as unknown as Response;
@@ -412,6 +588,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           pid: process.pid,
           daemon: true,
           capabilities: GATEWAY_PROTOCOL.methods,
+          protocol: GATEWAY_PROTOCOL,
           runningSessions: engine.sessions(200).filter((s) => s.running).map((s) => s.id),
         });
       },
@@ -444,6 +621,21 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           const id = frame.id;
           const method = String(frame.method ?? "");
           const p = (frame.params ?? {}) as Record<string, unknown>;
+          // Session ids are local alphanumerics; reject any other shape before
+          // it reaches the store (a bogus id would create an orphan db file).
+          const sidOf = (v: unknown): string => {
+            const s = String(v ?? "");
+            if (!/^[A-Za-z0-9_-]{1,64}$/.test(s)) throw new Error("invalid session id");
+            return s;
+          };
+          // Workspace reads resolve cwd server-side from a session id, never
+          // from a client-supplied path (arbitrary directory listing/read).
+          const cwdOfSession = (v: unknown): string => {
+            const sid = sidOf(v);
+            const cwd = engine.sessionCwd(sid);
+            if (!cwd) throw new Error("no such session");
+            return cwd;
+          };
           const reply = (result: unknown) => {
             if (id !== undefined) sendTo(ws, { id, result });
           };
@@ -457,7 +649,10 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 reply({ ok: true });
                 break;
               case "sessions.list":
-                reply(engine.sessions(Number(p.limit ?? 100) || 100));
+                reply(engine.sessions(clampLimit(p.limit, 100)));
+                break;
+              case "sessions.search":
+                reply(engine.searchSessions(String(p.q ?? ""), clampLimit(p.limit, 50)));
                 break;
               case "sessions.create":
                 reply(engine.createSession(typeof p.cwd === "string" ? p.cwd : undefined));
@@ -470,7 +665,8 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                   page: engine.transcript(
                     sid,
                     p.before !== undefined ? Number(p.before) : undefined,
-                    p.limit !== undefined ? Number(p.limit) : undefined,
+                    p.limit !== undefined ? clampLimit(p.limit, 120) : undefined,
+                    p.includeHidden === true,
                   ),
                 });
                 break;
@@ -481,7 +677,8 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                   engine.transcript(
                     sid,
                     p.before !== undefined ? Number(p.before) : undefined,
-                    p.limit !== undefined ? Number(p.limit) : undefined,
+                    p.limit !== undefined ? clampLimit(p.limit, 200) : undefined,
+                    p.includeHidden === true,
                   ),
                 );
                 break;
@@ -512,7 +709,7 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                     event: "session.running",
                     sessionId: sid,
                     running: bridge.owner.turnRunning(sid),
-                    queued: 0,
+                    queued: bridge.queuedCount?.(sid) ?? 0,
                   });
                   sendTo(ws, {
                     push: true,
@@ -576,19 +773,19 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 );
                 break;
               case "workspace.tree":
-                reply(workspaceTree(String(p.cwd || process.cwd()), p.subdir ? String(p.subdir) : ""));
+                reply(workspaceTree(cwdOfSession(p.sessionId), p.subdir ? String(p.subdir) : ""));
                 break;
               case "workspace.info":
-                reply(await workspaceInfo(String(p.cwd || process.cwd())));
+                reply(await workspaceInfo(cwdOfSession(p.sessionId)));
                 break;
               case "workspace.diff":
-                reply(await workspaceDiff(String(p.cwd || process.cwd()), p.path ? String(p.path) : undefined));
+                reply(await workspaceDiff(cwdOfSession(p.sessionId), p.path ? String(p.path) : undefined));
                 break;
               case "themes.catalog":
                 reply(engine.themeCatalog());
                 break;
               case "files.at":
-                reply(engine.filesAt(String(p.cwd || process.cwd()), String(p.query ?? "")));
+                reply(engine.filesAt(cwdOfSession(p.sessionId), String(p.query ?? "")));
                 break;
               case "command.list":
                 reply(
@@ -598,21 +795,21 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                     usage: c.usage,
                     arg: c.arg,
                     help: c.help,
+                    ...(c.mutates ? { mutates: true } : {}),
                   })),
                 );
                 break;
               case "command.complete":
                 reply(engine.complete(String(p.line ?? "")));
                 break;
-              case "command.run":
-                reply(
-                  engine.runCommand(
-                    String(p.sessionId),
-                    String(p.input ?? ""),
-                    data.id,
-                  ),
-                );
+              case "command.run": {
+                // `sessionId: null` runs a session-independent command (no
+                // session is created just to answer `/help`).
+                const raw = p.sessionId;
+                const sid = typeof raw === "string" && raw ? sidOf(raw) : "";
+                reply(engine.runCommand(sid, String(p.input ?? ""), data.id));
                 break;
+              }
               case "prompt.answer":
                 reply(
                   engine.promptAnswer(
@@ -656,7 +853,10 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 const name = String(p.plugin ?? "");
                 const methodName = String(p.method ?? "");
                 const plugin = activePlugins().find((pl) => pl.name === name);
-                const fn = plugin?.gateway?.methods?.[methodName];
+                const methods = plugin?.gateway?.methods ?? {};
+                // Object.hasOwn: `constructor`/`toString` must not resolve to
+                // Object.prototype members and get invoked as plugin methods.
+                const fn = Object.hasOwn(methods, methodName) ? methods[methodName] : undefined;
                 if (!fn) throw new Error(`unknown plugin method ${name}.${methodName}`);
                 reply(
                   await fn(p.params, {
@@ -673,11 +873,13 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 const m = /^plugin\.([^.]+)\.(.+)$/.exec(method);
                 if (m) {
                   const plugin = activePlugins().find((pl) => pl.name === m[1]);
-                  const fn = plugin?.gateway?.methods?.[m[2]!];
+                  const methods = plugin?.gateway?.methods ?? {};
+                  const fn = Object.hasOwn(methods, m[2]!) ? methods[m[2]!] : undefined;
                   if (!fn) throw new Error(`unknown method ${method}`);
                   reply(
                     await fn(p, {
                       plugin: m[1]!,
+                      ...(p.sessionId !== undefined ? { sessionId: String(p.sessionId) } : {}),
                       broadcast: (ev) => broadcastAll({ ...ev, event: `plugin.${m[1]}` }),
                     }),
                   );
@@ -697,18 +899,28 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
   const port = server.port ?? opts.port ?? 8787;
   const hostname = server.hostname ?? opts.hostname ?? "127.0.0.1";
   const url = `http://${hostname}:${port}`;
+  // The address a browser should OPEN: carries the token once so the WS
+  // upgrade can exchange it for the HttpOnly cookie (the page then scrubs it
+  // from the address bar). `url` itself stays bare for programmatic clients.
+  const entryUrl = (() => {
+    const t = liveAuthToken();
+    return t ? `${url}/?token=${encodeURIComponent(t)}` : url;
+  })();
 
   return Promise.resolve({
     port,
     hostname,
     url,
+    entryUrl,
     clients: () => clients.size,
     stop: async () => {
-      server.stop(true);
+      for (const data of clients.values()) engine.dropClient(data.id);
+      await server.stop(true);
       for (const data of clients.values()) {
         for (const sid of data.sessions) engine.unwatch(sid);
         data.sessions.clear();
       }
+      engine.reset();
       serverWebSockets.clear();
       byClientId.clear();
       clients.clear();
@@ -728,78 +940,73 @@ export function createGatewayController(opts: {
   let handle: GatewayHandle | null = null;
   let startedAt = 0;
   let explicitBind: { port?: number; hostname?: string } | null = null;
-
-  const effective = (patch?: { config?: GatewayConfig; port?: number; hostname?: string }) => {
-    const g = opts.getConfig().gateway ?? {};
-    return {
-      port: patch?.port ?? patch?.config?.port ?? explicitBind?.port ?? g.port ?? 8787,
-      hostname:
-        patch?.hostname ?? patch?.config?.hostname ?? explicitBind?.hostname ?? g.hostname ?? "127.0.0.1",
-      authToken: g.authToken,
-      uiDir: g.uiDir,
-    };
+  // Serialize start/stop through one chain: two concurrent starts both saw
+  // `handle` non-null and raced to bind the same port.
+  let chain: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = chain.then(fn, fn);
+    chain = run.catch(() => {});
+    return run;
   };
 
-  /** The auth token the live listener was created with. */
-  let liveAuthToken: string | undefined;
+  const effective = (g: GatewayConfig, patch?: { port?: number; hostname?: string }) => ({
+    port: patch?.port ?? explicitBind?.port ?? g.port ?? 8787,
+    hostname: patch?.hostname ?? explicitBind?.hostname ?? g.hostname ?? "127.0.0.1",
+    authToken: effectiveAuthToken(g),
+    noAuth: g.noAuth === true,
+    uiDir: g.uiDir,
+  });
 
-  return {
-    async start(o = {}) {
-      if (o.port !== undefined || o.hostname !== undefined)
-        explicitBind = { port: o.port, hostname: o.hostname };
-      const want = effective({ port: o.port, hostname: o.hostname });
-      if (handle) {
-        if (
-          handle.port === want.port &&
-          handle.hostname === want.hostname &&
-          liveAuthToken === want.authToken
-        )
-          return this.status();
-        // Port, bind or token changed: restart the listener on the new
-        // address/credentials. Create the new one BEFORE stopping the old so a
-        // failed bind (EADDRINUSE) leaves the working listener up instead of
-        // taking the whole gateway down.
-        const old = handle;
-        try {
-          handle = await createGatewayServer({
-            bridge: opts.bridge,
-            port: want.port,
-            hostname: want.hostname,
-            authToken: want.authToken,
-            uiDir: want.uiDir,
-            getUiDir: () => opts.getConfig().gateway?.uiDir,
-          });
-          liveAuthToken = want.authToken;
-        } catch (e) {
-          handle = old;
-          throw e;
+  const open = (want: ReturnType<typeof effective>) =>
+    createGatewayServer({
+      bridge: opts.bridge,
+      port: want.port,
+      hostname: want.hostname,
+      authToken: want.authToken,
+      getAuthToken: () => effectiveAuthToken(opts.getConfig().gateway ?? {}),
+      noAuth: want.noAuth,
+      uiDir: want.uiDir,
+      getUiDir: () => opts.getConfig().gateway?.uiDir,
+    });
+
+  const controller: GatewayController = {
+    start(o = {}) {
+      return serial(async () => {
+        if (o.port !== undefined || o.hostname !== undefined)
+          explicitBind = { port: o.port, hostname: o.hostname };
+        const want = effective(o.config ?? opts.getConfig().gateway ?? {}, {
+          port: o.port,
+          hostname: o.hostname,
+        });
+        if (handle) {
+          if (handle.port === want.port && handle.hostname === want.hostname)
+            return controller.status();
+          // Bind changed: create the new listener BEFORE stopping the old so a
+          // failed bind (EADDRINUSE) leaves the working one up. The token is
+          // read live per request, so a token-only change needs no restart.
+          const old = handle;
+          try {
+            handle = await open(want);
+          } catch (e) {
+            handle = old;
+            throw e;
+          }
+          await old.stop();
+        } else {
+          handle = await open(want);
         }
-        await old.stop();
-      } else {
-        try {
-          handle = await createGatewayServer({
-            bridge: opts.bridge,
-            port: want.port,
-            hostname: want.hostname,
-            authToken: want.authToken,
-            uiDir: want.uiDir,
-            getUiDir: () => opts.getConfig().gateway?.uiDir,
-          });
-          liveAuthToken = want.authToken;
-        } catch (e) {
-          handle = null;
-          throw e;
-        }
-      }
-      startedAt = Date.now();
-      return this.status();
+        startedAt = Date.now();
+        return controller.status();
+      });
     },
-    async stop() {
-      if (handle) {
-        await handle.stop();
-        handle = null;
-      }
-      return this.status();
+    stop() {
+      return serial(async () => {
+        if (handle) {
+          await handle.stop();
+          handle = null;
+        }
+        return controller.status();
+      });
     },
     status(): GatewayStatus {
       if (!handle) return { running: false, clients: 0 };
@@ -808,16 +1015,14 @@ export function createGatewayController(opts: {
         port: handle.port,
         hostname: handle.hostname,
         url: handle.url,
+        entryUrl: handle.entryUrl,
         clients: handle.clients(),
         startedAt,
       };
     },
-    onConfigChange() {
+    onConfigChange(next?: GatewayConfig) {
       if (!handle) return;
-      // Restart the listener when the global bind or auth config changed
-      // underneath us — a rotated authToken that the live listener never sees
-      // silently leaves the old (or no) token in force.
-      const g = opts.getConfig().gateway ?? {};
+      const g = next ?? opts.getConfig().gateway ?? {};
       const portChanged =
         g.port !== undefined &&
         handle.port !== g.port &&
@@ -826,9 +1031,9 @@ export function createGatewayController(opts: {
         g.hostname !== undefined &&
         handle.hostname !== g.hostname &&
         explicitBind?.hostname === undefined;
-      const tokenChanged = (g.authToken ?? undefined) !== liveAuthToken;
-      if (!portChanged && !hostChanged && !tokenChanged) return;
-      void this.start().catch((e) => {
+      const noAuthChanged = (g.noAuth === true) !== (effectiveAuthToken(g) === undefined);
+      if (!portChanged && !hostChanged && !noAuthChanged) return;
+      void controller.start({ config: g }).catch((e) => {
         console.error(
           `fox-agent: gateway restart failed: ${(e as Error)?.message ?? e}\n`,
         );
@@ -841,6 +1046,7 @@ export function createGatewayController(opts: {
       }
     },
   };
+  return controller;
 }
 
 

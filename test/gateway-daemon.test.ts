@@ -100,13 +100,23 @@ describe("gateway hosted inside the owner daemon", () => {
       const env = { FOX_AGENT_HOME: home, FOX_AGENT_CONFIG: cfgPath };
 
       const cli = runCli(["gateway", "--port", "0"], env);
-      const urlOut = (await new Response(cli.stdout).text()).trim();
+      // The printed URL carries the auth token once (?token=…): auth is ON by default.
+      const entryOut = (await new Response(cli.stdout).text()).trim();
       const exitCode = await cli.exited;
       expect(exitCode).toBe(0);
-      expect(urlOut).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-      const url = new URL(urlOut);
+      expect(entryOut).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]{32,}$/);
+      const entry = new URL(entryOut);
+      const token = entry.searchParams.get("token")!;
+      const url = new URL(`${entry.origin}`);
+      const urlOut = url.origin;
+      const auth = { authorization: `Bearer ${token}` };
 
-      const health = (await (await fetch(`${urlOut}/health`)).json()) as {
+      // Unauthenticated: a bare liveness probe only
+      const anon = (await (await fetch(`${urlOut}/health`)).json()) as Record<string, unknown>;
+      expect(anon).toEqual({ ok: true });
+      expect((await fetch(`${urlOut}/api/capabilities`)).status).toBe(401);
+
+      const health = (await (await fetch(`${urlOut}/health`, { headers: auth })).json()) as {
         ok: boolean;
         daemon: boolean;
         pid: number;
@@ -117,12 +127,15 @@ describe("gateway hosted inside the owner daemon", () => {
       expect(health.pid).not.toBe(cli.pid);
       expect(existsSync(join(home, "owner.sock"))).toBe(true);
 
-      const c = await connectWs(`${urlOut.replace(/^http/, "ws")}/ws`);
+      const c = await connectWs(`${urlOut.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(token)}`);
 
-      // PWA + shell-portability assets
-      const manifest = await (await fetch(`${urlOut}/manifest.webmanifest`)).json();
+      // PWA + shell-portability assets (token via the cookie the WS upgrade set,
+      // or the Authorization header for programmatic clients)
+      const manifest = (await (await fetch(`${urlOut}/manifest.webmanifest`, { headers: auth })).json()) as { display: string };
       expect(manifest.display).toBe("standalone");
-      expect(await (await fetch(`${urlOut}/transport.js`)).text()).toContain("FoxTransport");
+      expect(
+        await (await fetch(`${urlOut}/transport.js`, { headers: auth })).text(),
+      ).toContain("FoxTransport");
 
       const created = (await c.call("sessions.create", { cwd: work })) as { id: string };
       await c.call("sessions.subscribe", { id: created.id });
@@ -167,8 +180,16 @@ describe("gateway hosted inside the owner daemon", () => {
       const afterHide = (await c.call("context.undo", { sessionId: created.id })) as { label: string | null };
       expect(afterHide.label).toBeTruthy();
 
+      // Mutating commands are refused over the gateway (CommandSpec.mutates)
+      const refused = (await c.call("command.run", { sessionId: created.id, input: "/upgrade" })) as {
+        refused?: boolean;
+        output?: string;
+      };
+      expect(refused.refused).toBe(true);
+      expect(refused.output).toContain("terminal");
+
       // Capabilities manifest is discoverable for custom UIs
-      const caps = (await (await fetch(`${urlOut}/api/capabilities`)).json()) as { methods: string[] };
+      const caps = (await (await fetch(`${urlOut}/api/capabilities`, { headers: auth })).json()) as { methods: string[] };
       expect(caps.methods).toContain("turn.send");
       expect(caps.methods).toContain("command.run");
 
@@ -190,9 +211,9 @@ describe("gateway hosted inside the owner daemon", () => {
         ].join("\n"),
       );
       await Bun.sleep(450); // daemon fs.watch debounce (150 ms)
-      const customHtml = await (await fetch(`${urlOut}/`)).text();
+      const customHtml = await (await fetch(`${urlOut}/`, { headers: auth })).text();
       expect(customHtml).toContain("custom gateway ui");
-      const extraCss = await (await fetch(`${urlOut}/theme.css`)).text();
+      const extraCss = await (await fetch(`${urlOut}/theme.css`, { headers: auth })).text();
       expect(extraCss).toContain("teal");
 
       // Project config [gateway] must be ignored (global-only)

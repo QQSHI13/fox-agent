@@ -21,9 +21,9 @@ src/
   owner/      the owner daemon: one process per FOX_AGENT_HOME owns every turn (client, route, daemon, config, inflight)
   cli/        flag parsing, subcommand table, error hints
   skills/     SKILL.md discovery + frontmatter parsing
-  view/       transcript view model shared by TUI, gateway and ACP
+  view/       transcript view model (src/tui/*); the gateway builds its own via gateway/transcript.ts
   plugins/    plugin loader + the public FoxPlugin/PluginHooks types + bundled plugins (bundled.ts, bundled/*.ts)
-  gateway/    web gateway hosted INSIDE the owner daemon (server.ts, engine.ts, transcript.ts, wizard.ts, assets/)
+  gateway/    web gateway hosted INSIDE the owner daemon (server.ts, engine.ts, transcript.ts, wizard.ts, workspace.ts, token.ts, assets/)
   tui/        ANSI renderer + app
   sdk.ts      library entry (createAgent)
 test/         bun test suites (projection, turn manager, patch engine, acp, lsp, plugins, ...)

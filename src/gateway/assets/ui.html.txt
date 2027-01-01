@@ -181,8 +181,8 @@
 </div>
 
 <!-- Modal root for interactive pickers & wizards -->
-<div id="modalRoot" class="modal-root hidden">
-  <div id="modalCard" class="modal-card"></div>
+<div id="modalRoot" class="modal-root hidden" role="dialog" aria-modal="true" aria-label="Dialog">
+  <div id="modalCard" class="modal-card" tabindex="-1"></div>
 </div>
 
 <div id="lightbox" class="lightbox hidden"><img id="lightboxImg" alt=""></div>

@@ -79,8 +79,11 @@ command = "..."                        # spawn an ACP child
 
 There is no `[plugins]` table — `plugins` is a plain array of paths.
 
-`[gateway]` (`port`, `hostname`, `autoStart`, `authToken`, `uiDir`) is global-only
-too: a project `fox-agent.toml` cannot bind a socket (ignored with a warning).
+`[gateway]` (`port`, `hostname`, `autoStart`, `authToken`, `noAuth`, `uiDir`) is
+global-only too: a project `fox-agent.toml` cannot bind a socket (ignored with a
+warning). Auth is on by default — without `authToken` a random token is
+generated and persisted at `$FOX_AGENT_HOME/gateway-token`; `noAuth = true` is
+the explicit opt-out and is refused on a non-loopback bind.
 
 
 ## Skills

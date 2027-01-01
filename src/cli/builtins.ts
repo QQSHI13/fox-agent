@@ -332,6 +332,10 @@ command exits — turns, sessions and config are shared with TUI windows.
 --status        print whether the gateway is running, and its URL
 --stop          stop the gateway HTTP/WS listener inside the daemon
 
+Auth is ON by default: the printed URL carries a token from [gateway] authToken
+or the persisted $FOX_AGENT_HOME/gateway-token. Set [gateway] noAuth = true to
+turn it off (loopback binds only).
+
 Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
   async run({ args }) {
     if (wantsHelp(args)) {
@@ -375,7 +379,7 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
           ...(hostRaw ? { hostname: hostRaw } : {}),
         },
         10_000,
-      )) as { running?: boolean; url?: string; clients?: number; ok?: boolean };
+      )) as { running?: boolean; url?: string; entryUrl?: string; clients?: number; ok?: boolean };
       if (hasFlag("status") || hasFlag("stop")) {
         console.log(
           res.running
@@ -383,12 +387,14 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
             : "gateway is not running",
         );
       } else if (res.running && res.url) {
-        console.log(res.url);
+        // The browser URL carries the auth token once (the page scrubs it).
+        const open = res.entryUrl || res.url;
+        console.log(open);
         if (hasFlag("open")) {
           const { spawn } = await import("node:child_process");
           const opener = process.platform === "darwin" ? "open" : "xdg-open";
           try {
-            spawn(opener, [res.url], { stdio: "ignore", detached: true }).unref();
+            spawn(opener, [open], { stdio: "ignore", detached: true }).unref();
           } catch {}
         }
       }

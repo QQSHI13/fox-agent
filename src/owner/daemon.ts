@@ -172,6 +172,7 @@ export async function runOwnerDaemon(
           detachSessionHost,
           config: cfg,
           activeTurnCount: () => activeTurns,
+          queuedCount: (sid: string) => turnQueue.get(sid)?.length ?? 0,
         } satisfies GatewayBridge,
         getConfig: () => cfg.current().config,
       });

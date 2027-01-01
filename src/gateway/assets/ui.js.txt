@@ -10,8 +10,25 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   };
-  const md = (s) => (window.FoxMD ? FoxMD.render(String(s || "")) : String(s || ""));
-  const escHtml = (s) => (window.FoxMD ? FoxMD.escape(String(s || "")) : String(s || ""));
+  const escHtml = (s) =>
+    window.FoxMD
+      ? FoxMD.escape(String(s || ""))
+      : String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const md = (s) => (window.FoxMD ? FoxMD.render(String(s || "")) : escHtml(s));
+  // Make a non-button element keyboard-operable (Enter/Space), like a <button>.
+  // `role` is omitted where the row contains its own buttons (nested button
+  // roles are invalid ARIA); tabindex + the key handler still make it usable.
+  const kbdClick = (node, role) => {
+    node.tabIndex = 0;
+    if (role) node.setAttribute("role", role);
+    node.addEventListener("keydown", (e) => {
+      if (e.target !== node) return;
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      node.click();
+    });
+    return node;
+  };
 
   const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 8" shape-rendering="crispEdges"><defs><linearGradient id="foxlg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="3.2"><stop offset="0" stop-color="#FFC24A"/><stop offset="0.5" stop-color="#E8792A"/><stop offset="1" stop-color="#A8330C"/></linearGradient></defs><g fill="url(#foxlg)"><rect x="0" y="0" width="6" height="1"/><rect x="8" y="0" width="4" height="1"/><rect x="14" y="0" width="2" height="1"/><rect x="18" y="0" width="2" height="1"/><rect x="0" y="1" width="2" height="1"/><rect x="7" y="1" width="2" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="14" y="1" width="2" height="1"/><rect x="18" y="1" width="2" height="1"/><rect x="0" y="2" width="2" height="1"/><rect x="7" y="2" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="15" y="2" width="4" height="1"/><rect x="0" y="3" width="5" height="1"/><rect x="7" y="3" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="7" y="4" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="15" y="4" width="4" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="7" y="5" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="14" y="5" width="2" height="1"/><rect x="18" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="8" y="6" width="4" height="1"/><rect x="14" y="6" width="2" height="1"/><rect x="18" y="6" width="2" height="1"/></g></svg>`;
   $("brandLogo").innerHTML = LOGO_SVG + "<span>agent</span>";
@@ -39,7 +56,7 @@
     cards: new Map(), // tool call id -> activity row refs
     oldestSeq: 0,
     hasMore: false,
-    commands: [],
+
     slashSel: 0,
     slashItems: [],
     mentionItems: [],
@@ -47,15 +64,24 @@
     mentionSel: 0,
     attachments: [],
     panelOpen: false,
+    panelRendering: false,
     panelTab: "changes", // changes | files | activity
+
     selected: new Set(),
-    themeCatalog: {},
     currentTheme: localStorage.getItem("fox.gw.theme") || "default",
     modal: null,
+    modalCleanup: null,
     picker: null,
+    pendingPrompts: {}, // sessionId -> prompt waiting for another chat
+    turnStart: new Map(), // sessionId -> timestamp the turn started
+    mentionSeq: 0, // monotonic counters for the composer popup races
+    slashSeq: 0,
     composerInWelcome: false,
     completedNotified: false,
   };
+
+  // Commands that answer without a session (mirrors the server's STATELESS_COMMANDS).
+  const STATELESS_SLASH = new Set(["/help", "/version", "/mcp", "/plugin", "/upgrade", "/reload"]);
 
   const transport = window.FoxTransport.create();
   S.t = transport;
@@ -78,14 +104,22 @@
   function setSessionRunning(sid, running, queued) {
     if (!sid) return;
     const prev = S.runningBy.get(sid) || { running: false, queued: 0 };
-    S.runningBy.set(sid, { running: !!running, queued: queued ?? prev.queued });
+    const nextRunning = !!running;
+    const nextQueued = queued ?? prev.queued ?? 0;
+    // Streaming events (text/reasoning/tool_start) call this on every chunk:
+    // when nothing actually changed, skip the sidebar rebuild.
+    if (prev.running === nextRunning && (prev.queued ?? 0) === nextQueued) {
+      if (sid === S.sid) { S.running = nextRunning; S.queued = nextQueued; }
+      return;
+    }
+    S.runningBy.set(sid, { running: nextRunning, queued: nextQueued });
     if (sid === S.sid) {
-      S.running = !!running;
-      S.queued = queued ?? prev.queued ?? 0;
+      S.running = nextRunning;
+      S.queued = nextQueued;
       updateRunningUI();
     }
     const row = S.sessions.find((x) => x.id === sid);
-    if (row) row.running = !!running;
+    if (row) row.running = nextRunning;
     renderSidebar();
   }
 
@@ -103,7 +137,7 @@
   }
 
   async function refreshAllOnConnect() {
-    await Promise.allSettled([loadSessions(), loadCommands(), loadThemes()]);
+    await Promise.allSettled([loadSessions(), loadPlugins()]);
     syncSubscriptions();
     if (S.sid) {
       refreshTranscript();
@@ -156,10 +190,7 @@
     return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`;
   }
   setUITheme(S.currentTheme);
-  async function loadThemes() {
-    // Load thinking/theme names from daemon for the /theme command list
-    try { S.themeCatalog = (await rpc("themes.catalog")).themes || {}; } catch {}
-  }
+
 
   // ---- Sessions ----------------------------------------------------------------
 
@@ -186,13 +217,14 @@
     const box = $("sessionList");
     box.innerHTML = "";
     const items = S.sessions.filter((s) => !q ||
-      (s.title || "").toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q) || (s.model || "").toLowerCase().includes(q));
+      (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q) || (s.model || "").toLowerCase().includes(q));
 
     // Group by project (cwd), like Codex's Projects section
     const groups = new Map();
     for (const s of items) {
-      if (!groups.has(s.cwd)) groups.set(s.cwd, []);
-      groups.get(s.cwd).push(s);
+      const cwd = s.cwd || "";
+      if (!groups.has(cwd)) groups.set(cwd, []);
+      groups.get(cwd).push(s);
     }
     if (!groups.size) {
       const e = el("div", "empty-note", "No chats yet. Start a new chat below.");
@@ -209,7 +241,8 @@
       hdr.appendChild(el("span", "proj-name", shortDir));
       hdr.lastChild.title = cwd;
       hdr.appendChild(el("span", "proj-count", String(rows.length)));
-      hdr.onclick = () => { S.sid && 0; createNewChat(cwd); };
+      hdr.onclick = () => createNewChat(cwd);
+      kbdClick(hdr, "button");
       g.appendChild(hdr);
 
       for (const s of rows.slice(0, 30)) {
@@ -221,6 +254,7 @@
         const mk = (lbl, title, fn) => {
           const b = el("button", "", lbl);
           b.title = title;
+          b.setAttribute("aria-label", title);
           b.onclick = (e) => { e.stopPropagation(); fn(); };
           return b;
         };
@@ -235,6 +269,7 @@
         })));
         r.appendChild(acts);
         r.onclick = () => openSession(s.id);
+        kbdClick(r);
         g.appendChild(r);
       }
       box.appendChild(g);
@@ -250,12 +285,22 @@
     return Math.floor(s / 86400) + "d";
   }
 
+  function resetWorkspaceChrome() {
+    // Stale git state from the previous chat must not survive a chat switch.
+    S.wsInfo = null;
+    $("chipBranch").classList.add("hidden");
+    $("btnDiffPill").classList.add("hidden");
+    $("btnGitCommit").classList.add("hidden");
+    $("olderWrap").classList.add("hidden");
+  }
+
   function showWelcome() {
     S.sid = null;
     S.info = null;
     S.running = false;
     S.queued = 0;
     S.steers = [];
+    resetWorkspaceChrome();
     renderSteers();
     clearTranscript();
     $("welcome").classList.remove("hidden");
@@ -264,6 +309,7 @@
     $("sessionTitle").textContent = "New chat";
     $("sessionProj").textContent = "";
     $("btnModelChip").textContent = "model";
+    $("chipProjectLabel").textContent = "project";
     $("ctxUsageText").textContent = "";
     renderSidebar();
     updateRunningUI();
@@ -278,7 +324,6 @@
   }
   function moveComposerToDock() {
     if (!S.composerInWelcome) return;
-    $("chat-scroll") || document.querySelector(".chat-scroll");
     document.querySelector(".chat-pane").appendChild($("composerDock"));
     S.composerInWelcome = false;
   }
@@ -291,6 +336,7 @@
     S.steers = [];
     renderSteers();
     S.info = cwd ? { cwd, model: "", title: "New chat", provider: "" } : { cwd: lastCwd() || "", model: "", title: "New chat", provider: "" };
+    resetWorkspaceChrome();
     clearTranscript();
     $("welcome").classList.remove("hidden");
     moveComposerIntoWelcome();
@@ -315,6 +361,7 @@
     clearTranscript();
     S.steers = [];
     renderSteers();
+    hideForMobile();
     moveComposerToDock();
     $("welcome").classList.add("hidden");
     renderSessionHeaderLoading(id);
@@ -322,13 +369,12 @@
     syncSubscriptions();
     updateRunningUI();
     try {
-      const data = await rpc("sessions.get", { id, limit: 120 });
+      const data = await rpc("sessions.get", { id, limit: 120, includeHidden: true });
       if (S.sid !== id) return;
       S.info = data.info;
       const rs = currentRunState();
-      S.running = data.info.running || rs.running;
-      S.runningBy.set(id, { running: S.running, queued: rs.queued || 0 });
-      S.queued = rs.queued || 0;
+      // sessions.get info.running is authoritative (the server owns the turn).
+      setSessionRunning(id, !!data.info.running, rs.queued || 0);
       S.steers = data.info.steers || [];
       const p = data.page;
       S.oldestSeq = p.oldestSeq;
@@ -341,10 +387,19 @@
       loadSessions().then(() => syncSubscriptions());
       scrollBottom(true);
       refreshWorkspace();
-      $("sidebar").classList.add("hidden");
-      if (window.innerWidth > 980) $("sidebar").classList.remove("hidden");
-      else $("btnShowSb").classList.remove("hidden");
-    } catch (e) { toast(e.message); }
+      const pending = S.pendingPrompts[id];
+      if (pending) { delete S.pendingPrompts[id]; openWizard(pending); }
+    } catch (e) {
+      toast(e.message);
+      if (S.sid === id) showWelcome();
+    }
+  }
+
+  // Mobile: after a chat switch the sidebar slides over the transcript.
+  function hideForMobile() {
+    $("sidebar").classList.add("hidden");
+    if (window.innerWidth > 980) $("sidebar").classList.remove("hidden");
+    else $("btnShowSb").classList.remove("hidden");
   }
 
   function renderSessionHeaderLoading(id) {
@@ -366,25 +421,27 @@
     $("ctxUsageText").textContent = "";
   }
 
-  function subscribe(ids) { return rpc("sessions.subscribe", { ids }).catch(() => {}); }
+  function subscribe(ids) { return rpc("sessions.subscribe", { ids }).then(() => { for (const id of ids) S.subs.add(id); }).catch(() => {}); }
 
   // ---- Workspace git info (Codex Review panel + branch chip) -------------------
 
   async function refreshWorkspace() {
-    const cwd = S.info?.cwd || lastCwd();
-    if (!cwd) return;
+    const sid = S.sid;
+    if (!sid) return;
     try {
-      S.wsInfo = await rpc("workspace.info", { cwd });
-      if (S.wsInfo.git && S.wsInfo.branch) {
+      const info = await rpc("workspace.info", { sessionId: sid });
+      if (S.sid !== sid) return;
+      S.wsInfo = info;
+      if (info.git && info.branch) {
         $("chipBranch").classList.remove("hidden");
-        $("chipBranchLabel").textContent = S.wsInfo.branch;
+        $("chipBranchLabel").textContent = info.branch;
       } else {
         $("chipBranch").classList.add("hidden");
       }
       const diffBtn = $("btnDiffPill");
-      if (S.wsInfo.git && S.wsInfo.files.length > 0) {
+      if (info.git && info.files.length > 0) {
         diffBtn.classList.remove("hidden");
-        diffBtn.innerHTML = `<span class="plus">+${S.wsInfo.additions}</span> <span class="minus">-${S.wsInfo.deletions}</span>`;
+        diffBtn.innerHTML = `<span class="plus">+${info.additions}</span> <span class="minus">-${info.deletions}</span>`;
         $("btnGitCommit").classList.remove("hidden");
       } else {
         diffBtn.classList.add("hidden");
@@ -411,14 +468,28 @@
       case "agent":
         if (m.sessionId === S.sid) onAgentEvent(m.data || {});
         break;
-      case "agent.turn_end":
-        if (m.sessionId === S.sid) {
+      case "agent.turn_end": {
+        const sid = m.sessionId;
+        const started = S.turnStart.get(sid) || 0;
+        S.turnStart.delete(sid);
+        const failed = typeof m.reason === "string" && m.reason.startsWith("error");
+        if (sid === S.sid) {
           setTimeout(() => { refreshTranscript().then(refreshWorkspace); refreshStatus(); }, 150);
-          window.FoxEnv?.notify("fox-agent finished a turn", S.info?.title || "");
+        }
+        // Only a failure or a long turn deserves a desktop notification.
+        const long = started > 0 && Date.now() - started >= 10000;
+        if (failed || long) {
+          const title = failed
+            ? `fox-agent turn failed: ${m.reason}`
+            : "fox-agent finished a turn";
+          const row = S.sessions.find((x) => x.id === sid);
+          window.FoxEnv?.notify(title, row?.title || S.info?.title || "");
         }
         break;
+      }
       case "session.running": {
         const prev = S.runningBy.get(m.sessionId) || { running: false, queued: 0 };
+        if (m.running) S.turnStart.set(m.sessionId, Date.now());
         setSessionRunning(m.sessionId, !!m.running, typeof m.queued === "number" ? m.queued : prev.queued);
         if (m.sessionId === S.sid && !m.running) scheduleRefresh();
         syncSubscriptions();
@@ -434,7 +505,15 @@
         if (m.async && m.result) showCommandResult(m.result);
         break;
       case "ui.prompt":
-        if (!m.sessionId || m.sessionId === S.sid) openWizard(m.prompt);
+        if (!m.sessionId || m.sessionId === S.sid) {
+          openWizard(m.prompt);
+        } else {
+          // The prompt belongs to another chat: keep it for when the user
+          // opens that chat, and say so now instead of dropping it.
+          S.pendingPrompts[m.sessionId] = m.prompt;
+          const row = S.sessions.find((x) => x.id === m.sessionId);
+          toast(`Input needed in “${row?.title || m.sessionId}”`);
+        }
         break;
       case "shell.start":
         if (m.sessionId === S.sid) addNotice("$ " + m.cmd, "shell");
@@ -576,6 +655,14 @@
       case "retry":
         addNotice(`${ev.error || ""} (attempt ${ev.attempt}, retry in ${Math.round((ev.delay_ms || 0)/1000)}s)`, "retry");
         break;
+      case "child_tool": {
+        const mark = ev.done ? (ev.ok === false ? "✕" : "✓") : "…";
+        addNotice(`${ev.session || "subagent"} · subagent tool ${ev.name || "tool"} ${mark}`, "subagent");
+        break;
+      }
+      case "usage":
+        refreshStatus();
+        break;
       case "done":
         // Keep S.running until the daemon's session.running=false arrives (a
         // queued turn or steered continuation may start immediately after).
@@ -618,6 +705,8 @@
       c = { root, head, box, lbl, det, check, body, open: false, id: info.id, name: info.name, args: info.args || "", outText: "", outPre: null };
       S.cards.set(info.id, c);
       head.onclick = () => setActOpen(c, !c.open);
+      kbdClick(head, "button");
+      head.setAttribute("aria-expanded", "false");
     }
     c.name = info.name;
     c.args = info.args ?? c.args;
@@ -627,13 +716,11 @@
     c.lbl.textContent = sum.verb;
     c.det.textContent = sum.detail || shortStr(info.args || c.outText, 90);
 
-    const isEdit = info.name === "edit" || info.name === "write" || info.name === "patch";
     c.root.className = "act-row" + (info.running ? " run" : info.ok === false ? " err" : "");
     c.check.textContent = info.running ? "…" : info.ok === false ? "✕" : "✓";
 
     // Render body: inline diff preview for edit tools when diff/patch is in args, else args + output
     renderActBody(c, a, info.output);
-    void isEdit;
   }
 
   function renderActBody(c, a, output) {
@@ -728,7 +815,7 @@
     if (!S.sid) return;
     const sid = S.sid;
     try {
-      const data = await rpc("sessions.transcript", { id: sid, limit: 200 });
+      const data = await rpc("sessions.transcript", { id: sid, limit: 200, includeHidden: true });
       if (sid !== S.sid) return;
       S.oldestSeq = data.oldestSeq;
       S.hasMore = data.hasMore;
@@ -774,6 +861,7 @@
         rec.el.replaceWith(next);
         S.nodes.set(m.seq, { el: next, key, row: m });
         rec = S.nodes.get(m.seq);
+        next.classList.toggle("selected", S.selected.has(m.seq));
       } else if (!rec) {
         const node = buildMsgRow(m);
         rec = { el: node, key, row: m };
@@ -826,7 +914,7 @@
       const row = el("div", "deleted-row");
       row.appendChild(el("span", "", `[${m.seq}] hidden from context`));
       const b = el("button", "", "restore");
-      b.onclick = () => rpc("context.apply", { sessionId: S.sid, ops: [{ op: "restore", ids: [m.seq] }] });
+      b.onclick = () => contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "restore", ids: [m.seq] }] });
       row.appendChild(b);
       wrap.appendChild(row);
       return wrap;
@@ -836,9 +924,9 @@
       wrap.className = "mrow toolrow";
       const a = safeParse(m.toolArgs || "{}") || {};
       const sum = activitySummary(m.toolName || "tool", m.toolArgs || "", m.text);
-      const root = el("div", "act-row");
+      const root = el("div", "act-row" + (m.failed ? " err" : ""));
       const head = el("div", "act-head");
-      head.append(el("span", "act-box", toolGlyph(m.toolName)), el("span", "act-label", sum.verb), el("span", "act-detail-inline", sum.detail || toolNameAndFile(m)), el("span", "act-check", "✓"));
+      head.append(el("span", "act-box", toolGlyph(m.toolName)), el("span", "act-label", sum.verb), el("span", "act-detail-inline", sum.detail || m.toolName || ""), el("span", "act-check", m.failed ? "✕" : "✓"));
       const body = el("div", "act-body hidden");
       const oldStr = a.oldString ?? a.old_str;
       const newStr = a.newString ?? a.new_str;
@@ -846,6 +934,7 @@
       else if (m.toolArgs) body.appendChild(el("pre", "", prettyArgs(m.toolArgs)));
       body.appendChild(el("pre", "", m.text || "(empty)"));
       head.onclick = () => body.classList.toggle("hidden");
+      kbdClick(head, "button");
       root.append(head, body);
       wrap.appendChild(root);
       wrap.dataset.mseq = String(m.seq);
@@ -860,7 +949,23 @@
       return wrap;
     }
 
-    // Assistant: thinking? (stored think nodes appear as assistant text or separate; keep clean markdown)
+    // Stored reasoning row: a collapsed thought block, not a second answer.
+    if (m.role === "think") {
+      wrap.className = "mrow assistant";
+      const acc = el("div", "think-acc");
+      const btn = el("button", "think-btn", "Thought process ▸");
+      const txt = el("div", "think-txt hidden", m.text || "");
+      btn.onclick = () => {
+        const hidden = txt.classList.toggle("hidden");
+        btn.textContent = hidden ? "Thought process ▸" : "Thought process ▾";
+      };
+      acc.append(btn, txt);
+      wrap.appendChild(acc);
+      addHoverBar(wrap, m.seq, "assistant", m.text || "");
+      return wrap;
+    }
+
+    // Assistant
     const body = el("div", "md");
     body.innerHTML = md(m.text || "");
     wrap.appendChild(body);
@@ -872,8 +977,6 @@
     return wrap;
   }
 
-  function toolNameAndFile(m) { return m.toolName || ""; }
-
   function addMedia(wrap, media) {
     if (!media?.length) return;
     const grid = el("div", "media-row");
@@ -881,10 +984,16 @@
       if (mdia.ref && mdia.mimeType?.startsWith("image/")) {
         const img = el("img");
         const base = window.FoxTransport?.daemonHttpBase?.() || "";
-        const tok = window.FoxTransport?.token?.() || "";
-        img.src = `${base}/api/media/${S.sid}/${mdia.ref}${tok ? "?token=" + encodeURIComponent(tok) : ""}`;
+        // Auth rides the HttpOnly session cookie the WS upgrade sets — no
+        // `?token=` in the URL (it leaks via history/referrer/screenshots).
+        img.src = `${base}/api/media/${S.sid}/${mdia.ref}`;
         img.loading = "lazy";
         img.onclick = () => { $("lightboxImg").src = img.src; $("lightbox").classList.remove("hidden"); };
+        img.setAttribute("role", "button");
+        img.tabIndex = 0;
+        img.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); img.click(); }
+        });
         grid.appendChild(img);
       }
     }
@@ -895,6 +1004,9 @@
     const bar = el("div", "hover-bar");
     const chip = el("span", "seq-chip", `[${seq}]`);
     chip.title = "Click to select for context edits";
+    chip.setAttribute("role", "button");
+    chip.setAttribute("aria-label", `Select message ${seq} for context edits`);
+    kbdClick(chip, "button");
     chip.onclick = () => {
       if (S.selected.has(seq)) S.selected.delete(seq); else S.selected.add(seq);
       wrap.classList.toggle("selected", S.selected.has(seq));
@@ -907,7 +1019,7 @@
       bar.appendChild(b);
     };
     mk("Copy", () => { navigator.clipboard?.writeText(text || ""); toast("Copied"); });
-    mk("Hide", () => rpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [seq] }] }));
+    mk("Hide", () => contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [seq] }] }));
     if (role === "user" || role === "assistant") {
       mk("Edit", () => inlineEdit(wrap, seq, text));
       mk("Fork", async () => { const f = await rpc("sessions.fork", { id: S.sid, uptoSeq: seq }); openSession(f.id); });
@@ -924,12 +1036,22 @@
     ta.value = text || "";
     const row = el("div", "mbtn-row");
     const save = el("button", "mbtn primary", "Save edit");
-    save.onclick = () => rpc("context.apply", { sessionId: S.sid, ops: [{ op: "replace", id: seq, content: ta.value }] });
+    save.onclick = () => contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "replace", id: seq, content: ta.value }] });
     const cancel = el("button", "mbtn", "Cancel");
     cancel.onclick = () => c.remove();
     row.append(save, cancel);
     c.append(ta, row);
     wrap.appendChild(c);
+  }
+
+  // Shared error-aware wrapper for context surgery (a refused op must surface,
+  // not vanish into an unhandled rejection).
+  async function contextRpc(method, params) {
+    try {
+      const r = await rpc(method, params);
+      if (r && r.ok === false) toast(r.message || "context edit failed");
+      return r;
+    } catch (e) { toast(e.message); return null; }
   }
 
   function updateSelPill() {
@@ -942,20 +1064,23 @@
     updateSelPill();
   };
   $("selHide").onclick = async () => {
-    await rpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [...S.selected] }] });
+    await contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "delete", ids: [...S.selected] }] });
     $("selClear").onclick();
   };
   $("selRestore").onclick = async () => {
-    await rpc("context.apply", { sessionId: S.sid, ops: [{ op: "restore", ids: [...S.selected] }] });
+    await contextRpc("context.apply", { sessionId: S.sid, ops: [{ op: "restore", ids: [...S.selected] }] });
     $("selClear").onclick();
   };
-  $("selUndo").onclick = async () => { await rpc("context.undo", { sessionId: S.sid }); };
+  $("selUndo").onclick = async () => { await contextRpc("context.undo", { sessionId: S.sid }); };
 
   $("btnOlder").onclick = async () => {
     if (!S.sid || !S.oldestSeq) return;
+    const sid = S.sid;
+    const before = S.oldestSeq;
     const sc = $("scrollArea");
     const h = sc.scrollHeight;
-    const data = await rpc("sessions.transcript", { id: S.sid, before: S.oldestSeq, limit: 100 });
+    const data = await rpc("sessions.transcript", { id: sid, before, limit: 100, includeHidden: true });
+    if (sid !== S.sid) return;
     S.oldestSeq = data.oldestSeq;
     S.hasMore = data.hasMore;
     $("olderWrap").classList.toggle("hidden", !data.hasMore);
@@ -976,10 +1101,13 @@
   // ---- Status & running indicator ----------------------------------------------
 
   async function refreshStatus() {
-    if (!S.sid) return;
+    const sid = S.sid;
+    if (!sid) return;
     try {
-      const st = await rpc("status.get", { sessionId: S.sid });
-      S.running = st.running;
+      const st = await rpc("status.get", { sessionId: sid });
+      if (sid !== S.sid) return;
+      // The server's status is the authority on running state.
+      setSessionRunning(sid, !!st.running, currentRunState().queued || 0);
       S.steers = st.steers || [];
       updateRunningUI();
       renderSteers();
@@ -1023,11 +1151,16 @@
     const box = $("steerChips");
     box.innerHTML = "";
     S.steers.forEach((s) => {
-      const c = el("span", "steer-chip", "Steer: " + shortStr(s, 38));
-      c.title = "Click to withdraw";
+      const full = String(s ?? "");
+      const c = el("span", "steer-chip", "Steer: " + shortStr(full, 38));
+      c.title = full;
       c.onclick = async () => {
         const r = await rpc("turn.withdraw", { sessionId: S.sid });
-        if (r?.text) { $("input").value = r.text; autoGrow(); }
+        if (!r?.text) return;
+        // Do not clobber text the user is typing: append instead of replace.
+        if (!input.value) input.value = r.text;
+        else input.value = input.value + " " + r.text;
+        autoGrow();
       };
       box.appendChild(c);
     });
@@ -1058,6 +1191,15 @@
       const cmdText = text.trim();
       input.value = "";
       autoGrow();
+      // `/help`, `/version`, `/mcp`, `/plugin`, `/upgrade`, `/reload` answer
+      // without a session (and without a trailing argument). Do not mint a
+      // session just to print help on the welcome screen.
+      const word = cmdText.split(/\s+/)[0].toLowerCase();
+      const bare = !cmdText.split(/\s+/)[1];
+      if (!S.sid && bare && STATELESS_SLASH.has(word)) {
+        await executeSlash(cmdText, "");
+        return;
+      }
       if (!S.sid) await ensureSession();
       if (!S.sid) return;
       await executeSlash(cmdText);
@@ -1098,7 +1240,8 @@
         return;
       }
     }
-    insertPersisted({ seq: nextTempSeq(), role: "user", text: sendText });
+    const optimisticSeq = nextTempSeq();
+    insertPersisted({ seq: optimisticSeq, role: "user", text: sendText });
     try {
       const r = await rpc("turn.send", { sessionId: S.sid, text: sendText, attachments: atts });
       if (r.queued > 0) toast("Queued behind current turn");
@@ -1108,6 +1251,10 @@
         refreshStatus();
       }
     } catch (e) {
+      // The optimistic bubble was never accepted by the server — take it back
+      // out instead of leaving a message the transcript will not have.
+      const rec = S.nodes.get(optimisticSeq);
+      if (rec) { rec.el.remove(); S.nodes.delete(optimisticSeq); }
       toast(e.message);
       input.value = sendText;
       autoGrow();
@@ -1123,8 +1270,10 @@
     const cwd = S.info?.cwd || undefined;
     const r = await rpc("sessions.create", cwd ? { cwd } : {});
     S.sid = r.id;
-    await loadSessions();
-    subscribe([r.id]);
+    // subscribe() records the id in S.subs (the bookkeeping syncSubscriptions
+    // uses) — adding the id to S.subs separately caused the old bug.
+    await Promise.all([loadSessions(), subscribe([r.id])]);
+    syncSubscriptions();
     try {
       const d = await rpc("sessions.get", { id: r.id, limit: 20 });
       S.info = d.info;
@@ -1132,20 +1281,24 @@
     } catch {}
   }
 
-  async function executeSlash(cmdText) {
+  async function executeSlash(cmdText, sessionId) {
     try {
-      const res = await rpc("command.run", { sessionId: S.sid, input: cmdText });
+      const sid = sessionId === undefined ? S.sid : sessionId;
+      const res = await rpc("command.run", { sessionId: sid, input: cmdText });
       showCommandResult(res);
     } catch (e) { toast(e.message); }
   }
 
   function showCommandResult(res) {
     if (!res) return;
+    if (res.refused) { toast(res.output || "refused"); return; }
+    if (res.exit) { toast(res.output || "applies to the terminal only"); return; }
     if (res.picker === "models") return openModelPicker();
     if (res.picker === "themes") return openAppearanceModal();
     if (res.picker === "sessions") return openSearchModal();
     if (res.theme) {
-      // Map built-in or TUI theme name onto UI palette
+      // Map built-in or TUI theme name onto UI palette (the gateway UI keeps its
+      // own palette; this maps a /theme result back onto it).
       const map = { light: "light", default: "dark", mono: "dark", dracula: "charcoal", nord: "charcoal", everforest: "dark" };
       setUITheme(map[res.theme] || "dark");
       toast(`Theme: ${res.theme}`);
@@ -1251,22 +1404,38 @@
   async function updateComposerPopups() {
     const v = input.value;
     const caret = input.selectionStart;
+    const sid = S.sid;
     const m = /(?:^|\s)@([^\s]*)$/.exec(v.slice(0, caret));
     if (m && !v.startsWith("/")) {
-      S.mentionRange = { start: caret - m[1].length - 1, end: caret };
+      const seq = ++S.mentionSeq;
+      const range = { start: caret - m[1].length - 1, end: caret };
       try {
-        S.mentionItems = await rpc("files.at", { cwd: S.info?.cwd || lastCwd() || "", query: m[1] });
+        const items = await rpc("files.at", { sessionId: sid, query: m[1] });
+        // A slower response for older input must not clobber the current menu.
+        if (seq !== S.mentionSeq || S.sid !== sid) return;
+        S.mentionRange = range;
+        S.mentionItems = items;
         S.mentionSel = 0;
         renderMentionMenu();
-      } catch { $("mentionMenu").classList.add("hidden"); }
-    } else $("mentionMenu").classList.add("hidden");
+      } catch {
+        if (seq === S.mentionSeq) $("mentionMenu").classList.add("hidden");
+      }
+    } else {
+      S.mentionSeq++;
+      $("mentionMenu").classList.add("hidden");
+    }
 
-    if (!v.startsWith("/") || /\n/.test(v)) { $("slashMenu").classList.add("hidden"); return; }
+    if (!v.startsWith("/") || /\n/.test(v)) { S.slashSeq++; $("slashMenu").classList.add("hidden"); return; }
+    const seq = ++S.slashSeq;
     try {
-      S.slashItems = (await rpc("command.complete", { line: v })).slice(0, 40);
+      const items = (await rpc("command.complete", { line: v })).slice(0, 40);
+      if (seq !== S.slashSeq) return;
+      S.slashItems = items;
       S.slashSel = 0;
       renderSlashMenu();
-    } catch { $("slashMenu").classList.add("hidden"); }
+    } catch {
+      if (seq === S.slashSeq) $("slashMenu").classList.add("hidden");
+    }
   }
 
   function renderSlashMenu() {
@@ -1392,16 +1561,11 @@
       t.onclick = () => {
         setUITheme(key);
         closeModal();
-        // Also persist TUI theme mapping best-effort
-        if (S.sid) {
-          const tuiName = key === "light" ? "light" : "default";
-          rpc("command.run", { sessionId: S.sid, input: `/theme ${tuiName}` }).catch(() => {});
-        }
       };
       grid.appendChild(t);
     }
     card.appendChild(grid);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
   }
 
   // ---- Search / all sessions modal ----------------------------------------------
@@ -1412,7 +1576,7 @@
       id: s.id,
       label: s.title || "Untitled chat",
       group: s.cwd,
-      sub: `${s.model} · ${relTime(s.updatedAt)} ago`,
+      sub: `${s.model || ""} · ${relTime(s.updatedAt)} ago`,
       badge: s.id === S.sid ? "Open" : undefined,
     }));
     openPickerModal({
@@ -1421,6 +1585,18 @@
       placeholder: "Search by title, project, or model…",
       items,
       groupBy: true,
+      // Empty query = the local list; a query goes to the server's search.
+      remoteFilter: async (q) => {
+        if (!q.trim()) return items;
+        const rows = await rpc("sessions.search", { q, limit: 50 });
+        return rows.map((s) => ({
+          id: s.id,
+          label: s.title || "Untitled chat",
+          group: s.cwd,
+          sub: `${s.model || ""} · ${relTime(s.updatedAt)} ago`,
+          badge: s.id === S.sid ? "Open" : undefined,
+        }));
+      },
       footerLeft: "Enter open · Esc close",
       footerButtons: [{ label: "+ New chat", onClick: () => { closeModal(); createNewChat(); } }],
       onPick: (it) => openSession(it.id),
@@ -1462,7 +1638,7 @@
     }
     foot.appendChild(rowB);
     card.appendChild(foot);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
 
     function filter() {
       const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1497,7 +1673,7 @@
           for (const t of it.tags.slice(0, 3)) r.appendChild(el("span", "badge", t));
         }
         r.onmouseenter = () => { st.sel = i; highlight(); };
-        r.onclick = () => choose(st.sel);
+        r.onclick = () => { st.sel = i; highlight(); choose(i); };
         list.appendChild(r);
       });
       if (!st.shown.length) list.appendChild(el("div", "empty-note", opts.onCustom ? `Press Enter to use "${st.q}"` : "No matches"));
@@ -1624,7 +1800,7 @@
     row.append(cancel, ok);
     f.appendChild(row);
     card.appendChild(f);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); submit(); }
       else if (e.key === "Escape") { e.preventDefault(); cancelWizard(); }
@@ -1666,7 +1842,7 @@
       if (e.key === "Enter") { e.preventDefault(); closeModal(); onOk(inp.value); }
       else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
     });
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     setTimeout(() => { inp.focus(); inp.select(); }, 20);
   }
 
@@ -1684,21 +1860,57 @@
     row.append(no, yes);
     f.append(el("span", "", ""), row);
     card.append(h, p, f);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     yes.focus();
   }
 
   $("modalRoot").addEventListener("mousedown", (e) => {
     if (e.target === $("modalRoot")) closeModal();
   });
+
+  // ---- Dialog focus: remember where we came from, move focus in, trap Tab. --
+  let modalReturnFocus = null;
+  function showModal() {
+    const root = $("modalRoot");
+    if (root.classList.contains("hidden")) {
+      modalReturnFocus = document.activeElement;
+      root.classList.remove("hidden");
+      // Wait a tick for the card content to exist, then focus the first field.
+      requestAnimationFrame(() => {
+        const card = $("modalCard");
+        const first = card.querySelector("input, textarea, button, [tabindex]:not([tabindex='-1']), a[href]");
+        (first || card).focus();
+      });
+    }
+  }
   function closeModal(skipCancel) {
     const fn = S.modalCancelFn;
+    const cleanup = S.modalCleanup;
     S.modalCancelFn = null;
+    S.modalCleanup = null;
     if (!skipCancel && fn) { try { fn(); } catch {} }
+    if (cleanup) { try { cleanup(); } catch {} }
     S.modal = null;
     S.picker = null;
+    $("modalCard").style.width = "";
     $("modalRoot").classList.add("hidden");
+    const back = modalReturnFocus;
+    modalReturnFocus = null;
+    if (back && typeof back.focus === "function") { try { back.focus(); } catch {} }
   }
+  $("modalRoot").addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const card = $("modalCard");
+    const f = [...card.querySelectorAll("input, textarea, button, [tabindex]:not([tabindex='-1']), a[href], select")]
+      .filter((n) => !n.disabled && n.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === card)) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault(); first.focus();
+    }
+  });
 
   // ---- Right side panel: Codex Review (Changes diff) + Files + Activity ----------
 
@@ -1718,8 +1930,26 @@
   $("btnGitCommit").onclick = () => openPanel("changes");
   $("chipBranch").onclick = () => openPanel("changes");
 
+  // Re-entrancy guard: renderPanel's "changes" tab refreshes the workspace,
+  // and refreshWorkspace re-renders the changes panel when it is open. Without
+  // this they call each other forever (an infinite RPC loop while the panel
+  // is open).
   async function renderPanel() {
-    if (!S.panelOpen) return;
+    if (!S.panelOpen || S.panelRendering) return;
+    S.panelRendering = true;
+    try {
+      await renderPanelBody();
+    } catch (e) {
+      // A failing panel section must show why, not blank the panel body.
+      const body = $("panelContent");
+      if (body) body.appendChild(el("div", "empty-note", `panel error: ${e?.message || e}`));
+    } finally {
+      S.panelRendering = false;
+    }
+  }
+
+  async function renderPanelBody() {
+    const sid = S.sid;
     const tabs = $("panelTabs");
     tabs.innerHTML = "";
     const g = el("div", "ptab-group");
@@ -1738,6 +1968,7 @@
     body.innerHTML = "";
     if (S.panelTab === "changes") {
       await refreshWorkspace();
+      if (S.sid !== sid) return;
       const w = S.wsInfo;
       if (!w || !w.git) {
         body.appendChild(el("div", "empty-note", "This workspace is not a git repository (or cwd is not set)."));
@@ -1770,7 +2001,7 @@
           if (!open && !loaded) {
             loaded = true;
             try {
-              const d = await rpc("workspace.diff", { cwd: w.repoRoot || S.info.cwd, path: f.path });
+              const d = await rpc("workspace.diff", { sessionId: sid, path: f.path });
               diffWrap.innerHTML = "";
               if (d.diff) diffWrap.appendChild(makeUnifiedDiffLines(d.diff));
               else diffWrap.appendChild(el("div", "empty-note", "(untracked binary or empty file)"));
@@ -1783,10 +2014,14 @@
         body.appendChild(fc);
       }
     } else if (S.panelTab === "files") {
-      const cwd = S.info?.cwd || lastCwd();
-      await renderFileTree(body, cwd, "", 0);
+      const subCwd = S.info?.cwd || lastCwd();
+      await renderFileTree(body, subCwd, "", 0);
     } else if (S.panelTab === "activity") {
-      const st = await rpc("status.get", { sessionId: S.sid });
+      // No session yet (welcome screen): say so instead of calling status.get
+      // with a null session id.
+      if (!sid) { body.appendChild(el("div", "empty-note", "No chat selected.")); return; }
+      const st = await rpc("status.get", { sessionId: sid });
+      if (S.sid !== sid) return;
       const u = st.usage || {};
       const kv = [
         ["Model", `${u.model || ""} (${u.provider || ""})`],
@@ -1795,6 +2030,7 @@
         ["Cached input", `${u.cached || 0}`],
         ["Working directory", S.info?.cwd || ""],
         ["Turn status", st.running ? "Running" : "Idle"],
+        ["Context edits", `${st.opsCount || 0} ops · ${st.hiddenCount || 0} hidden`],
       ];
       for (const [k, v] of kv) {
         const r = el("div", "kv-row");
@@ -1803,7 +2039,8 @@
       }
       const opsTitle = el("div", "mcard-group", "Context operations (/undo, /redo)");
       body.appendChild(opsTitle);
-      const ops = await rpc("context.ops", { sessionId: S.sid });
+      const ops = await rpc("context.ops", { sessionId: sid });
+      if (S.sid !== sid) return;
       if (!ops.length) body.appendChild(el("div", "empty-note", "No context edits yet."));
       else {
         for (const o of ops.slice(-30).reverse()) {
@@ -1813,8 +2050,8 @@
         }
       }
       const btnRow = el("div", "mbtn-row"); btnRow.style.cssText = "padding:14px 16px";
-      const undoB = el("button", "mbtn", "Undo context edit"); undoB.onclick = () => rpc("context.undo", { sessionId: S.sid }).then(refreshTranscript);
-      const redoB = el("button", "mbtn", "Redo"); redoB.onclick = () => rpc("context.redo", { sessionId: S.sid }).then(refreshTranscript);
+      const undoB = el("button", "mbtn", "Undo context edit"); undoB.onclick = () => contextRpc("context.undo", { sessionId: S.sid }).then(refreshTranscript);
+      const redoB = el("button", "mbtn", "Redo"); redoB.onclick = () => contextRpc("context.redo", { sessionId: S.sid }).then(refreshTranscript);
       btnRow.append(undoB, redoB);
       body.appendChild(btnRow);
 
@@ -1836,19 +2073,27 @@
   async function renderFileTree(container, cwd, subdir, depth) {
     if (depth > 2) return;
     let entries = [];
-    try { entries = await rpc("workspace.tree", { cwd, subdir }); } catch { return; }
+    try { entries = await rpc("workspace.tree", { sessionId: S.sid, subdir }); } catch { return; }
     for (const e of entries) {
       const row = el("div", "mopt");
       row.style.cssText = `padding-left:${16 + depth * 16}px`;
-      row.appendChild(el("span", "", e.dir ? "📁" : "·"));
+      row.appendChild(el("span", "", e.dir ? "▸" : "·"));
       row.appendChild(el("span", "mopt-label", e.name));
       if (e.dir) {
         const children = el("div");
+        children.classList.add("hidden");
         let expanded = false;
+        let loading = false;
         row.onclick = async () => {
+          const was = expanded;
           expanded = !expanded;
-          if (expanded && !children.children.length) await renderFileTree(children, cwd, e.path, depth + 1);
           children.classList.toggle("hidden", !expanded);
+          row.firstChild.textContent = expanded ? "▾" : "▸";
+          // Toggle first, then load once — a double-tap must not fire two loads.
+          if (expanded && !was && !children.children.length && !loading) {
+            loading = true;
+            try { await renderFileTree(children, cwd, e.path, depth + 1); } catch {} finally { loading = false; }
+          }
         };
         container.appendChild(row);
         container.appendChild(children);
@@ -1872,7 +2117,6 @@
       if (S.panelOpen && S.panelTab === "plugins") renderPanel();
     } catch {}
   }
-  loadPlugins();
 
   async function renderPluginsPanel(body) {
     if (!S.plugins?.length) { body.appendChild(el("div", "empty-note", "No plugins contribute gateway panels or methods.")); return; }
@@ -1910,28 +2154,37 @@
     card.innerHTML = "";
     const h = el("div", "mcard-head");
     h.appendChild(el("div", "mcard-title", panel.title));
-    const closeB = el("button", "mbtn", "Close"); closeB.onclick = () => { card.style.width = ""; closeModal(); };
+    const closeB = el("button", "mbtn", "Close"); closeB.onclick = () => closeModal();
     h.appendChild(closeB);
     const iframe = document.createElement("iframe");
     iframe.style.cssText = "width:100%;height:65vh;border:0;background:#fff";
-    iframe.src = panel.url + (window.FoxTransport.token() ? "?token=" + encodeURIComponent(window.FoxTransport.token()) : "");
     iframe.sandbox = "allow-scripts allow-forms";
-    card.append(h, iframe);
-    $("modalRoot").classList.remove("hidden");
-    // MessagePort bridge (same contract as plugin docs)
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = async (ev) => {
+    // MessagePort bridge (same contract as plugin docs). The channel is rebuilt
+    // on every load — a port handed to a previous document is dead.
+    let port1 = null;
+    let port2 = null;
+    const bridge = async (ev) => {
       const d = ev.data;
       if (!d || d.type !== "fox.rpc") return;
       try {
         const res = await rpc("plugins.call", { plugin: pluginName, method: d.method, params: d.params, sessionId: S.sid });
-        port1.postMessage({ type: "fox.reply", id: d.id, result: res });
-      } catch (e) { port1.postMessage({ type: "fox.reply", id: d.id, error: e.message }); }
+        port1?.postMessage({ type: "fox.reply", id: d.id, result: res });
+      } catch (e) { port1?.postMessage({ type: "fox.reply", id: d.id, error: e.message }); }
     };
-    port1.start();
+    // Attach the load listener BEFORE the iframe can fire it.
     iframe.addEventListener("load", () => {
+      if (port1) { try { port1.close(); } catch {} port1 = null; }
+      const { port1: p1, port2: p2 } = new MessageChannel();
+      port1 = p1; port2 = p2;
+      port1.onmessage = bridge;
+      port1.start();
       iframe.contentWindow?.postMessage({ type: "fox.hello", plugin: pluginName, model: S.info?.model || "" }, "*", [port2]);
     });
+    // Same-origin iframe: the session cookie authorizes /plugin/* — no token in the URL.
+    iframe.src = panel.url;
+    card.append(h, iframe);
+    showModal();
+    S.modalCleanup = () => { if (port1) { try { port1.close(); } catch {} port1 = null; } };
   }
 
   // ---- Top-level buttons & shortcuts ----------------------------------------------
@@ -1989,8 +2242,8 @@
       else if (k === "m") { e.preventDefault(); openModelPicker(); }
       else if (k === "b") {
         e.preventDefault();
-        if (document.documentElement.dataset.theme !== "light" && window.innerWidth <= 980) return;
         $("sidebar").classList.toggle("hidden");
+
         $("btnShowSb").classList.toggle("hidden", !$("sidebar").classList.contains("hidden"));
       } else if (k === "n") { e.preventDefault(); createNewChat(); }
     }
@@ -2013,9 +2266,6 @@
   }
 
   // Connect transport & show initial new-chat screen once linked
-  async function loadCommands() {
-    try { S.commands = await rpc("command.list"); } catch {}
-  }
   showWelcome();
   if (transport.open) refreshAllOnConnect();
   else {

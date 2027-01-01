@@ -98,7 +98,7 @@ globally.
 | `[mcpServers.<name>]` | —        | MCP servers to spawn; their tools join the registry                                                                                           |
 | `mcpSharedPool`       | `true`   | Share one long-lived MCP pool across turns instead of re-spawning servers per turn                                                            |
 | `[lsp.<name>]`        | —        | Extra language servers beyond the three built in                                                                                              |
-| `[gateway]`           | —        | Web UI hosted inside the owner daemon: `port`, `hostname`, `autoStart`, `authToken`, `uiDir`. **Global config only** — a project file cannot bind a socket (see [CLI › Gateway](../reference/cli.md#gateway-gateway)) |
+| `[gateway]`           | —        | Web UI hosted inside the owner daemon: `port`, `hostname`, `autoStart`, `authToken`, `noAuth`, `uiDir`. Auth is on by default (persisted `gateway-token`); `noAuth = true` opts out (loopback only). **Global config only** — a project file cannot bind a socket (see [CLI › Gateway](../reference/cli.md#gateway-gateway)) |
 
 ### Extensions
 

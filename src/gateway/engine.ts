@@ -13,7 +13,7 @@
  *    controller) and session model overrides come from the session row.
  */
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   allOps,
@@ -33,16 +33,18 @@ import {
 } from "../store/db.ts";
 import { projectView } from "../context/view.ts";
 import { getTodos, type TodoItem } from "../plugins/bundled/todo.ts";
-import { viewTokenEstimate } from "../context/render.ts";
 import { modelBudget } from "../context/budget.ts";
+import { sessionContextTokens } from "../context/budget.ts";
+import { MAX_ATTACH_BYTES } from "../core/media.ts";
 import { expandMentions } from "../core/mentions.ts";
 import { childEnv } from "../core/childenv.ts";
 import { shellPath } from "../core/shell.ts";
-import { endpointModels } from "../providers/endpointmodels.ts";
+import { endpointModels, ensureEndpointModels } from "../providers/endpointmodels.ts";
 import { providerPresets } from "../providers/modelsdev.ts";
 import type { MediaPart } from "../providers/types.ts";
 import type { Config } from "../core/config.ts";
-import { effectiveConfigPath, resolveProfile } from "../core/config.ts";
+import { effectiveConfigPath, loadConfig, resolveProfile } from "../core/config.ts";
+import { isTrusted } from "../core/trust.ts";
 import {
   allCommandSpecs,
   applySessionModel,
@@ -61,6 +63,36 @@ import { killTree } from "../tools/exec.ts";
 import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
 import { transcriptPage, type TranscriptPage } from "./transcript.ts";
+
+/** Cap a `!cmd`'s piped stdout/stderr so one runaway command cannot flood every
+ *  connected browser with a single giant frame (keeps the head, truncates). */
+const SHELL_OUTPUT_CAP = 200_000;
+async function readCapped(stream: ReadableStream<Uint8Array> | null): Promise<string> {
+  if (!stream) return "";
+  const reader = stream.getReader();
+  const dec = new TextDecoder();
+  let out = "";
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (truncated) continue; // drain so the child never blocks on a full pipe
+      out += dec.decode(value, { stream: true });
+      if (out.length > SHELL_OUTPUT_CAP) {
+        out = out.slice(0, SHELL_OUTPUT_CAP);
+        truncated = true;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  out += dec.decode();
+  return truncated ? out + "\n… (output truncated)" : out;
+}
+
+/** Commands that never touch a session — runnable with `sessionId: ""`. */
+const STATELESS_COMMANDS = new Set(["/help", "/version", "/plugin", "/mcp", "/upgrade", "/reload"]);
 
 export interface SessionSummary {
   id: string;
@@ -99,6 +131,7 @@ export interface CommandReply {
   exit?: boolean;
   storeChanged?: boolean;
   busy?: boolean;
+  refused?: boolean;
 }
 
 export interface EngineHooks {
@@ -120,6 +153,8 @@ export class GatewayEngine {
   private promptByToolKey = new Map<string, { clientId: number; resolve: (v: unknown) => void }>();
   private attached = new Map<string, () => void>();
   private watchCount = new Map<string, number>();
+  /** Session -> pids of in-flight `!cmd` shells, so abort() can kill them. */
+  private shells = new Map<string, Set<number>>();
 
   constructor(
     readonly bridge: GatewayBridge,
@@ -145,6 +180,9 @@ export class GatewayEngine {
   }
 
   unwatch(sessionId: string): void {
+    // An unwatch for a session this engine never watched must not remove a
+    // listener it does not own nor detach a host another path installed.
+    if (!this.watchCount.has(sessionId)) return;
     const n = (this.watchCount.get(sessionId) ?? 1) - 1;
     if (n > 0) {
       this.watchCount.set(sessionId, n);
@@ -162,6 +200,16 @@ export class GatewayEngine {
     this.attached.delete(sessionId);
   }
 
+  /** Drop all watch/bookkeeping state (server stop / restart). */
+  reset(): void {
+    for (const sid of [...this.watchCount.keys()]) {
+      const n = this.watchCount.get(sid) ?? 1;
+      for (let i = 0; i < n; i++) this.unwatch(sid);
+    }
+    for (const id of [...this.prompts.keys()]) this.cancelPrompt(id);
+    this.watchCount.clear();
+  }
+
   // ---- session & model resolution ----------------------------------------
 
   private baseConfig(): Config {
@@ -170,14 +218,30 @@ export class GatewayEngine {
 
   /** Provider + HarnessState for one session, reading its stored model override. */
   stateFor(sessionId: string): HarnessState {
-    const cfg = this.baseConfig();
+    const base = this.baseConfig();
     const s = getSession(sessionId);
     const cwd = s?.cwd ?? process.cwd();
+    // Project config: a repo's safe keys (model, maxSteps, caps…) apply to a
+    // gateway turn exactly as they do to a TUI turn in the same directory.
+    // Untrusted dirs only get the safe subset, same as the TUI.
+    let cfg = {
+      ...base,
+      projectInstructions: this.bridge.config.configFor(cwd).projectInstructions,
+    };
+    try {
+      cfg = loadConfig({
+        cwd,
+        trusted: isTrusted(cwd),
+        ...(effectiveConfigPath() ? { configPath: effectiveConfigPath() } : {}),
+      });
+    } catch {
+      // a broken/unreadable project file must not kill the session's config
+    }
     const state: HarnessState = {
       sessionId,
       cwd,
       provider: { ...this.bridge.config.current().provider },
-      config: { ...cfg, projectInstructions: this.bridge.config.configFor(cwd).projectInstructions },
+      config: cfg,
       configPath: effectiveConfigPath(),
       interactive: true,
     };
@@ -343,8 +407,36 @@ export class GatewayEngine {
     }));
   }
 
+  /** Substring search over id/title/cwd/model/preview (same text the CLI picker searches). */
+  searchSessions(q: string, limit = 50): SessionSummary[] {
+    const needle = q.trim().toLowerCase();
+    const all = this.sessions(Math.min(2000, Math.max(limit, 200)));
+    if (!needle) return all.slice(0, limit);
+    return all
+      .filter((s) =>
+        `${s.id} ${s.title ?? ""} ${s.cwd} ${s.model} ${s.preview ?? ""}`
+          .toLowerCase()
+          .includes(needle),
+      )
+      .slice(0, limit);
+  }
+
+  /** The session's cwd, or null for an unknown id — workspace reads trust this, not the client. */
+  sessionCwd(id: string): string | null {
+    return getSession(id)?.cwd ?? null;
+  }
+
   createSession(cwd?: string): { id: string } {
-    const dir = cwd && cwd.trim() ? cwd.trim() : process.cwd();
+    const want = cwd && cwd.trim() ? cwd.trim() : process.cwd();
+    let dir = want;
+    try {
+      // Exists and is a directory; otherwise fall back to the daemon's cwd
+      // rather than minting a session pointed at `/etc` or a missing path.
+      const st = statSync(want);
+      if (!st.isDirectory()) dir = process.cwd();
+    } catch {
+      dir = process.cwd();
+    }
     const seed = lastUsedModel() ?? {
       model: this.baseConfig().model,
       provider: this.baseConfig().provider,
@@ -368,7 +460,16 @@ export class GatewayEngine {
   deleteSession(id: string): { ok: boolean } {
     if (this.bridge.owner.turnRunning(id))
       throw new Error("cannot delete a session while a turn is running on it");
+    if (this.bridge.owner.hasPending(id))
+      throw new Error("cannot delete a session with a queued turn");
+    // Drop everything this engine holds for the session before deleting it:
+    // watch refs, the installed host, open prompts.
+    for (const [pid, sid] of [...this.promptSessions]) {
+      if (sid === id) this.cancelPrompt(pid);
+    }
+    for (let n = this.watchCount.get(id) ?? 0; n > 0; n--) this.unwatch(id);
     const ok = deleteSession(id);
+    void fireSessionEnd(id, "delete").catch(() => {});
     this.hooks.push(undefined, { event: "sessions.changed" });
     return { ok };
   }
@@ -398,6 +499,7 @@ export class GatewayEngine {
   }
 
   usage(id: string): UsageInfo {
+    if (!getSession(id)) throw new Error("no such session");
     const st = this.stateFor(id);
     const u = sessionUsage(id);
     const last = lastPromptTokens(id);
@@ -406,7 +508,7 @@ export class GatewayEngine {
     return {
       ...u,
       last,
-      contextTokens: last || viewTokenEstimate(projectView(id)),
+      contextTokens: sessionContextTokens(id),
       window: budget.contextWindow,
       ratio: budget.contextWindow > 0 ? (last || 0) / budget.contextWindow : 0,
       model: st.provider.model,
@@ -417,6 +519,7 @@ export class GatewayEngine {
   }
 
   statusBar(id: string): Record<string, unknown> {
+    if (!getSession(id)) return { running: false, steers: [], usage: null, todos: [], opsCount: 0, hiddenCount: 0 };
     return {
       running: this.bridge.owner.turnRunning(id),
       steers: this.bridge.owner.peekSteer(id),
@@ -428,6 +531,7 @@ export class GatewayEngine {
   }
 
   todos(id: string): TodoItem[] {
+    if (!getSession(id)) return [];
     return getTodos(id) ?? [];
   }
 
@@ -440,6 +544,17 @@ export class GatewayEngine {
   }): Record<string, unknown> {
     const { sessionId, text } = args;
     const raw = text;
+    if (!getSession(sessionId)) throw new Error("no such session");
+    // Base64 inflates ~4/3: cap the whole attachment set like a mention does.
+    let attBytes = 0;
+    for (const a of args.attachments ?? []) {
+      if (!a || !a.data || !a.mimeType) continue;
+      attBytes += Math.floor((String(a.data).length * 3) / 4);
+      if (attBytes > MAX_ATTACH_BYTES)
+        throw new Error(
+          `attachments are too large — the cap is ${MAX_ATTACH_BYTES / 1e6}MB per message`,
+        );
+    }
     const attachments: MediaPart[] = (args.attachments ?? [])
       .filter((a) => a.data && a.mimeType)
       .map((a) => ({ mimeType: a.mimeType, data: a.data, ...(a.filename ? { filename: a.filename } : {}) }));
@@ -460,7 +575,9 @@ export class GatewayEngine {
     // sends plain text as a normal turn via the shared queue (serialized per
     // session by the daemon) unless `steer` is requested explicitly.
     const st = this.stateFor(sessionId);
-    const men = expandMentions(raw, st.cwd, st.provider.model);
+    // Confined: a browser client must not inline files outside the session cwd
+    // via `@/etc/passwd` or `@../../secret`.
+    const men = expandMentions(raw, st.cwd, st.provider.model, { confine: true });
     if (men.error) throw new Error(men.error);
     const media: MediaPart[] = [...men.media, ...attachments];
     const files = [...(men.files ?? [])];
@@ -507,6 +624,9 @@ export class GatewayEngine {
     for (const [id, sid] of [...this.promptSessions]) {
       if (sid === sessionId) this.cancelPrompt(id);
     }
+    // `!cmd` shells belong to the session too: an abort must not leave them running.
+    for (const pid of this.shells.get(sessionId) ?? []) killTree(pid);
+    this.shells.delete(sessionId);
     return { ok };
   }
 
@@ -525,9 +645,36 @@ export class GatewayEngine {
       | { op: "delete"; ids: number[]; summary?: string }
       | { op: "restore"; ids: number[] }
       | { op: "replace"; id: number; content: string }
+      | { op: "search"; pattern: string; role?: string; limit?: number }
+      | { op: "delete_by_query"; pattern: string; role?: string; all?: boolean }
     )[],
-  ): { ok: boolean; applied: number; message: string } {
+  ): { ok: boolean; applied: number; message: string; hits?: { seq: number; role: string; snippet: string }[] } {
+    if (!getSession(sessionId)) throw new Error("no such session");
     const viewOps: ViewOp[] = [];
+    const hits: { seq: number; role: string; snippet: string }[] = [];
+    // Same semantics as the `ctx` tool's search (visible nodes, snippet window).
+    const search = (pattern: string, role?: string, limit = 30) => {
+      let re: RegExp;
+      try {
+        re = new RegExp(pattern);
+      } catch (e) {
+        throw new Error(`bad pattern: ${(e as Error).message}`, { cause: e });
+      }
+      const out: { seq: number; role: string; snippet: string }[] = [];
+      let total = 0;
+      for (const n of projectView(sessionId).filter((x) => !x.deleted)) {
+        if (role && n.msg.role !== role) continue;
+        const line = n.content.replace(/\s+/g, " ").trim();
+        const at = line.search(re);
+        if (at < 0) continue;
+        total++;
+        if (out.length >= limit) continue;
+        const from = Math.max(0, at - 60);
+        const slice = line.slice(from, from + 120);
+        out.push({ seq: n.msg.seq, role: n.msg.role, snippet: `${from > 0 ? "…" : ""}${slice}${from + 120 < line.length ? "…" : ""}` });
+      }
+      return { out, total };
+    };
     for (const o of ops) {
       if (o.op === "delete" && o.ids.length)
         viewOps.push({ kind: "delete", ids: o.ids, ...(o.summary ? { summary: o.summary } : {}) });
@@ -535,26 +682,40 @@ export class GatewayEngine {
         viewOps.push({ kind: "restore", ids: o.ids });
       else if (o.op === "replace")
         viewOps.push({ kind: "replace", id: o.id, content: o.content });
+      else if (o.op === "search")
+        hits.push(...search(o.pattern, o.role, o.limit ?? 30).out);
+      else if (o.op === "delete_by_query") {
+        const { out, total } = search(o.pattern, o.role, Number.POSITIVE_INFINITY);
+        if (!total) throw new Error(`delete_by_query matched nothing for ${JSON.stringify(o.pattern)}`);
+        const visible = projectView(sessionId).filter((x) => !x.deleted).length;
+        if (total >= visible && !o.all)
+          throw new Error(`delete_by_query matches everything visible (${visible} nodes) — pass all:true to confirm`);
+        viewOps.push({ kind: "delete", ids: out.map((h) => h.seq) });
+      }
     }
-    if (!viewOps.length) return { ok: false, applied: 0, message: "no operations" };
+    if (!viewOps.length)
+      return hits.length ? { ok: true, applied: 0, message: `${hits.length} match(es)`, hits } : { ok: false, applied: 0, message: "no operations" };
     applyViewOps(sessionId, viewOps, "gateway context edit");
     this.notifyStoreChanged(sessionId, `applied ${viewOps.length} context op(s)`);
-    return { ok: true, applied: viewOps.length, message: `applied ${viewOps.length} context op(s)` };
+    return { ok: true, applied: viewOps.length, message: `applied ${viewOps.length} context op(s)`, ...(hits.length ? { hits } : {}) };
   }
 
   undoContext(sessionId: string): { label: string | null } {
+    if (!getSession(sessionId)) throw new Error("no such session");
     const label = undoOp(sessionId);
     if (label) this.notifyStoreChanged(sessionId, `undid: ${label}`);
     return { label };
   }
 
   redoContext(sessionId: string): { label: string | null } {
+    if (!getSession(sessionId)) throw new Error("no such session");
     const label = redoOp(sessionId);
     if (label) this.notifyStoreChanged(sessionId, `redid: ${label}`);
     return { label };
   }
 
   nodeOps(sessionId: string): { seq: number; kind: string; payload: unknown }[] {
+    if (!getSession(sessionId)) return [];
     return allOps(sessionId).map((o) => ({
       seq: o.seq,
       kind: o.kind,
@@ -577,6 +738,7 @@ export class GatewayEngine {
   private async runShell(sessionId: string, cmd: string): Promise<void> {
     const st = this.stateFor(sessionId);
     this.hooks.push(sessionId, { event: "shell.start", sessionId, cmd });
+    let pid = 0;
     try {
       const proc = Bun.spawn([shellPath(), "-c", cmd], {
         cwd: st.cwd,
@@ -586,6 +748,10 @@ export class GatewayEngine {
         detached: true,
         env: childEnv(),
       });
+      pid = proc.pid;
+      let set = this.shells.get(sessionId);
+      if (!set) this.shells.set(sessionId, (set = new Set()));
+      set.add(pid);
       // killTree() sends TERM and returns the canceller for its pending KILL;
       // calling `killTree(pid)()` here invoked that canceller immediately and
       // cancelled the SIGKILL, so `!cmd` timeouts never killed a process that
@@ -595,8 +761,8 @@ export class GatewayEngine {
       }, 120_000);
       timer.unref?.();
       const [out, err] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
+        readCapped(proc.stdout),
+        readCapped(proc.stderr),
       ]);
       clearTimeout(timer);
       const code = await proc.exited;
@@ -616,6 +782,12 @@ export class GatewayEngine {
         output: `shell error: ${(e as Error).message}`,
         code: -1,
       });
+    } finally {
+      const set = this.shells.get(sessionId);
+      if (set) {
+        set.delete(pid);
+        if (!set.size) this.shells.delete(sessionId);
+      }
     }
   }
 
@@ -691,6 +863,11 @@ export class GatewayEngine {
       baseUrl: resolveProfile(cfg).baseUrl,
     };
     const groups: { label: string; options: Opt[] }[] = [];
+    // Kick a background refresh when the cache is cold/stale, exactly like the
+    // TUI's /model picker does — otherwise a fresh daemon shows only the
+    // current model under "Current endpoint".
+    const curProfile = resolveProfile(cfg);
+    ensureEndpointModels(cur.baseUrl, curProfile.apiKey, curProfile.format);
     const ep = endpointModels(cur.baseUrl) ?? [];
     const curOpts: Opt[] = ep.slice(0, 80).map((m) => ({
       value: m.id,
@@ -773,7 +950,7 @@ export class GatewayEngine {
       ...(res.exit ? { exit: true } : {}),
       ...(res.storeChanged ? { storeChanged: true } : {}),
     };
-    if (res.picker) out.picker = "sessions";
+    if (res.picker) out.picker = res.picker.kind;
     if (res.task) {
       const task = res.task;
       out.busy = true;
@@ -883,9 +1060,32 @@ export class GatewayEngine {
   }
 
   runCommand(sessionId: string, input: string, clientId?: number): CommandReply {
-    const st = this.stateFor(sessionId);
     const word = input.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
     const spec = findCommand(word);
+    // `CommandSpec.mutates` was written for exactly this boundary: a browser
+    // tab must not run /upgrade (replaces the binary), /login (writes keys),
+    // /plugin add, /settings, /export /import /share (arbitrary host paths).
+    if (spec?.mutates)
+      return {
+        handled: true,
+        refused: true,
+        output: `${spec.name} changes this machine — run it in the terminal`,
+      };
+    // Session-independent commands answer without creating a session.
+    if (!sessionId && spec && !input.trim().split(/\s+/)[1] && STATELESS_COMMANDS.has(spec.name)) {
+      const cfg = this.baseConfig();
+      const st: HarnessState = {
+        sessionId: "",
+        cwd: process.cwd(),
+        provider: { ...this.bridge.config.current().provider },
+        config: cfg,
+        configPath: effectiveConfigPath(),
+      };
+      const res = runSlashCommand(input, st);
+      return res ? this.applyCommandResult("", res, clientId) : { handled: false };
+    }
+    if (!getSession(sessionId)) return { handled: true, output: "no such session" };
+    const st = this.stateFor(sessionId);
     if (spec?.name === "/sessions" && !input.trim().split(/\s+/)[1]) {
       return { handled: true, picker: "sessions" };
     }
@@ -972,4 +1172,4 @@ export class GatewayEngine {
   }
 }
 
-import { activePlugins as activePluginList } from "../plugins/load.ts";
+import { activePlugins as activePluginList, fireSessionEnd } from "../plugins/load.ts";
