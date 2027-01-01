@@ -408,7 +408,7 @@ export function renderContext(
   // sit immediately after the call it answers (see pairedCallIds). An aborted
   // step leaves both halves in the transcript, minutes apart and with a steer
   // between them, which the API rejects as "Tool result is missing".
-  const { toolIds, paired } = viewPairing(sessionId);
+  const { toolIds } = viewPairing(sessionId);
 
   // ---- can the cached prefix be extended instead of re-walked? -------------
   // A turn step appends rows every time, so the exact-key hit above almost

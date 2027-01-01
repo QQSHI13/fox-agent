@@ -218,7 +218,9 @@ export function buildSystemPrompt(opts: {
     ),
   );
 
-  return sections.join("\n\n");
+  const prompt = sections.join("\n\n");
+  promptCache = { key, prompt };
+  return prompt;
 }
 
 /**

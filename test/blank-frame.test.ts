@@ -396,7 +396,7 @@ describe("blank transcript repro", () => {
 
     const { VirtualTranscript } = await import("../src/tui/transcript.ts");
     const { projectDisplay } = await import("../src/context/display.ts");
-    const { buildRows, countRows } = makeRenderers();
+    const { buildRows } = makeRenderers();
     let expanded = false;
     const transcript = new VirtualTranscript(
       {
