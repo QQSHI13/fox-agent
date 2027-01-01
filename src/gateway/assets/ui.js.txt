@@ -3120,7 +3120,7 @@
   document.addEventListener("keydown", (e) => {
     const pageKey = e.key === "PageUp" || e.key === "PageDown";
     const inField = e.target === input || e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA";
-    if (pageKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (pageKey && !e.ctrlKey && !e.metaKey && !e.altKey && !S.modal) {
       const sc = $("scrollArea");
       const step = sc.clientHeight * 0.9;
       sc.scrollTop += e.key === "PageUp" ? -step : step;
