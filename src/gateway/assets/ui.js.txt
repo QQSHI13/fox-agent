@@ -11,9 +11,15 @@
     return n;
   };
   // Sprite-backed icon: <svg class="i i-16"><use href="#i-name"/></svg>
+  // The size is ALSO written inline: an svg with no width/height rule falls
+  // back to the browser's 300x150 default, which is how a 15px icon in the
+  // row menu came out huge and shoved the label out of the popup.
   const icon = (name, size) => {
+    const px = Number(size) || 16;
     const n = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    n.setAttribute("class", "i i-" + (size || 16));
+    n.setAttribute("class", "i i-" + px);
+    n.setAttribute("width", String(px));
+    n.setAttribute("height", String(px));
     n.setAttribute("aria-hidden", "true");
     const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
     u.setAttribute("href", "#i-" + name);
@@ -224,6 +230,28 @@
     };
   }
 
+  // Display names for the catalog themes — the raw keys are slugs
+  // ("catppuccin-mocha"), which read badly on a card.
+  const THEME_LABELS = {
+    default: "Tokyo Night",
+    light: "Light",
+    mono: "Mono",
+    "solarized-dark": "Solarized Dark",
+    dracula: "Dracula",
+    nord: "Nord",
+    "catppuccin-mocha": "Catppuccin Mocha",
+    "gruvbox-dark": "Gruvbox Dark",
+    "rose-pine": "Rosé Pine",
+    "tokyo-day": "Tokyo Day",
+    bright: "Bright",
+    everforest: "Everforest",
+  };
+  function themeLabel(name) {
+    if (THEME_LABELS[name]) return THEME_LABELS[name];
+    const s = String(name || "").replace(/[-_]/g, " ").trim();
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Theme";
+  }
+
   // themes.catalog is READ ONLY here: a TUI preset is mapped onto the web UI's
   // own CSS variables locally. Picking one never writes the TUI config theme.
   async function loadThemes() {
@@ -233,9 +261,10 @@
         if (!t) continue;
         // Built-in web palettes keep their keys; a catalog theme of the same
         // name is still listed, under a tui: key.
-        const key = BUILTIN_UI_THEMES[name] ? "tui:" + name : name;
+        const collides = !!BUILTIN_UI_THEMES[name];
+        const key = collides ? "tui:" + name : name;
         S.themes[key] = {
-          label: name.charAt(0).toUpperCase() + name.slice(1) + (BUILTIN_UI_THEMES[name] ? " (TUI)" : ""),
+          label: themeLabel(name) + (collides ? " (TUI)" : ""),
           ...tuiPaletteToUI(t),
         };
       }
