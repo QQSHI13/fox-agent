@@ -142,7 +142,7 @@ export const GATEWAY_PROTOCOL = {
   version: 2,
   methods: [
     "ping",
-    "sessions.list", "sessions.create", "sessions.get", "sessions.transcript",
+    "sessions.list", "sessions.folders", "sessions.create", "sessions.get", "sessions.transcript",
     "sessions.rename", "sessions.fork", "sessions.delete",
     "sessions.subscribe", "sessions.unsubscribe",
     "turn.send", "turn.steer", "turn.withdraw", "turn.abort",
@@ -403,7 +403,11 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       const listLimit = clampLimit(url.searchParams.get("limit"), 100);
       if (path === "/api/sessions" && req.method === "GET") {
         const cwd = url.searchParams.get("cwd") ?? undefined;
-        return Response.json(engine.sessions(listLimit, cwd));
+        const offset = Number(url.searchParams.get("offset") ?? 0) || 0;
+        return Response.json(engine.sessions(listLimit, cwd, offset));
+      }
+      if (path === "/api/folders" && req.method === "GET") {
+        return Response.json(engine.folders());
       }
       if (path === "/api/sessions" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as { cwd?: string };
@@ -650,8 +654,19 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
               case "ping":
                 reply({ ok: true });
                 break;
-              case "sessions.list":
-                reply(engine.sessions(clampLimit(p.limit, 100)));
+              case "sessions.list": {
+                const cwd = typeof p.cwd === "string" && p.cwd ? p.cwd : undefined;
+                const limit = clampLimit(p.limit, 100);
+                const offset = Number.isFinite(Number(p.offset)) ? Math.max(0, Math.floor(Number(p.offset))) : 0;
+                // Paged form only when the caller asks for a page: the bare
+                // `{ limit }` list still answers with a plain array (the
+                // shape every existing client and test expects).
+                if (p.page === true) reply(engine.sessionPage(cwd, offset, limit));
+                else reply(engine.sessions(limit, cwd, offset));
+                break;
+              }
+              case "sessions.folders":
+                reply(engine.folders());
                 break;
               case "sessions.search":
                 reply(engine.searchSessions(String(p.q ?? ""), clampLimit(p.limit, 50)));

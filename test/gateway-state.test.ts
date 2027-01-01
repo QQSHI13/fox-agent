@@ -137,4 +137,16 @@ describe("gateway ui.js state contracts", () => {
     const eng = readFileSync(join(import.meta.dir, "../src/gateway/engine.ts"), "utf8");
     expect(eng).not.toContain("this.bridge.localSubs.set(sessionId, new Set([fn]))");
   });
+
+  test("sidebar pages folders lazily and is folded by default", () => {
+    const js = readFileSync(join(import.meta.dir, "../src/gateway/assets/ui.js.txt"), "utf8");
+    // folder summary + offset paging replace the old one-shot 150-session list
+    expect(js).toContain('rpc("sessions.folders")');
+    expect(js).toContain("offset");
+    expect(js).toContain("hasMore");
+    expect(js).not.toContain("rows.slice(0, 30)");
+    // a folder opens only for the active chat / a running turn / an explicit toggle
+    expect(js).toContain("function isFolderOpen");
+    expect(js).toContain("function loadFolderPage");
+  });
 });

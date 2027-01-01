@@ -28,6 +28,7 @@ import {
   lastPromptTokens,
   lastUsedModel,
   listSessions,
+  listSessionFolders,
   redoOp,
   sessionUsage,
   setRefTitle,
@@ -428,8 +429,8 @@ export class GatewayEngine {
 
   // ---- public operations called by server.ts ------------------------------
 
-  sessions(limit = 100, cwd?: string): SessionSummary[] {
-    return listSessions(limit, cwd).map((s) => ({
+  sessions(limit = 100, cwd?: string, offset?: number): SessionSummary[] {
+    return listSessions(limit, cwd, offset).map((s) => ({
       id: s.id,
       title: s.title,
       cwd: s.cwd,
@@ -440,6 +441,25 @@ export class GatewayEngine {
       tokens: (s.prompt_tokens ?? 0) + (s.completion_tokens ?? 0),
       preview: s.preview,
       running: this.bridge.owner.turnRunning(s.id),
+    }));
+  }
+
+  /** One page of one folder's sessions, plus whether older rows remain. */
+  sessionPage(cwd: string | undefined, offset: number, limit: number): {
+    items: SessionSummary[];
+    hasMore: boolean;
+  } {
+    const rows = this.sessions(limit + 1, cwd, offset);
+    return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+  }
+
+  /** Folder rows for the sidebar: cwd, session count, latest activity, whether a turn is running in it. */
+  folders(): { cwd: string; count: number; updatedAt: number; running: boolean }[] {
+    return listSessionFolders().map((f) => ({
+      cwd: f.cwd,
+      count: f.count,
+      updatedAt: f.updatedAt,
+      running: f.ids.some((id) => this.bridge.owner.turnRunning(id)),
     }));
   }
 

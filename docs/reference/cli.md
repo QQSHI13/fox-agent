@@ -117,6 +117,11 @@ Commands that change the machine (`/upgrade`, `/login`, `/plugin add`,
 - `GET /api/capabilities` returns the protocol manifest (RPC methods, HTTP
   routes, push events, agent event types). The WebSocket `hello` frame carries
   `capabilities` (the method list) and `protocol` (the same manifest).
+- The sidebar loads in pages: `sessions.folders` returns one row per cwd
+  (`cwd`, `count`, `updatedAt`, `running`), and `sessions.list` takes
+  `{ cwd?, limit, offset, page: true }` to answer `{ items, hasMore }` for one
+  folder. Called without `page: true` it stays a flat array of sessions.
+  `GET /api/folders` and `GET /api/sessions?cwd=&limit=&offset=` mirror both.
 - Load `/transport.js` in any custom UI (or Tauri/Electron shell): it provides
   `window.FoxTransport.create()` with `request(method, params)` and
   `onMessage(fn)`, working over WebSocket in browsers/PWAs and over native IPC

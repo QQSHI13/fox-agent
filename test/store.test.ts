@@ -364,6 +364,29 @@ describe("session recency", () => {
     expect(resolved.size).toBe(60);
   });
 
+  test("offset pages walk the same order as the unlimited list, per cwd and across dirs", async () => {
+    const { createSession, listSessions, listSessionFolders } = await import(
+      "../src/store/db.ts"
+    );
+    for (let i = 0; i < 7; i++) createSession(i % 2 ? "/a" : "/b", "m");
+    const all = listSessions().map((s) => s.id);
+    const p1 = listSessions(3, undefined, 0).map((s) => s.id);
+    const p2 = listSessions(3, undefined, 3).map((s) => s.id);
+    const p3 = listSessions(3, undefined, 6).map((s) => s.id);
+    expect([...p1, ...p2, ...p3]).toEqual(all);
+    // past the end is an empty page, not a crash or a wrap-around
+    expect(listSessions(3, undefined, 99)).toEqual([]);
+    // a cwd page is the cwd's own slice
+    const aAll = listSessions(0, "/a").map((s) => s.id);
+    expect(listSessions(2, "/a", 0).map((s) => s.id)).toEqual(aAll.slice(0, 2));
+    expect(listSessions(2, "/a", 2).map((s) => s.id)).toEqual(aAll.slice(2, 4));
+    // folder summary counts each dir and orders by latest activity
+    const folders = listSessionFolders();
+    expect(folders.find((f) => f.cwd === "/a")?.count).toBe(3);
+    expect(folders.find((f) => f.cwd === "/b")?.count).toBe(4);
+    expect(folders[0]!.cwd).toBe("/b"); // last created is in /b
+  });
+
   test("a fork enters the list at the top, not at its parent's age", async () => {
     const {
       createSession,

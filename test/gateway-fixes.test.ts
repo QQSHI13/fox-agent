@@ -247,6 +247,33 @@ describe("gateway UI re-entrancy and shell abort", () => {
   });
 });
 
+describe("gateway session paging and folder summary", () => {
+  test("sessions.list pages per folder and sessions.folders summarises", async () => {
+    const { createSession } = await import("../src/store/db.ts");
+    const { GatewayEngine } = await import("../src/gateway/engine.ts");
+    for (let i = 0; i < 5; i++) createSession("/p1", "m", "p");
+    for (let i = 0; i < 2; i++) createSession("/p2", "m", "p");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const engine = new GatewayEngine(fakeBridge() as any, { push: () => {}, pushClient: () => {} });
+    const p1 = engine.sessionPage("/p1", 0, 2);
+    expect(p1.items.length).toBe(2);
+    expect(p1.hasMore).toBe(true);
+    const p2 = engine.sessionPage("/p1", 2, 2);
+    expect(p2.items.length).toBe(2);
+    expect(p2.hasMore).toBe(true);
+    const p3 = engine.sessionPage("/p1", 4, 2);
+    expect(p3.items.length).toBe(1);
+    expect(p3.hasMore).toBe(false);
+    // no duplicate ids across the paged sequence
+    const ids = [...p1.items, ...p2.items, ...p3.items].map((s) => s.id);
+    expect(new Set(ids).size).toBe(5);
+    const folded = engine.folders();
+    expect(folded.find((f) => f.cwd === "/p1")?.count).toBe(5);
+    expect(folded.find((f) => f.cwd === "/p2")?.count).toBe(2);
+    expect(folded.every((f) => f.running === false)).toBe(true);
+  });
+});
+
 function fakeBridge() {
   const owner = {
     turnRunning: () => false,

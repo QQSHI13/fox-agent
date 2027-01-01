@@ -56,15 +56,24 @@
   const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 8" shape-rendering="crispEdges"><defs><linearGradient id="foxlg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="3.2"><stop offset="0" stop-color="#FFC24A"/><stop offset="0.5" stop-color="#E8792A"/><stop offset="1" stop-color="#A8330C"/></linearGradient></defs><g fill="url(#foxlg)"><rect x="0" y="0" width="6" height="1"/><rect x="8" y="0" width="4" height="1"/><rect x="14" y="0" width="2" height="1"/><rect x="18" y="0" width="2" height="1"/><rect x="0" y="1" width="2" height="1"/><rect x="7" y="1" width="2" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="14" y="1" width="2" height="1"/><rect x="18" y="1" width="2" height="1"/><rect x="0" y="2" width="2" height="1"/><rect x="7" y="2" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="15" y="2" width="4" height="1"/><rect x="0" y="3" width="5" height="1"/><rect x="7" y="3" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="7" y="4" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="15" y="4" width="4" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="7" y="5" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="14" y="5" width="2" height="1"/><rect x="18" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="8" y="6" width="4" height="1"/><rect x="14" y="6" width="2" height="1"/><rect x="18" y="6" width="2" height="1"/></g></svg>`;
   $("brandLogo").innerHTML = LOGO_SVG + "<span>agent</span>";
 
-  function loadCollapsed() {
+  // Sidebar folder state. Folders are FOLDED by default; one holding the chat
+  // you are looking at, or a running turn, opens on its own (never saved) so
+  // the folded default survives a reload. Explicit user toggles persist.
+  function loadFolderState() {
     try {
-      const raw = JSON.parse(localStorage.getItem("fox.gw.collapsed") || "[]");
-      if (!Array.isArray(raw)) return new Set();
-      return new Set(raw.filter((x) => typeof x === "string").slice(0, 200));
-    } catch { return new Set(); }
+      const raw = JSON.parse(localStorage.getItem("fox.gw.folders") || "{}");
+      const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 200) : []);
+      return { open: list(raw.open), folded: list(raw.folded) };
+    } catch { return { open: [], folded: [] }; }
   }
-  function saveCollapsed() {
-    try { localStorage.setItem("fox.gw.collapsed", JSON.stringify([...S.collapsed].slice(0, 200))); } catch {}
+  const folderState = loadFolderState();
+  function saveFolderState() {
+    try {
+      localStorage.setItem("fox.gw.folders", JSON.stringify({
+        open: [...S.openFolders].slice(0, 200),
+        folded: [...S.foldedFolders].slice(0, 200),
+      }));
+    } catch {}
   }
 
   const S = {
@@ -112,7 +121,15 @@
     panelTab: "changes", // changes | files | context | tasks | plugins
 
     selected: new Set(),
-    collapsed: loadCollapsed(),
+    recent: [],
+    recentHasMore: false,
+    recentLoading: false,
+    folders: [], // [{ cwd, count, updatedAt, running, runningIds }]
+    folderItems: new Map(), // cwd -> { items: [], hasMore, loaded }
+    folderLoading: new Set(),
+    openFolders: new Set(folderState.open),
+    foldedFolders: new Set(folderState.folded),
+    filtered: null, // server search results while the filter box has text
     themes: {},
     currentTheme: localStorage.getItem("fox.gw.theme") || "dark",
     wantedTheme: localStorage.getItem("fox.gw.theme") || "dark",
@@ -306,21 +323,130 @@
 
   // ---- Sessions ----------------------------------------------------------------
 
+  const SB_PAGE = 25; // one folder page / one recents page
+
+  // Is the folder open? Explicit toggles win; otherwise a folder is folded
+  // unless it holds the chat on screen or a running turn.
+  function isFolderOpen(cwd) {
+    if (!cwd) return false;
+    if (S.foldedFolders.has(cwd)) return false;
+    if (S.openFolders.has(cwd)) return true;
+    if (cwd === activeCwd()) return true;
+    const f = S.folders.find((x) => x.cwd === cwd);
+    if (f && f.running) return true;
+    // A turn that just started flips the row's flag before the folder summary
+    // is refetched — consult the loaded rows so its folder opens right away.
+    return S.sessions.some((s) => s.cwd === cwd && s.running);
+  }
+  function activeCwd() {
+    if (S.info?.cwd) return S.info.cwd;
+    const row = S.sid && S.sessions.find((x) => x.id === S.sid);
+    return row?.cwd || "";
+  }
+
+  function rebuildSessionCache() {
+    const byId = new Map();
+    for (const s of S.recent) byId.set(s.id, s);
+    for (const st of S.folderItems.values()) for (const s of st.items) byId.set(s.id, s);
+    if (S.sid && !byId.has(S.sid) && S.info) {
+      byId.set(S.sid, {
+        id: S.sid, title: S.info.title || "New chat", cwd: S.info.cwd || "",
+        model: S.info.model || "", updatedAt: S.info.updatedAt || Date.now(),
+        running: !!S.running,
+      });
+    }
+    S.sessions = [...byId.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    for (const s of S.sessions) {
+      const prev = S.runningBy.get(s.id) || {};
+      S.runningBy.set(s.id, { running: !!s.running, queued: prev.queued || 0 });
+    }
+  }
+
+  // Paged RPCs answer `{items, hasMore}`. A daemon that predates paging
+  // answers a bare array; treat it as one full page so the sidebar still
+  // renders against an older owner (never a silent empty list).
+  function asPage(res) {
+    if (Array.isArray(res)) return { items: res, hasMore: false };
+    return { items: res?.items || [], hasMore: !!res?.hasMore };
+  }
+
+  function foldersFromRows(rows) {
+    const byCwd = new Map();
+    for (const s of rows || []) {
+      const cwd = s.cwd || "";
+      const f = byCwd.get(cwd);
+      if (f) { f.count++; if (s.running) f.running = true; if ((s.updatedAt || 0) > f.updatedAt) f.updatedAt = s.updatedAt || 0; }
+      else byCwd.set(cwd, { cwd, count: 1, updatedAt: s.updatedAt || 0, running: !!s.running });
+    }
+    return [...byCwd.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async function loadFolderPage(cwd, reset) {
+    if (S.folderLoading.has(cwd)) return;
+    const st = S.folderItems.get(cwd) || { items: [], hasMore: true };
+    S.folderLoading.add(cwd);
+    try {
+      const offset = reset ? 0 : st.items.length;
+      const page = asPage(await rpc("sessions.list", { cwd, limit: SB_PAGE, offset, page: true }));
+      const base = reset ? [] : st.items;
+      const seen = new Set(base.map((s) => s.id));
+      const items = base.concat(page.items.filter((s) => !seen.has(s.id)));
+      S.folderItems.set(cwd, { items, hasMore: page.hasMore });
+      rebuildSessionCache();
+    } catch (e) { console.error(e); }
+    S.folderLoading.delete(cwd);
+    renderSidebar();
+  }
+
+  async function loadRecentMore() {
+    if (S.recentLoading || !S.recentHasMore) return;
+    S.recentLoading = true;
+    try {
+      const page = asPage(await rpc("sessions.list", { limit: SB_PAGE, offset: S.recent.length, page: true }));
+      const seen = new Set(S.recent.map((s) => s.id));
+      S.recent = S.recent.concat(page.items.filter((s) => !seen.has(s.id)));
+      S.recentHasMore = page.hasMore;
+      rebuildSessionCache();
+    } catch (e) { console.error(e); }
+    S.recentLoading = false;
+    renderSidebar();
+  }
+
+  function ensureFolderLoaded(cwd) {
+    if (!cwd || S.folderItems.has(cwd) || !isFolderOpen(cwd)) return;
+    loadFolderPage(cwd, true);
+  }
+
+  // Refresh sidebar data: folder summary + the recents page in view + the rows
+  // of every open folder (as many as are already loaded, so a refresh never
+  // collapses a scrolled folder back to one page).
   async function loadSessions() {
     try {
-      const list = await rpc("sessions.list", { limit: 150 });
-      S.sessions = list;
-      for (const s of list) {
-        const prev = S.runningBy.get(s.id) || {};
-        S.runningBy.set(s.id, { running: !!s.running, queued: prev.queued || 0 });
-        // A folder that gains a running session is never left folded.
-        if (s.running && s.cwd) S.collapsed.delete(s.cwd);
-      }
-      if (S.sid) {
-        const active = list.find((s) => s.id === S.sid);
-        if (active?.cwd) S.collapsed.delete(active.cwd);
-        if (!active && S.info && S.info.title !== "New chat") showWelcome();
-      }
+      const recentLimit = Math.max(SB_PAGE, S.recent.length || 0);
+      const folderCwds = [...S.folderItems.keys()].filter((cwd) => isFolderOpen(cwd));
+      const jobs = folderCwds.map(async (cwd) => {
+        const st = S.folderItems.get(cwd);
+        const limit = Math.max(SB_PAGE, st?.items.length || 0);
+        const page = asPage(await rpc("sessions.list", { cwd, limit, offset: 0, page: true }));
+        S.folderItems.set(cwd, { items: page.items, hasMore: page.hasMore });
+      });
+      const [foldersRes, recentRaw] = await Promise.all([
+        rpc("sessions.folders").catch(() => null),
+        rpc("sessions.list", { limit: recentLimit, offset: 0, page: true }),
+        ...jobs,
+      ]);
+      const recentPage = asPage(recentRaw);
+      S.recent = recentPage.items;
+      S.recentHasMore = recentPage.hasMore;
+      // An older daemon has no `sessions.folders`; derive folder rows from the
+      // sessions it did send so the sidebar still works across an upgrade
+      // where the browser reloads before the daemon swaps binaries.
+      S.folders = Array.isArray(foldersRes) ? foldersRes : foldersFromRows(S.recent);
+      // Load the folder pages the sidebar now shows because of the refresh:
+      // the active chat's folder and any folder that gained a running turn.
+      rebuildSessionCache();
+      for (const f of S.folders) ensureFolderLoaded(f.cwd);
+      if (activeCwd()) ensureFolderLoaded(activeCwd());
       renderSidebar();
       if (S.sid) S.running = !!currentRunState().running;
       updateRunningUI();
@@ -328,41 +454,93 @@
     } catch (e) { console.error(e); }
   }
 
+  function sessionSig(s) {
+    return [s.id, s.title || "", !!s.running, Math.floor((s.updatedAt || 0) / 16384)];
+  }
+
   // Sidebar render memo: a rebuild on every loadSessions() (250ms after every
   // turn) reset the list scroll and ate collapse state. Same signature = no-op.
   let sidebarSig = "";
+  let sidebarObserver = null;
+
   function renderSidebar(force) {
     const q = $("sessionFilter").value.trim().toLowerCase();
     const box = $("sessionList");
-    const items = S.sessions.filter((s) => !q ||
-      (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q) || (s.model || "").toLowerCase().includes(q));
     const sig = JSON.stringify([
-      items.map((s) => [s.id, s.title || "", !!s.running, Math.floor((s.updatedAt || 0) / 16384)]),
-      [...S.collapsed].sort(),
-      S.sid || "",
       q,
+      S.filtered ? S.filtered.map(sessionSig) : null,
+      S.recent.map(sessionSig),
+      S.recentHasMore,
+      S.folders.map((f) => [f.cwd, f.count, !!f.running]),
+      [...S.openFolders].sort(),
+      [...S.foldedFolders].sort(),
+      [...S.folderItems.entries()].map(([cwd, st]) => [cwd, st.items.map(sessionSig), st.hasMore]),
+      S.sid || "",
+      activeCwd(),
     ]);
     if (!force && sig === sidebarSig) return;
     sidebarSig = sig;
+    if (sidebarObserver) { sidebarObserver.disconnect(); sidebarObserver = null; }
+    const keepScroll = box.scrollTop;
     box.innerHTML = "";
 
-    // Group by project (cwd)
-    const groups = new Map();
-    for (const s of items) {
-      const cwd = s.cwd || "";
-      if (!groups.has(cwd)) groups.set(cwd, []);
-      groups.get(cwd).push(s);
+    const obs = "IntersectionObserver" in window
+      ? new IntersectionObserver((entries) => {
+          for (const e of entries) {
+            if (e.isIntersecting && typeof e.target.__more === "function") e.target.__more();
+          }
+        }, { root: box, rootMargin: "120px" })
+      : null;
+    sidebarObserver = obs;
+    const sentinel = (label, fn) => {
+      const b = el("button", "sb-more", label);
+      b.type = "button";
+      b.__more = fn;
+      b.onclick = () => fn();
+      if (obs) obs.observe(b);
+      return b;
+    };
+
+    // Filter box has text: flat server-side results (across every folder).
+    if (q) {
+      const rows = S.filtered;
+      if (!rows) { box.appendChild(el("div", "empty-note", "Searching…")); return; }
+      if (!rows.length) { box.appendChild(el("div", "empty-note", "No chats match.")); return; }
+      for (const s of rows.slice(0, 60)) box.appendChild(sessionRow(s, true));
+      return;
     }
-    if (!groups.size) {
+
+    if (!S.recent.length && !S.folders.length) {
       box.appendChild(el("div", "empty-note", "No chats yet."));
       return;
     }
-    for (const [cwd, rows] of groups) {
-      const collapsed = S.collapsed.has(cwd);
+
+    // Recent chats across every folder — the plain-chat reading of the same
+    // list, without opening a project folder first.
+    const recentWrap = el("div", "proj-group");
+    const recentHdr = el("div", "proj-hdr sb-sec-hdr");
+    recentHdr.appendChild(icon("clock", 14));
+    recentHdr.appendChild(el("span", "proj-name", "Recent"));
+    recentHdr.appendChild(el("span", "proj-count", String(S.recent.length + (S.recentHasMore ? "+" : ""))));
+    recentWrap.appendChild(recentHdr);
+    for (const s of S.recent) recentWrap.appendChild(sessionRow(s, true));
+    if (S.recentHasMore) recentWrap.appendChild(sentinel("Load more", loadRecentMore));
+    box.appendChild(recentWrap);
+
+    // Project folders — folded by default, sessions fetched on open.
+    const projWrap = el("div", "proj-group");
+    const projHdr = el("div", "sb-sec-hdr");
+    projHdr.appendChild(el("span", "proj-name", "Projects"));
+    projWrap.appendChild(projHdr);
+    box.appendChild(projWrap);
+
+    for (const f of S.folders) {
+      const cwd = f.cwd;
+      const open = isFolderOpen(cwd);
       const g = el("div", "proj-group");
       const hdr = el("div", "proj-hdr");
       hdr.setAttribute("role", "button");
-      hdr.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      hdr.setAttribute("aria-expanded", open ? "true" : "false");
       hdr.tabIndex = 0;
       const chev = icon("chevron-right", 14);
       chev.classList.add("proj-chev");
@@ -371,51 +549,68 @@
       const name = el("span", "proj-name", cwd.split("/").filter(Boolean).pop() || cwd || "workspace");
       name.title = cwd;
       hdr.appendChild(name);
-      const runningInGroup = rows.some((r) => r.running);
-      if (runningInGroup) {
+      if (f.running) {
         const dot = el("span", "proj-run");
         dot.title = "Running";
         hdr.appendChild(dot);
       }
-      hdr.appendChild(el("span", "proj-count", String(rows.length)));
+      hdr.appendChild(el("span", "proj-count", String(f.count)));
       const addBtn = iconBtn("folder-plus", "New chat in this folder", "proj-new");
       addBtn.addEventListener("click", (e) => { e.stopPropagation(); createNewChat(cwd); });
       hdr.appendChild(addBtn);
 
       const toggle = () => {
-        if (S.collapsed.has(cwd)) S.collapsed.delete(cwd);
-        else S.collapsed.add(cwd);
-        saveCollapsed();
+        if (isFolderOpen(cwd)) { S.foldedFolders.add(cwd); S.openFolders.delete(cwd); }
+        else { S.openFolders.add(cwd); S.foldedFolders.delete(cwd); }
+        saveFolderState();
         renderSidebar(true);
+        if (isFolderOpen(cwd)) ensureFolderLoaded(cwd);
       };
       hdr.onclick = toggle;
       hdr.addEventListener("keydown", (e) => {
         if (e.target !== hdr) return;
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
-        else if (e.key === "ArrowLeft") { e.preventDefault(); if (!S.collapsed.has(cwd)) toggle(); }
-        else if (e.key === "ArrowRight") { e.preventDefault(); if (S.collapsed.has(cwd)) toggle(); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); if (isFolderOpen(cwd)) toggle(); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); if (!isFolderOpen(cwd)) toggle(); }
       });
       g.appendChild(hdr);
 
-      if (!collapsed) {
-        for (const s of rows.slice(0, 30)) {
-          const r = el("div", "pitem" + (s.id === S.sid ? " active" : ""));
-          if (s.running) r.appendChild(el("span", "pitem-run"));
-          r.appendChild(el("span", "pitem-label", s.title || "New chat"));
-          r.appendChild(el("span", "pitem-age", relTime(s.updatedAt)));
-          const more = iconBtn("more", "More actions", "pitem-more");
-          more.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openMenu(more, sessionRowActions(s));
-          });
-          r.appendChild(more);
-          r.onclick = () => openSession(s.id);
-          kbdClick(r);
-          g.appendChild(r);
+      if (open) {
+        const st = S.folderItems.get(cwd);
+        if (!st) {
+          g.appendChild(el("div", "sb-loading", "Loading…"));
+          // Kick the fetch off the render path (it re-renders when it lands).
+          if (!S.folderLoading.has(cwd)) setTimeout(() => loadFolderPage(cwd, true), 0);
+        } else {
+          for (const s of st.items) g.appendChild(sessionRow(s, false));
+          if (st.hasMore) g.appendChild(sentinel("Load more", () => loadFolderPage(cwd, false)));
         }
       }
       box.appendChild(g);
     }
+    box.scrollTop = keepScroll;
+  }
+
+  function sessionRow(s, showProject) {
+    const r = el("div", "pitem" + (s.id === S.sid ? " active" : ""));
+    if (s.running) r.appendChild(el("span", "pitem-run"));
+    const label = el("span", "pitem-label", s.title || "New chat");
+    r.appendChild(label);
+    if (showProject && s.cwd) {
+      const proj = el("span", "pitem-sub", s.cwd.split("/").filter(Boolean).pop() || s.cwd);
+      proj.title = s.cwd;
+      r.appendChild(proj);
+    }
+    r.appendChild(el("span", "pitem-age", relTime(s.updatedAt)));
+    const more = iconBtn("more", "More actions", "pitem-more");
+    more.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openMenu(more, sessionRowActions(s));
+    });
+    r.appendChild(more);
+    r.onclick = () => openSession(s.id);
+    kbdClick(r);
+    return r;
   }
 
   // Per-row verbs shared by the sidebar menu and the Ctrl/Cmd+K picker.
@@ -530,9 +725,8 @@
     moveComposerToDock();
     $("welcome").classList.add("hidden");
     renderSessionHeaderLoading(id);
-    // An opened chat is never a folded folder.
-    const row = S.sessions.find((x) => x.id === id);
-    if (row?.cwd && S.collapsed.delete(row.cwd)) saveCollapsed();
+    // An opened chat is never in a folded folder: isFolderOpen() answers from
+    // activeCwd once S.sid is set, and the header load ensures the folder page.
     renderSidebar();
     syncSubscriptions();
     updateRunningUI();
@@ -541,7 +735,8 @@
       const data = await rpc("sessions.get", { id, limit: 120, includeHidden: true });
       if (S.sid !== id) return;
       S.info = data.info;
-      if (S.info?.cwd && S.collapsed.delete(S.info.cwd)) { saveCollapsed(); renderSidebar(); }
+      if (S.info?.cwd) ensureFolderLoaded(S.info.cwd);
+      renderSidebar();
       const rs = currentRunState();
       // sessions.get info.running is authoritative (the server owns the turn).
       setSessionRunning(id, !!data.info.running, rs.queued || 0);
@@ -2315,6 +2510,13 @@
 
   async function openSearchModal() {
     await loadSessions();
+    // The sidebar holds only what is loaded (recents + open folders); the
+    // search modal shows the full list, so ask the server for a wide page.
+    let all = S.sessions;
+    try {
+      const wide = await rpc("sessions.list", { limit: 500 });
+      if (Array.isArray(wide)) all = wide;
+    } catch {}
     const toItem = (s) => ({
       id: s.id,
       label: s.title || "Untitled chat",
@@ -2323,10 +2525,10 @@
       badge: s.id === S.sid ? "Open" : undefined,
       raw: s,
     });
-    const items = S.sessions.map(toItem);
+    const items = all.map(toItem);
     openPickerModal({
       title: "Search chats",
-      subtitle: `${S.sessions.length} chats`,
+      subtitle: `${all.length} chats`,
       placeholder: "Search by title, project, or model…",
       items,
       groupBy: true,
@@ -3147,7 +3349,21 @@
   $("btnAppearance").onclick = openAppearanceModal;
   $("btnModelChip").onclick = openModelPicker;
   $("btnFilterSb").onclick = () => { $("sbFilterWrap").classList.toggle("hidden"); $("sessionFilter").focus(); };
-  $("sessionFilter").addEventListener("input", () => renderSidebar(true));
+  $("sessionFilter").addEventListener("input", () => {
+    const q = $("sessionFilter").value.trim();
+    S.filtered = null;
+    renderSidebar(true);
+    if (!q) return;
+    const seq = (S.filterSeq = (S.filterSeq || 0) + 1);
+    rpc("sessions.search", { q, limit: 60 })
+      .then((rows) => {
+        if (seq !== S.filterSeq) return;
+        if ($("sessionFilter").value.trim() !== q) return;
+        S.filtered = rows || [];
+        renderSidebar(true);
+      })
+      .catch(() => {});
+  });
   $("btnNewInDir").onclick = () => openTextModal("Working directory for new chat", S.info?.cwd || lastCwd(), (cwd) => createNewChat(cwd.trim()));
   $("chipProject").onclick = () => openTextModal("Working directory", S.info?.cwd || "", (cwd) => { if (cwd.trim()) createNewChat(cwd.trim()); });
 
@@ -3181,8 +3397,14 @@
 
   function sessionOrder() {
     const q = $("sessionFilter").value.trim().toLowerCase();
-    return S.sessions.filter((s) => !q ||
-      (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q));
+    const seen = new Set();
+    const out = [];
+    const push = (s) => { if (s && !seen.has(s.id)) { seen.add(s.id); out.push(s); } };
+    if (S.filtered) S.filtered.forEach(push);
+    S.recent.forEach(push);
+    for (const st of S.folderItems.values()) st.items.forEach(push);
+    return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .filter((s) => !q || (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q));
   }
   function stepSession(delta) {
     const list = sessionOrder();

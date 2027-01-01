@@ -560,7 +560,7 @@ export function deleteSession(id: string): boolean {
  * ghosts that listed (with previews!) forever. Reaping here keeps every list
  * and `fox -c` honest without a separate GC pass.
  */
-function reapMissing(rows: SessionRow[]): SessionRow[] {
+function reapMissing<T extends { id: string }>(rows: T[]): T[] {
   const gone = rows.filter((r) => !existsSync(sessionDbPath(r.id)));
   if (!gone.length) return rows;
   const del = prep(indexDb(), "DELETE FROM sessions WHERE id = ?");
@@ -606,11 +606,14 @@ export function latestSessionFor(cwd: string): SessionRow | null {
  * (`sessionListLimit = 0`), because a list you cannot see the end of is what
  * made a session look "gone" — it had merely fallen past row 50.
  */
-export function listSessions(limit = 0, cwd?: string): SessionRow[] {
+export function listSessions(limit = 0, cwd?: string, offset = 0): SessionRow[] {
   const unlimited = limit <= 0;
+  const skip = Math.max(0, Math.floor(offset));
   // over-fetch past the ghosts so reaping can't shrink a full page to nothing.
   // There is nothing to over-fetch for an unlimited list: one query, then reap.
-  for (let fetch = unlimited ? 0 : limit; ; fetch *= 2) {
+  // A non-zero offset over-fetches the skipped rows too (LIMIT offset+limit),
+  // because the ghosts can sit ahead of the page as well as inside it.
+  for (let fetch = unlimited ? 0 : skip + limit; ; fetch *= 2) {
     const rows = prep(
       indexDb(),
 
@@ -623,10 +626,44 @@ export function listSessions(limit = 0, cwd?: string): SessionRow[] {
         ...(cwd ? [cwd, unlimited ? -1 : fetch] : [unlimited ? -1 : fetch]),
       ) as SessionRow[];
     const live = reapMissing(rows);
-    if (unlimited) return live;
+    if (unlimited) return live.slice(skip);
     if (live.length === rows.length || rows.length < fetch || fetch > 10_000)
-      return live.slice(0, limit);
+      return live.slice(skip, skip + limit);
   }
+}
+
+/** Session count per cwd, most recently active first — the sidebar's folder rows. */
+export function listSessionFolders(): {
+  cwd: string;
+  count: number;
+  updatedAt: number;
+  ids: string[];
+}[] {
+  const rows = prep(indexDb(), "SELECT id, cwd, updated_at FROM sessions").all() as {
+    id: string;
+    cwd: string;
+    updated_at: number;
+  }[];
+  const byCwd = new Map<
+    string,
+    { cwd: string; count: number; updatedAt: number; ids: string[] }
+  >();
+  for (const r of reapMissing(rows)) {
+    const f = byCwd.get(r.cwd);
+    if (f) {
+      f.count++;
+      f.ids.push(r.id);
+      if (r.updated_at > f.updatedAt) f.updatedAt = r.updated_at;
+    } else {
+      byCwd.set(r.cwd, {
+        cwd: r.cwd,
+        count: 1,
+        updatedAt: r.updated_at,
+        ids: [r.id],
+      });
+    }
+  }
+  return [...byCwd.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export function setRefTitle(sessionId: string, title: string) {
