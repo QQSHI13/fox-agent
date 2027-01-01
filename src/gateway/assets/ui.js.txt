@@ -12,6 +12,20 @@
   };
   const md = (s) => (window.FoxMD ? FoxMD.render(String(s || "")) : String(s || ""));
   const escHtml = (s) => (window.FoxMD ? FoxMD.escape(String(s || "")) : String(s || ""));
+  // Make a non-button element keyboard-operable (Enter/Space), like a <button>.
+  // `role` is omitted where the row contains its own buttons (nested button
+  // roles are invalid ARIA); tabindex + the key handler still make it usable.
+  const kbdClick = (node, role) => {
+    node.tabIndex = 0;
+    if (role) node.setAttribute("role", role);
+    node.addEventListener("keydown", (e) => {
+      if (e.target !== node) return;
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      node.click();
+    });
+    return node;
+  };
 
   const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 8" shape-rendering="crispEdges"><defs><linearGradient id="foxlg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="3.2"><stop offset="0" stop-color="#FFC24A"/><stop offset="0.5" stop-color="#E8792A"/><stop offset="1" stop-color="#A8330C"/></linearGradient></defs><g fill="url(#foxlg)"><rect x="0" y="0" width="6" height="1"/><rect x="8" y="0" width="4" height="1"/><rect x="14" y="0" width="2" height="1"/><rect x="18" y="0" width="2" height="1"/><rect x="0" y="1" width="2" height="1"/><rect x="7" y="1" width="2" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="14" y="1" width="2" height="1"/><rect x="18" y="1" width="2" height="1"/><rect x="0" y="2" width="2" height="1"/><rect x="7" y="2" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="15" y="2" width="4" height="1"/><rect x="0" y="3" width="5" height="1"/><rect x="7" y="3" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="7" y="4" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="15" y="4" width="4" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="7" y="5" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="14" y="5" width="2" height="1"/><rect x="18" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="8" y="6" width="4" height="1"/><rect x="14" y="6" width="2" height="1"/><rect x="18" y="6" width="2" height="1"/></g></svg>`;
   $("brandLogo").innerHTML = LOGO_SVG + "<span>agent</span>";
@@ -212,6 +226,7 @@
       hdr.lastChild.title = cwd;
       hdr.appendChild(el("span", "proj-count", String(rows.length)));
       hdr.onclick = () => createNewChat(cwd);
+      kbdClick(hdr, "button");
       g.appendChild(hdr);
 
       for (const s of rows.slice(0, 30)) {
@@ -223,6 +238,7 @@
         const mk = (lbl, title, fn) => {
           const b = el("button", "", lbl);
           b.title = title;
+          b.setAttribute("aria-label", title);
           b.onclick = (e) => { e.stopPropagation(); fn(); };
           return b;
         };
@@ -237,6 +253,7 @@
         })));
         r.appendChild(acts);
         r.onclick = () => openSession(s.id);
+        kbdClick(r);
         g.appendChild(r);
       }
       box.appendChild(g);
@@ -619,6 +636,8 @@
       c = { root, head, box, lbl, det, check, body, open: false, id: info.id, name: info.name, args: info.args || "", outText: "", outPre: null };
       S.cards.set(info.id, c);
       head.onclick = () => setActOpen(c, !c.open);
+      kbdClick(head, "button");
+      head.setAttribute("aria-expanded", "false");
     }
     c.name = info.name;
     c.args = info.args ?? c.args;
@@ -847,6 +866,7 @@
       else if (m.toolArgs) body.appendChild(el("pre", "", prettyArgs(m.toolArgs)));
       body.appendChild(el("pre", "", m.text || "(empty)"));
       head.onclick = () => body.classList.toggle("hidden");
+      kbdClick(head, "button");
       root.append(head, body);
       wrap.appendChild(root);
       wrap.dataset.mseq = String(m.seq);
@@ -882,10 +902,16 @@
       if (mdia.ref && mdia.mimeType?.startsWith("image/")) {
         const img = el("img");
         const base = window.FoxTransport?.daemonHttpBase?.() || "";
-        const tok = window.FoxTransport?.token?.() || "";
-        img.src = `${base}/api/media/${S.sid}/${mdia.ref}${tok ? "?token=" + encodeURIComponent(tok) : ""}`;
+        // Auth rides the HttpOnly session cookie the WS upgrade sets — no
+        // `?token=` in the URL (it leaks via history/referrer/screenshots).
+        img.src = `${base}/api/media/${S.sid}/${mdia.ref}`;
         img.loading = "lazy";
         img.onclick = () => { $("lightboxImg").src = img.src; $("lightbox").classList.remove("hidden"); };
+        img.setAttribute("role", "button");
+        img.tabIndex = 0;
+        img.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); img.click(); }
+        });
         grid.appendChild(img);
       }
     }
@@ -896,6 +922,9 @@
     const bar = el("div", "hover-bar");
     const chip = el("span", "seq-chip", `[${seq}]`);
     chip.title = "Click to select for context edits";
+    chip.setAttribute("role", "button");
+    chip.setAttribute("aria-label", `Select message ${seq} for context edits`);
+    kbdClick(chip, "button");
     chip.onclick = () => {
       if (S.selected.has(seq)) S.selected.delete(seq); else S.selected.add(seq);
       wrap.classList.toggle("selected", S.selected.has(seq));
@@ -1402,7 +1431,7 @@
       grid.appendChild(t);
     }
     card.appendChild(grid);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
   }
 
   // ---- Search / all sessions modal ----------------------------------------------
@@ -1463,7 +1492,7 @@
     }
     foot.appendChild(rowB);
     card.appendChild(foot);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
 
     function filter() {
       const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1625,7 +1654,7 @@
     row.append(cancel, ok);
     f.appendChild(row);
     card.appendChild(f);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); submit(); }
       else if (e.key === "Escape") { e.preventDefault(); cancelWizard(); }
@@ -1667,7 +1696,7 @@
       if (e.key === "Enter") { e.preventDefault(); closeModal(); onOk(inp.value); }
       else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
     });
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     setTimeout(() => { inp.focus(); inp.select(); }, 20);
   }
 
@@ -1685,13 +1714,29 @@
     row.append(no, yes);
     f.append(el("span", "", ""), row);
     card.append(h, p, f);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     yes.focus();
   }
 
   $("modalRoot").addEventListener("mousedown", (e) => {
     if (e.target === $("modalRoot")) closeModal();
   });
+
+  // ---- Dialog focus: remember where we came from, move focus in, trap Tab. --
+  let modalReturnFocus = null;
+  function showModal() {
+    const root = $("modalRoot");
+    if (root.classList.contains("hidden")) {
+      modalReturnFocus = document.activeElement;
+      root.classList.remove("hidden");
+      // Wait a tick for the card content to exist, then focus the first field.
+      requestAnimationFrame(() => {
+        const card = $("modalCard");
+        const first = card.querySelector("input, textarea, button, [tabindex]:not([tabindex='-1']), a[href]");
+        (first || card).focus();
+      });
+    }
+  }
   function closeModal(skipCancel) {
     const fn = S.modalCancelFn;
     S.modalCancelFn = null;
@@ -1699,7 +1744,23 @@
     S.modal = null;
     S.picker = null;
     $("modalRoot").classList.add("hidden");
+    const back = modalReturnFocus;
+    modalReturnFocus = null;
+    if (back && typeof back.focus === "function") { try { back.focus(); } catch {} }
   }
+  $("modalRoot").addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const card = $("modalCard");
+    const f = [...card.querySelectorAll("input, textarea, button, [tabindex]:not([tabindex='-1']), a[href], select")]
+      .filter((n) => !n.disabled && n.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === card)) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault(); first.focus();
+    }
+  });
 
   // ---- Right side panel: Codex Review (Changes diff) + Files + Activity ----------
 
@@ -1928,10 +1989,11 @@
     h.appendChild(closeB);
     const iframe = document.createElement("iframe");
     iframe.style.cssText = "width:100%;height:65vh;border:0;background:#fff";
-    iframe.src = panel.url + (window.FoxTransport.token() ? "?token=" + encodeURIComponent(window.FoxTransport.token()) : "");
+    // Same-origin iframe: the session cookie authorizes /plugin/* — no token in the URL.
+    iframe.src = panel.url;
     iframe.sandbox = "allow-scripts allow-forms";
     card.append(h, iframe);
-    $("modalRoot").classList.remove("hidden");
+    showModal();
     // MessagePort bridge (same contract as plugin docs)
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = async (ev) => {

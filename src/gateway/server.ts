@@ -169,13 +169,33 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     return opts.getAuthToken?.() ?? opts.authToken;
   }
 
+  /** Token carried by the session cookie the WS upgrade sets (so media/img and
+   *  sandboxed plugin panels never need `?token=` in their URLs). */
+  const AUTH_COOKIE = "fox_gwid";
+  function cookieToken(req: Request): string | null {
+    const header = req.headers.get("cookie") ?? "";
+    for (const part of header.split(";")) {
+      const i = part.indexOf("=");
+      if (i < 0) continue;
+      if (part.slice(0, i).trim() === AUTH_COOKIE) {
+        try {
+          return decodeURIComponent(part.slice(i + 1).trim());
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
   function tokenOk(req: Request, url: URL): boolean {
     const want = liveAuthToken();
     if (!want) return true;
-    const given = url.searchParams.get("token") ??
-      ((req.headers.get("authorization") ?? "").startsWith("Bearer ")
-        ? (req.headers.get("authorization") ?? "").slice(7)
-        : null);
+    const bearer = req.headers.get("authorization") ?? "";
+    const given =
+      url.searchParams.get("token") ??
+      (bearer.startsWith("Bearer ") ? bearer.slice(7) : null) ??
+      cookieToken(req);
     if (given === null) return false;
     // constant-time on equal length; length compare leaks nothing useful locally
     return given.length === want.length && timingSafeEqual(Buffer.from(given), Buffer.from(want));
@@ -404,8 +424,19 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       if (url.pathname === "/ws") {
         if (!tokenOk(req, url)) return new Response("unauthorized", { status: 401 });
         const cid = nextClientId++;
+        // The bootstrap token arrived in the WS URL; hand the page an HttpOnly
+        // cookie so later subresource loads (media, plugin panels) authorize
+        // without a `?token=` in their URLs.
+        const tok = liveAuthToken();
         const ok = srv.upgrade(req, {
           data: { id: cid, sessions: new Set<string>() },
+          ...(tok
+            ? {
+                headers: {
+                  "set-cookie": `${AUTH_COOKIE}=${encodeURIComponent(tok)}; HttpOnly; SameSite=Strict; Path=/`,
+                },
+              }
+            : {}),
         });
         if (!ok) return new Response("upgrade failed", { status: 400 });
         return undefined as unknown as Response;
