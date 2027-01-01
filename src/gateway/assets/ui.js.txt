@@ -230,26 +230,11 @@
     };
   }
 
-  // Display names for the catalog themes — the raw keys are slugs
-  // ("catppuccin-mocha"), which read badly on a card.
-  const THEME_LABELS = {
-    default: "Tokyo Night",
-    light: "Light",
-    mono: "Mono",
-    "solarized-dark": "Solarized Dark",
-    dracula: "Dracula",
-    nord: "Nord",
-    "catppuccin-mocha": "Catppuccin Mocha",
-    "gruvbox-dark": "Gruvbox Dark",
-    "rose-pine": "Rosé Pine",
-    "tokyo-day": "Tokyo Day",
-    bright: "Bright",
-    everforest: "Everforest",
-  };
+  // The catalog key IS the name: "catppuccin-mocha" -> "Catppuccin Mocha".
   function themeLabel(name) {
-    if (THEME_LABELS[name]) return THEME_LABELS[name];
-    const s = String(name || "").replace(/[-_]/g, " ").trim();
-    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Theme";
+    const s = String(name || "").replace(/[-_]+/g, " ").trim();
+    if (!s) return "Theme";
+    return s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   }
 
   // themes.catalog is READ ONLY here: a TUI preset is mapped onto the web UI's
