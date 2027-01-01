@@ -29,6 +29,7 @@ import {
   lastUsedModel,
   listSessions,
   listSessionFolders,
+  opsCount,
   redoOp,
   sessionUsage,
   setRefTitle,
@@ -44,8 +45,7 @@ import {
   type PruneMode,
 } from "../store/prune.ts";
 import { getTodos, type TodoItem } from "../plugins/bundled/todo.ts";
-import { modelBudget } from "../context/budget.ts";
-import { sessionContextTokens } from "../context/budget.ts";
+import { estimateViewTokens, modelBudget } from "../context/budget.ts";
 import { MAX_ATTACH_BYTES } from "../core/media.ts";
 import { expandMentions } from "../core/mentions.ts";
 import { childEnv } from "../core/childenv.ts";
@@ -72,7 +72,7 @@ import { THEME_PRESETS, themeName } from "../tui/themes.ts";
 import type { Theme } from "../tui/themes.ts";
 import type { UiBridge, UiStep } from "../core/ui.ts";
 import { bundledDisabled } from "../plugins/bundled.ts";
-import { sessionCost } from "../plugins/bundled/cost.ts";
+import { rateFor } from "../plugins/bundled/cost.ts";
 import { killTree } from "../tools/exec.ts";
 import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
@@ -564,13 +564,27 @@ export class GatewayEngine {
     // The context figure is sessionContextTokens (the TUI's number): the last
     // provider report plus a chars/4 estimate of what has been appended since.
     // Dividing `last` alone by the window read far below what is on the wire
-    // whenever a step appended tool output after the last call.
-    const contextTokens = sessionContextTokens(id);
+    // whenever a step appended tool output after the last call. Spelled out
+    // here (rather than calling sessionContextTokens) so `lastPromptTokens` is
+    // read ONCE per poll, not twice.
+    const contextTokens = Math.max(last, estimateViewTokens(id));
     // Cost is a plugin surface (bundled:cost), not a core number — hidden when
-    // the plugin is disabled or the catalog has no rate for this model.
-    const cost = bundledDisabled("bundled:cost", cfg.disabledPlugins ?? [])
-      ? undefined
-      : (sessionCost(id, st.provider.model) ?? undefined);
+    // the plugin is disabled or the catalog has no rate for this model. Priced
+    // from the `u` already in hand (same math sessionCost does) rather than
+    // calling sessionCost: that reads sessionUsage again, doubling the read on
+    // every status poll.
+    const rate = bundledDisabled("bundled:cost", cfg.disabledPlugins ?? [])
+      ? null
+      : rateFor(st.provider.model);
+    let cost: number | undefined;
+    if (rate) {
+      const cached = Math.min(u.cached, u.prompt);
+      cost =
+        ((u.prompt - cached) * rate.input +
+          cached * (rate.cacheRead ?? rate.input) +
+          u.completion * rate.output) /
+        1e6;
+    }
     return {
       ...u,
       last,
@@ -598,7 +612,7 @@ export class GatewayEngine {
       queued: this.bridge.queuedCount?.(id) ?? 0,
       usage: this.usage(id),
       todos: this.todos(id),
-      opsCount: allOps(id).length,
+      opsCount: opsCount(id),
       hiddenCount: projectView(id).filter((n) => n.deleted).length,
     };
   }

@@ -200,6 +200,12 @@ const SESSION_SCHEMA = `
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_usage_session ON usage(session_id);
+  -- lastPromptTokens wants the newest row for a session; an index on
+  -- (session_id, created_at) ends with the implicit rowid, so a backwards scan
+  -- yields created_at DESC, rowid DESC without sorting every usage row on
+  -- every call. rowid alone would be faster still, but imported/forked rows can
+  -- carry non-monotonic created_at, so the ordering must stay timestamp-first.
+  CREATE INDEX IF NOT EXISTS idx_usage_recent ON usage(session_id, created_at);
   CREATE TABLE IF NOT EXISTS kv (
     session_id TEXT NOT NULL,
     key TEXT NOT NULL,
@@ -207,6 +213,16 @@ const SESSION_SCHEMA = `
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (session_id, key)
   );
+  -- prune physically deletes usage rows for hidden messages and cannot reach
+  -- the index db (it is another file), so the index row's running totals would
+  -- keep counting rows that are gone. The marker is how sessionUsage learns to
+  -- re-sum instead of trusting them: a running total cannot be decremented from
+  -- outside the process that holds the index, but a delete can leave a note.
+  CREATE TRIGGER IF NOT EXISTS trg_usage_pruned AFTER DELETE ON usage
+  BEGIN
+    INSERT OR IGNORE INTO kv (session_id, key, value, updated_at)
+    VALUES (OLD.session_id, 'usagePruned', '1', 0);
+  END;
   CREATE TABLE IF NOT EXISTS media_blobs (
     hash TEXT PRIMARY KEY,
     mime TEXT NOT NULL,
@@ -773,9 +789,15 @@ export function forkSession(
     } else {
       prep(d, "UPDATE ops SET session_id = ?").run(fork.id);
     }
-    prep(d, "UPDATE kv SET session_id = ?").run(fork.id);
     // usage is billing history for the source's calls, not the fork's
     d.exec("DELETE FROM usage");
+    prep(d, "UPDATE kv SET session_id = ?").run(fork.id);
+    // The delete above trips the prune marker (its row still carried the
+    // SOURCE's id), and the rename just handed that marker to the fork. The
+    // fork's usage table is empty and its index row is zeroed, so they agree:
+    // the marker is not true of the fork and would only force one pointless
+    // re-sum on its first usage call.
+    kvDelete(fork.id, USAGE_PRUNED_KEY);
     prep(d, "DELETE FROM refs").run();
     const tip = d
       .query("SELECT id FROM messages ORDER BY seq DESC LIMIT 1")
@@ -1071,6 +1093,20 @@ export function allOps(sessionId: string): OpRow[] {
 }
 
 /**
+ * How many ops a session's log holds. `allOps(id).length` deserialises every
+ * row (1.4ms at 800 ops, linear with history), and the gateway's status bar
+ * polls this on every store change — the count is a covering-index scan of
+ * `idx_ops_seq` instead.
+ */
+export function opsCount(sessionId: string): number {
+  const r = prep(
+    sessionDb(sessionId),
+    "SELECT COUNT(*) AS n FROM ops WHERE session_id = ?",
+  ).get(sessionId) as { n: number };
+  return r.n;
+}
+
+/**
  * Next op seq for a session. After `pruneSession` bakes and deletes ops,
  * `MAX(seq)+1` reuses numbers that a warm projection has already passed as its
  * `lastOpSeq`, so the new ops are invisible to `opsAfter` — callers must use a
@@ -1253,6 +1289,42 @@ export function kvDelete(sessionId: string, key: string): void {
 
 // ---- usage ----
 
+/** Key the usage-prune trigger (see SESSION_SCHEMA) writes. */
+const USAGE_PRUNED_KEY = "usagePruned";
+
+/** The aggregate the index row's running totals mirror. */
+function sumUsage(sessionId: string): {
+  prompt: number;
+  completion: number;
+  cached: number;
+} {
+  const r = prep(
+    sessionDb(sessionId),
+    "SELECT COALESCE(SUM(prompt_tokens),0) AS p, COALESCE(SUM(completion_tokens),0) AS c, COALESCE(SUM(cached_tokens),0) AS k FROM usage WHERE session_id = ?",
+  ).get(sessionId) as { p: number; c: number; k: number };
+  return { prompt: r.p, completion: r.c, cached: r.k };
+}
+
+/** Does the session file hold any usage rows at all? One index seek. */
+function hasUsageRows(sessionId: string): boolean {
+  return !!prep(
+    sessionDb(sessionId),
+    "SELECT 1 FROM usage WHERE session_id = ? LIMIT 1",
+  ).get(sessionId);
+}
+
+/** Write totals onto the index row and clear the marker that invalidated them. */
+function storeUsageTotals(
+  sessionId: string,
+  u: { prompt: number; completion: number; cached: number },
+): void {
+  prep(
+    indexDb(),
+    "UPDATE sessions SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ? WHERE id = ?",
+  ).run(u.prompt, u.completion, u.cached, sessionId);
+  kvDelete(sessionId, USAGE_PRUNED_KEY);
+}
+
 /**
  * Record one provider call's billing against a session.
  *
@@ -1269,6 +1341,19 @@ export function recordUsage(
   completionTokens: number,
   cachedTokens = 0,
 ) {
+  // An index row written 0,0,0 over usage rows that already exist (an IMPORT
+  // cannot know the totals — transfer.ts never opens the db) must not take a
+  // bare increment: that reports only the calls made since the import, and
+  // `sessionUsage`'s zero-guard can no longer see the history once the row is
+  // non-zero. Checked BEFORE the insert; the re-sum after it includes the row
+  // just written.
+  const before = getSession(sessionId);
+  const unseededZero =
+    before !== null &&
+    before.prompt_tokens === 0 &&
+    before.completion_tokens === 0 &&
+    before.cached_tokens === 0 &&
+    hasUsageRows(sessionId);
   // explicit columns: a migrated session has `cached_tokens` appended AFTER
   // `created_at`, so a positional VALUES would put the timestamp in it
   prep(
@@ -1282,13 +1367,18 @@ export function recordUsage(
     cachedTokens,
     Date.now(),
   );
+  if (unseededZero) {
+    storeUsageTotals(sessionId, sumUsage(sessionId));
+    return;
+  }
   // running totals on the index row too, so a session listing never has to open
   // the file to answer "how much has this session burned" — NULL means a legacy
-  // row awaiting backfill, which COALESCE treats as zero going forward
+  // row awaiting backfill, and a NULL must STAY NULL: adding to it would drop
+  // the history `sessionUsage` is supposed to re-sum, so the fallback would then
+  // trust a total that only counts calls made after the upgrade.
   prep(
     indexDb(),
-
-    "UPDATE sessions SET prompt_tokens = COALESCE(prompt_tokens, 0) + ?, completion_tokens = COALESCE(completion_tokens, 0) + ?, cached_tokens = COALESCE(cached_tokens, 0) + ? WHERE id = ?",
+    "UPDATE sessions SET prompt_tokens = CASE WHEN prompt_tokens IS NULL THEN NULL ELSE prompt_tokens + ? END, completion_tokens = CASE WHEN completion_tokens IS NULL THEN NULL ELSE completion_tokens + ? END, cached_tokens = CASE WHEN cached_tokens IS NULL THEN NULL ELSE cached_tokens + ? END WHERE id = ?",
   ).run(promptTokens, completionTokens, cachedTokens, sessionId);
 }
 
@@ -1298,11 +1388,8 @@ export function backfillUsage(sessionId: string): {
   completion: number;
   cached: number;
 } {
-  const u = sessionUsage(sessionId);
-  prep(
-    indexDb(),
-    "UPDATE sessions SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ? WHERE id = ?",
-  ).run(u.prompt, u.completion, u.cached, sessionId);
+  const u = sumUsage(sessionId);
+  storeUsageTotals(sessionId, u);
   return u;
 }
 
@@ -1325,21 +1412,51 @@ export function backfillPreview(sessionId: string): string {
 }
 
 /**
- * A session's billing from its own file: the input that was re-sent from the
- * prefix cache is summed alongside what was billed, so a hit rate is
+ * A session's billing: the input that was re-sent from the prefix cache is
+ * summed alongside what was billed, so a hit rate is
  * `cached / prompt` without a second query.
+ *
+ * The totals come off the session's INDEX ROW (one primary-key lookup), which
+ * `recordUsage` keeps current — the SUM over the usage table is an O(rows) scan
+ * of a table that grows with the session, and this is called on every status
+ * poll. Three cases make the row untrustworthy and fall back to the aggregate:
+ * NULL totals (a pre-migration row), the `usagePruned` marker `pruneSession`
+ * leaves when it physically deletes usage rows, and zero totals over a file
+ * that still holds usage rows (an IMPORT writes the index row with 0,0,0 from
+ * its manifest — transfer.ts cannot know the totals — while the db it installs
+ * carries the source's usage rows). The last two cannot decrement or seed a
+ * running total from outside the file that owns it; the fallback writes back
+ * what it summed, so the next call takes the fast path again.
  */
 export function sessionUsage(sessionId: string): {
   prompt: number;
   completion: number;
   cached: number;
 } {
-  const r = sessionDb(sessionId)
-    .query(
-      "SELECT COALESCE(SUM(prompt_tokens),0) AS p, COALESCE(SUM(completion_tokens),0) AS c, COALESCE(SUM(cached_tokens),0) AS k FROM usage WHERE session_id = ?",
-    )
-    .get(sessionId) as { p: number; c: number; k: number };
-  return { prompt: r.p, completion: r.c, cached: r.k };
+  const row = getSession(sessionId);
+  if (
+    row &&
+    row.prompt_tokens !== null &&
+    row.completion_tokens !== null &&
+    row.cached_tokens !== null
+  ) {
+    const zero =
+      row.prompt_tokens === 0 &&
+      row.completion_tokens === 0 &&
+      row.cached_tokens === 0;
+    // the zero case must check the file: an imported session's index row is
+    // written 0,0,0 over usage rows that really were billed
+    if (!kvGet(sessionId, USAGE_PRUNED_KEY) && !(zero && hasUsageRows(sessionId)))
+      return {
+        prompt: row.prompt_tokens,
+        completion: row.completion_tokens,
+        cached: row.cached_tokens,
+      };
+  }
+  const u = sumUsage(sessionId);
+  // repair: the row is (again) backed by what the usage rows actually say
+  if (row) storeUsageTotals(sessionId, u);
+  return u;
 }
 
 /**
@@ -1348,10 +1465,11 @@ export function sessionUsage(sessionId: string): {
  * tracks the live window and drops after a compaction.
  */
 export function lastPromptTokens(sessionId: string): number {
-  const r = sessionDb(sessionId)
-    .query(
-      "SELECT prompt_tokens AS p FROM usage WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-    )
-    .get(sessionId) as { p: number } | undefined;
+  // The TUI status bar calls this on every streamed delta, so it must stay a
+  // single index descent (idx_usage_recent, backwards) and a cached statement.
+  const r = prep(
+    sessionDb(sessionId),
+    "SELECT prompt_tokens AS p FROM usage WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+  ).get(sessionId) as { p: number } | undefined;
   return r?.p ?? 0;
 }
