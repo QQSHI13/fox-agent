@@ -1387,6 +1387,11 @@
     // Ordering searches (insert-before / show-earlier) look for the first child
     // with a data-seq: the group must answer for its earliest row.
     group.dataset.seq = rows[0].dataset.seq || "";
+    // The rows move INTO the group below, so their old position must be noted
+    // first: inserting the group relative to a node it now contains throws
+    // HierarchyRequestError ("The operation would yield an incorrect node tree").
+    const parent = rows[0].parentNode;
+    const anchor = rows[0].nextSibling;
     const head = el("button", "act-group-head");
     head.type = "button";
     const chev = icon("chevron-right", 14);
@@ -1404,7 +1409,7 @@
     };
     head.onclick = () => setOpen(body.classList.contains("hidden"));
     group.append(head, body);
-    rows[0].before(group);
+    if (parent) parent.insertBefore(group, anchor);
     setOpen(S.toolGroupsOpen.has(key));
   }
 
