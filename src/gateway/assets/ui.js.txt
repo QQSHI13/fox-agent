@@ -390,7 +390,10 @@
           r.appendChild(el("span", "pitem-label", s.title || "New chat"));
           r.appendChild(el("span", "pitem-age", relTime(s.updatedAt)));
           const more = iconBtn("more", "More actions", "pitem-more");
-          more.addEventListener("click", (e) => { e.stopPropagation(); openRowSheet(s); });
+          more.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openMenu(more, sessionRowActions(s));
+          });
           r.appendChild(more);
           r.onclick = () => openSession(s.id);
           kbdClick(r);
@@ -401,11 +404,7 @@
     }
   }
 
-  function openRowSheet(s) {
-    openSheet(s.title || "Chat", sessionRowActions(s));
-  }
-
-  // Per-row verbs shared by the sidebar sheet and the Ctrl/Cmd+K picker.
+  // Per-row verbs shared by the sidebar menu and the Ctrl/Cmd+K picker.
   function sessionRowActions(s) {
     return [
       { label: "Fork chat", icon: "branch", onClick: async () => { const f = await rpc("sessions.fork", { id: s.id }); openSession(f.id); } },
@@ -712,7 +711,6 @@
   // End/Cmd+Ctrl+Down. Layout growth NEVER writes it (it only counts rows).
 
   let lastScrollTop = 0;
-  let lastScrollHeight = 0;
   function distanceFromBottom() {
     const sc = $("scrollArea");
     return sc.scrollHeight - sc.scrollTop - sc.clientHeight;
@@ -722,7 +720,6 @@
     S.programmatic = true;
     sc.scrollTop = sc.scrollHeight;
     lastScrollTop = sc.scrollTop;
-    lastScrollHeight = sc.scrollHeight;
     requestAnimationFrame(() => { S.programmatic = false; });
   }
   function setFollowOn(scroll) {
@@ -734,7 +731,6 @@
   function setFollowOff() {
     if (S.follow === "off") return;
     S.follow = "off";
-    S.newBelow = 0;
     updateJumpLatest();
   }
   function updateJumpLatest() {
@@ -743,19 +739,28 @@
     btn.classList.toggle("hidden", !show);
     $("jumpLatestLabel").textContent = S.newBelow > 0 ? `${S.newBelow} new message${S.newBelow === 1 ? "" : "s"}` : "Jump to latest";
   }
-  // Every content append ends here. Following = pin to bottom; not following =
-  // count what landed below the viewport, never move the view.
-  function afterContentChange() {
+  // Count rows that actually sit below the fold. The old counter bumped once
+  // per layout tick, so a streaming reply (a flush every frame) read "48 new
+  // messages" for one answer. Only ROW transitions count now.
+  function rowsBelow() {
     const sc = $("scrollArea");
+    const limit = sc.getBoundingClientRect().bottom - 4;
+    let n = 0;
+    for (const ch of $("messages").children) {
+      if (ch.classList.contains("act-group-body")) continue;
+      if (ch.getBoundingClientRect().top >= limit) n++;
+    }
+    return n;
+  }
+  // Every content append ends here. Following = pin to bottom; not following =
+  // recount what landed below the viewport, never move the view.
+  function afterContentChange() {
     if (S.follow === "on") {
       scrollToBottom();
       return;
     }
-    if (sc.scrollHeight > lastScrollHeight + 8) {
-      S.newBelow++;
-      lastScrollHeight = sc.scrollHeight;
-      updateJumpLatest();
-    }
+    S.newBelow = rowsBelow();
+    updateJumpLatest();
   }
 
   $("jumpLatest").onclick = () => setFollowOn(true);
@@ -767,6 +772,11 @@
     } else if (sc.scrollTop < lastScrollTop) {
       // Scroll-top decreased while not at the bottom: the user moved up.
       if (S.follow === "on") setFollowOff();
+    }
+    if (S.follow === "off") {
+      // Scrolling changes which rows are below the fold: keep the count honest.
+      const n = rowsBelow();
+      if (n !== S.newBelow) { S.newBelow = n; updateJumpLatest(); }
     }
     lastScrollTop = sc.scrollTop;
   }, { passive: true });
@@ -2253,10 +2263,7 @@
     S.modal = { kind: "appearance" };
     const card = $("modalCard");
     card.innerHTML = "";
-    const h = el("div", "mcard-head");
-    h.appendChild(el("div", "mcard-title", "Appearance"));
-    h.appendChild(el("div", "mcard-sub", "Click to apply · this browser only"));
-    card.appendChild(h);
+    card.appendChild(modalHead("Appearance", "Click to apply · this browser only"));
     const grid = el("div", "theme-grid");
     // The 4 built-in UI palettes always come first, then catalog themes.
     const keys = [...Object.keys(BUILTIN_UI_THEMES), ...Object.keys(S.themes).filter((k) => !BUILTIN_UI_THEMES[k])];
@@ -2350,10 +2357,7 @@
     const card = $("modalCard");
     card.innerHTML = "";
 
-    const head = el("div", "mcard-head");
-    head.appendChild(el("div", "mcard-title", opts.title));
-    if (opts.subtitle) head.appendChild(el("div", "mcard-sub", opts.subtitle));
-    card.appendChild(head);
+    card.appendChild(modalHead(opts.title, opts.subtitle));
 
     const search = el("input", "mcard-search");
     search.placeholder = opts.placeholder || "Search…";
@@ -2412,7 +2416,7 @@
             const more = iconBtn("more", "Row actions", "mopt-more");
             more.addEventListener("click", (e) => {
               e.stopPropagation();
-              openSheet(it.label, acts);
+              openMenu(more, acts);
             });
             r.appendChild(more);
           }
@@ -2469,16 +2473,85 @@
 
   // ---- Touch action sheet (replaces the hover-only row action overlay) -----------
 
+  // ---- Anchored popover menu (row actions) ---------------------------------------
+  // A compact menu next to the button that opened it. Deliberately NOT a modal:
+  // no backdrop, no dimming, no blur — the rest of the app stays visible and
+  // clickable-outside closes it. Small enough that three items stay a few lines.
+  let menuEl = null;
+  let menuCleanup = null;
+  function closeMenu() {
+    if (menuCleanup) { try { menuCleanup(); } catch {} menuCleanup = null; }
+    if (menuEl) { menuEl.remove(); menuEl = null; }
+  }
+  function openMenu(anchor, items) {
+    closeMenu();
+    if (!anchor || !items || !items.length) return;
+    const m = el("div", "row-menu");
+    m.setAttribute("role", "menu");
+    for (const it of items) {
+      const b = el("button", "row-menu-item" + (it.danger ? " danger" : ""));
+      b.setAttribute("role", "menuitem");
+      b.appendChild(icon(it.icon || "more", 15));
+      b.appendChild(el("span", "", it.label));
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeMenu();
+        it.onClick();
+      });
+      m.appendChild(b);
+    }
+    document.body.appendChild(m);
+    menuEl = m;
+    // Anchor below the button, right-aligned, clamped into the viewport.
+    const a = anchor.getBoundingClientRect();
+    const mr = m.getBoundingClientRect();
+    let left = a.right - mr.width;
+    let top = a.bottom + 6;
+    if (left < 8) left = 8;
+    if (left + mr.width > window.innerWidth - 8) left = window.innerWidth - mr.width - 8;
+    if (top + mr.height > window.innerHeight - 8) top = Math.max(8, a.top - mr.height - 6);
+    m.style.left = Math.round(left) + "px";
+    m.style.top = Math.round(top) + "px";
+    const onDown = (e) => { if (!m.contains(e.target)) closeMenu(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeMenu(); } };
+    const onScroll = (e) => { if (e.target !== m) closeMenu(); };
+    setTimeout(() => {
+      document.addEventListener("pointerdown", onDown, true);
+      document.addEventListener("keydown", onKey, true);
+      window.addEventListener("scroll", onScroll, true);
+      window.addEventListener("resize", closeMenu);
+    }, 0);
+    menuCleanup = () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", closeMenu);
+    };
+    // Focus the first item so the keyboard works immediately.
+    requestAnimationFrame(() => m.querySelector(".row-menu-item")?.focus());
+  }
+
+  // One header for every modal: title, optional subtitle, and a close X on the
+  // right. Escape and the backdrop still work; this is the visible affordance
+  // touch users were missing.
+  function modalHead(title, subtitle) {
+    const h = el("div", "mcard-head");
+    const t = el("div", "mcard-head-main");
+    t.appendChild(el("div", "mcard-title", title));
+    if (subtitle) t.appendChild(el("div", "mcard-sub", subtitle));
+    h.appendChild(t);
+    const closeB = iconBtn("x", "Close");
+    closeB.classList.add("mcard-close");
+    closeB.onclick = () => closeModal();
+    h.appendChild(closeB);
+    return h;
+  }
+
   function openSheet(title, items) {
     S.modal = { kind: "sheet" };
     const card = $("modalCard");
     card.innerHTML = "";
-    const h = el("div", "mcard-head");
-    h.appendChild(el("div", "mcard-title", title));
-    const closeB = iconBtn("x", "Close");
-    closeB.onclick = () => closeModal();
-    h.appendChild(closeB);
-    card.appendChild(h);
+    card.appendChild(modalHead(title));
     const list = el("div", "sheet-list");
     for (const it of items) {
       const b = el("button", "sheet-item" + (it.danger ? " danger" : ""));
@@ -2570,12 +2643,7 @@
     };
     const card = $("modalCard");
     card.innerHTML = "";
-    const h = el("div", "mcard-head");
-    const l = el("div");
-    l.appendChild(el("div", "mcard-title", prompt.title));
-    l.appendChild(el("div", "mcard-sub", `Step ${prompt.step} of ${prompt.total} · ${prompt.label}`));
-    h.append(l, el("div", "mcard-sub", ""));
-    card.appendChild(h);
+    card.appendChild(modalHead(prompt.title, `Step ${prompt.step} of ${prompt.total} · ${prompt.label}`));
     const inp = el("input", "mcard-search");
     inp.type = prompt.secret ? "password" : "text";
     inp.value = prompt.initial || "";
@@ -2622,13 +2690,13 @@
     S.modal = { kind: "text" };
     const card = $("modalCard");
     card.innerHTML = "";
-    const h = el("div", "mcard-head"); h.appendChild(el("div", "mcard-title", title));
+    card.appendChild(modalHead(title));
     const inp = el("input", "mcard-search"); inp.value = initial || "";
     const f = el("div", "mcard-foot");
     const btn = el("button", "mbtn primary", "OK");
     btn.onclick = () => { closeModal(); onOk(inp.value); };
     f.append(el("span", "", "Esc to cancel"), btn);
-    card.append(h, inp, f);
+    card.append(inp, f);
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); closeModal(); onOk(inp.value); }
       else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
@@ -2641,7 +2709,7 @@
     S.modal = { kind: "confirm" };
     const card = $("modalCard");
     card.innerHTML = "";
-    const h = el("div", "mcard-head"); h.appendChild(el("div", "mcard-title", "Are you sure?"));
+    card.appendChild(modalHead("Are you sure?"));
     const p = el("div", "mcard-body-text", msg);
     const f = el("div", "mcard-foot");
     const row = el("div", "mbtn-row");
@@ -2649,7 +2717,7 @@
     const yes = el("button", "mbtn danger", "Delete"); yes.onclick = async () => { closeModal(); await onOk(); };
     row.append(no, yes);
     f.append(el("span", "", ""), row);
-    card.append(h, p, f);
+    card.append(p, f);
     showModal();
     yes.focus();
   }
@@ -3026,10 +3094,7 @@
     const card = $("modalCard");
     card.style.width = "900px";
     card.innerHTML = "";
-    const h = el("div", "mcard-head");
-    h.appendChild(el("div", "mcard-title", panel.title));
-    const closeB = el("button", "mbtn", "Close"); closeB.onclick = () => closeModal();
-    h.appendChild(closeB);
+    card.appendChild(modalHead(panel.title));
     const iframe = document.createElement("iframe");
     iframe.style.cssText = "width:100%;height:65vh;border:0;background:#fff";
     iframe.sandbox = "allow-scripts allow-forms";
@@ -3056,7 +3121,7 @@
     });
     // Same-origin iframe: the session cookie authorizes /plugin/* — no token in the URL.
     iframe.src = panel.url;
-    card.append(h, iframe);
+    card.append(iframe);
     showModal();
     S.modalCleanup = () => { if (port1) { try { port1.close(); } catch {} port1 = null; } };
   }
