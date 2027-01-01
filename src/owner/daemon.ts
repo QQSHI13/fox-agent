@@ -1000,23 +1000,17 @@ export async function runOwnerDaemon(
    *  turns we hold (their clients are still connected to us) and then exit, so
    *  the next dial lands on the winner. */
   /**
-   * Abort the running turn AND drop queued turns for `sessionId`, notifying
-   * any askers of dropped turns. Shared by socket `abort` and the gateway.
+   * Abort the running turn for `sessionId`. Queued (non-steer) turns are KEPT
+   * and start once the aborted turn finishes — stopping a reply must not eat
+   * messages the user queued behind it. Shared by socket `abort` and the gateway.
    */
   function abortSession(sessionId: string): boolean {
-    const q = turnQueue.get(sessionId);
-    if (q?.length) {
-      turnQueue.delete(sessionId);
-      clearQueue(sessionId);
-      for (const p of q)
-        publish(
-          sessionId,
-          { type: "turn_end", turnId: p.turnId, reason: "aborted" },
-          p.conn,
-        );
-      pushRunning(sessionId, owner.turnRunning(sessionId));
-    }
-    return owner.abortTurn(sessionId, "cancelled");
+    const ok = owner.abortTurn(sessionId, "cancelled");
+    // A queued turn exists while the aborted turn unwinds: nothing else will
+    // pump it until the running turn's `turn_end` fires, which does pumpQueue
+    // itself. The queue depth is re-pushed so the UI keeps showing it.
+    if (turnQueue.get(sessionId)?.length) pushRunning(sessionId, owner.turnRunning(sessionId));
+    return ok;
   }
 
   /** Attach a steered-turn host for `sessionId` — shared by gateway and socket attach. */

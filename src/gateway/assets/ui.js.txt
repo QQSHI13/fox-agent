@@ -101,6 +101,8 @@
     // write it. Layout growth never does (see afterContentChange).
     follow: "on",
     newBelow: 0,
+    seenSeqs: new Set(),
+    unreadSeqs: new Set(),
     programmatic: false,
     nodes: new Map(), // seq -> { el, key, row }
     cards: new Map(), // tool call id -> activity row refs
@@ -967,6 +969,7 @@
   function setFollowOff() {
     if (S.follow === "off") return;
     S.follow = "off";
+    snapshotSeen();
     updateJumpLatest();
   }
   function updateJumpLatest() {
@@ -975,28 +978,49 @@
     btn.classList.toggle("hidden", !show);
     $("jumpLatestLabel").textContent = S.newBelow > 0 ? `${S.newBelow} new message${S.newBelow === 1 ? "" : "s"}` : "Jump to latest";
   }
-  // Count rows that actually sit below the fold. The old counter bumped once
-  // per layout tick, so a streaming reply (a flush every frame) read "48 new
-  // messages" for one answer. Only ROW transitions count now.
-  function rowsBelow() {
-    const sc = $("scrollArea");
-    const limit = sc.getBoundingClientRect().bottom - 4;
-    let n = 0;
+  // "New" means landed after the user left the bottom — not "sits below the
+  // fold". Scrolling away snapshots every row already on screen; any seq that
+  // was not in that snapshot and arrives afterwards is unread until seen.
+  function seqOf(ch) {
+    const n = Number(ch.dataset && ch.dataset.seq);
+    return Number.isFinite(n) && n !== 0 ? n : null;
+  }
+  function snapshotSeen() {
+    S.seenSeqs = new Set();
+    S.unreadSeqs = new Set();
     for (const ch of $("messages").children) {
-      if (ch.classList.contains("act-group-body")) continue;
-      if (ch.getBoundingClientRect().top >= limit) n++;
+      const q = seqOf(ch);
+      if (q !== null) S.seenSeqs.add(q);
     }
-    return n;
+  }
+  function refreshUnread() {
+    if (S.follow !== "off") { S.newBelow = 0; return; }
+    const sc = $("scrollArea");
+    const viewBottom = sc.getBoundingClientRect().bottom;
+    S.newBelow = 0;
+    for (const ch of $("messages").children) {
+      const q = seqOf(ch);
+      if (q === null) {
+        // A still-streaming reply has no seq yet; it is one unread message
+        // while it sits below the fold, and keeps counting after it persists.
+        if (ch.classList.contains("mrow") && ch.getBoundingClientRect().top >= viewBottom) S.newBelow++;
+        continue;
+      }
+      if (S.seenSeqs.has(q)) continue;
+      if (ch.getBoundingClientRect().top < viewBottom) S.seenSeqs.add(q), S.unreadSeqs.delete(q);
+      else S.unreadSeqs.add(q);
+    }
+    S.newBelow += S.unreadSeqs.size;
+    updateJumpLatest();
   }
   // Every content append ends here. Following = pin to bottom; not following =
-  // recount what landed below the viewport, never move the view.
+  // never move the view — only recount what genuinely arrived since.
   function afterContentChange() {
     if (S.follow === "on") {
       scrollToBottom();
       return;
     }
-    S.newBelow = rowsBelow();
-    updateJumpLatest();
+    refreshUnread();
   }
 
   $("jumpLatest").onclick = () => setFollowOn(true);
@@ -1009,11 +1033,7 @@
       // Scroll-top decreased while not at the bottom: the user moved up.
       if (S.follow === "on") setFollowOff();
     }
-    if (S.follow === "off") {
-      // Scrolling changes which rows are below the fold: keep the count honest.
-      const n = rowsBelow();
-      if (n !== S.newBelow) { S.newBelow = n; updateJumpLatest(); }
-    }
+    if (S.follow === "off") refreshUnread();
     lastScrollTop = sc.scrollTop;
   }, { passive: true });
   $("scrollArea").addEventListener("wheel", (e) => {
@@ -1080,6 +1100,7 @@
     S.liveThink = txt;
     S.liveThinkRow = wrap;
     S.liveThinkText = "";
+    refreshFoldAllButton();
     return txt;
   }
 
@@ -1324,6 +1345,7 @@
     ic.setAttribute("href", "#i-" + (info.running ? "dot" : info.ok === false ? "x-circle" : "check"));
 
     renderActBody(c, a, info.output);
+    refreshFoldAllButton();
   }
 
   function renderActBody(c, a, output) {
@@ -1349,11 +1371,29 @@
     c.head.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
+  function refreshFoldAllButton() {
+    const btn = $("btnFoldAll");
+    if (!btn) return;
+    const foldable = document.querySelectorAll(
+      "#messages .act-row, #messages .think-acc, #messages .act-group",
+    ).length;
+    btn.classList.toggle("hidden", foldable === 0);
+    const bodies = [...document.querySelectorAll("#messages .act-body, #messages .think-txt, #messages .act-group-body")];
+    const anyOpen = bodies.some((b) => !b.classList.contains("hidden"));
+    $("foldAllLabel").textContent = anyOpen ? "Fold all" : "Expand all";
+  }
+
   function toggleFoldAll() {
     const rows = [...document.querySelectorAll("#messages .act-row")];
     const thinks = [...document.querySelectorAll("#messages .think-acc")];
-    const openNow = rows.some((r) => !r.querySelector(".act-body").classList.contains("hidden"));
-    const fold = openNow;
+    const groups = [...document.querySelectorAll("#messages .act-group")];
+    // Fold when anything is open, expand when everything is already folded —
+    // the same predicate the button label uses, so the first press always does
+    // what the label promised.
+    const bodies = [
+      ...document.querySelectorAll("#messages .act-body, #messages .think-txt, #messages .act-group-body"),
+    ];
+    const fold = bodies.some((b) => !b.classList.contains("hidden"));
     S.foldAll = fold;
     for (const r of rows) {
       const c = [...S.cards.values()].find((x) => x.root === r);
@@ -1368,7 +1408,7 @@
       if (body) body.classList.toggle("hidden", fold);
       if (btn) btn.setAttribute("aria-expanded", fold ? "false" : "true");
     }
-    for (const g of document.querySelectorAll("#messages .act-group")) {
+    for (const g of groups) {
       const body = g.querySelector(".act-group-body");
       const head = g.querySelector(".act-group-head");
       if (body) body.classList.toggle("hidden", fold);
@@ -1379,6 +1419,7 @@
       else if (key) S.toolGroupsOpen.add(key);
     }
     $("foldAllLabel").textContent = fold ? "Expand all" : "Fold all";
+    refreshFoldAllButton();
   }
 
   function makeUnifiedDiffLines(text) {
@@ -1441,6 +1482,7 @@
     S.oldestSeq = 0;
     S.hasMore = false;
     $("foldAllLabel").textContent = "Fold all";
+    refreshFoldAllButton();
     updateSelPill();
     updateJumpLatest();
   }
@@ -1548,6 +1590,7 @@
       moveComposerToDock();
     }
     updateContinueButtons();
+    refreshFoldAllButton();
     afterContentChange();
   }
 
@@ -1972,18 +2015,15 @@
     $("btnStop").classList.toggle("hidden", !running);
     $("btnSend").classList.remove("hidden");
     const send = $("btnSend");
-    if (running) {
-      // Stop is the only filled circle while running; Send is demoted to the
-      // mode chip it actually acts as (Queue / Steer).
-      send.className = "cc-chip cc-toggle on";
-      send.textContent = S.queueMode ? "Queue" : "Steer";
-      send.title = S.queueMode ? "Queue message after current turn" : "Steer into running turn";
-    } else {
-      send.className = "send-btn";
-      send.textContent = "";
-      send.appendChild(icon("arrow-up", 18));
-      send.title = "Send";
-    }
+    // The send button stays the same arrow icon; while a turn runs its colour
+    // says what pressing it does (accent = steer into the turn, muted = queue).
+    send.className = "send-btn" + (running ? (S.queueMode ? " q" : " steer") : "");
+    send.innerHTML = "";
+    send.appendChild(icon("arrow-up", 18));
+    send.title = running
+      ? (S.queueMode ? "Queue message after current turn" : "Steer into running turn")
+      : "Send";
+    send.setAttribute("aria-label", send.title);
     $("workingRow").classList.toggle("hidden", !running && S.steers.length === 0 && !S.queued);
     const pendingSteers = S.steers.length;
     $("workingText").textContent = running
@@ -2077,17 +2117,35 @@
     const text = input.value;
     const hasAtt = S.attachments.length > 0;
     if (!text.trim() && !hasAtt) return;
-    if (!$("slashMenu").classList.contains("hidden") && S.slashItems.length) {
-      const sel = S.slashItems[S.slashSel];
-      if (sel && sel.usage && sel.name === text.trim() ) {
-        completeSlash(sel);
-        return;
-      }
-    }
-    hidePopups();
 
     if (text.trim().startsWith("/") && !hasAtt) {
-      const cmdText = text.trim();
+      let cmdText = text.trim();
+      // A half-typed command resolves to the highlighted match before it runs
+      // (TUI parity): an exact name runs as typed; a match that wants an
+      // argument completes to `name ` and waits instead of firing a bare name
+      // (or an unknown-command error for the prefix).
+      if (!/\s/.test(cmdText)) {
+        let matches = null;
+        try { matches = await rpc("command.complete", { line: cmdText }); } catch {}
+        if (!Array.isArray(matches) && S.commands) {
+          const q = cmdText.toLowerCase();
+          matches = S.commands.filter((c) => c.name.toLowerCase().startsWith(q));
+        }
+        const exact = Array.isArray(matches) && matches.length === 1 && matches[0].name === cmdText;
+        if (!exact && Array.isArray(matches) && matches.length) {
+          const menuOpen = !$("slashMenu").classList.contains("hidden");
+          const target = matches[menuOpen ? Math.min(S.slashSel, matches.length - 1) : 0] || matches[0];
+          if (target.usage) {
+            input.value = target.name + " ";
+            autoGrow();
+            hidePopups();
+            input.focus();
+            return;
+          }
+          cmdText = target.name;
+        }
+      }
+      hidePopups();
       input.value = "";
       autoGrow();
       // `/help`, `/version`, `/mcp`, `/plugin`, `/upgrade`, `/reload` answer
@@ -2400,6 +2458,8 @@
       r.onclick = () => completeSlash(c);
       box.appendChild(r);
     });
+    // Arrow-key selection must stay in view inside the scrollable popup.
+    box.querySelector(".pop-item.active")?.scrollIntoView({ block: "nearest" });
   }
 
   function completeSlash(c) {
@@ -2429,6 +2489,7 @@
       r.onclick = () => chooseMention(f);
       box.appendChild(r);
     });
+    box.querySelector(".pop-item.active")?.scrollIntoView({ block: "nearest" });
   }
   function chooseMention(f) {
     if (!S.mentionRange || !f) return;

@@ -153,13 +153,6 @@
               </button>
             </div>
 
-            <div class="tx-toolbar">
-              <button id="btnFoldAll" class="tx-tool-btn" title="Expand / collapse all thinking and tool rows (Ctrl+T)">
-                <svg class="i i-14" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-                <span id="foldAllLabel">Fold all</span>
-              </button>
-            </div>
-
             <div id="messages" class="messages"></div>
 
             <div id="workingRow" class="working-row hidden">
@@ -220,6 +213,10 @@
             <button id="chipBranch" class="ctx-chip hidden" title="Current git branch — click to see git status">
               <svg class="i i-14" aria-hidden="true"><use href="#i-branch"/></svg>
               <span id="chipBranchLabel">main</span>
+            </button>
+            <button id="btnFoldAll" class="ctx-chip hidden" title="Expand / collapse all thinking and tool rows (Ctrl+T)">
+              <svg class="i i-14" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+              <span id="foldAllLabel">Fold all</span>
             </button>
             <span class="ctx-spacer"></span>
             <span id="ctxUsageText" class="ctx-usage-text"></span>
