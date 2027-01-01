@@ -1523,16 +1523,26 @@
     } catch {}
   }
 
+  function kTok(n) { return n >= 100000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n); }
+
   function applyUsage(u) {
     if (!u) return;
     S.usage = u;
     if (S.info && S.info.model !== u.model) S.info.model = u.model;
     $("btnModelLabel").textContent = u.model || "model";
-    const pct = Math.round((u.ratio || 0) * 100);
+    const ratio = typeof u.ratio === "number" ? u.ratio : 0;
+    const pct = Math.min(100, Math.round(ratio * 100));
     const ctx = $("ctxUsageText");
-    ctx.textContent = `${pct}% context`;
+    // Same figure the TUI status bar shows: contextTokens / window, from the
+    // server's sessionContextTokens (last report + estimate of what appended).
+    ctx.textContent = u.window
+      ? `ctx ${pct}% · ${kTok(u.contextTokens || 0)}/${kTok(u.window)}`
+      : "ctx —";
+    ctx.classList.toggle("warn", ratio >= 0.6 && ratio < 0.85);
+    ctx.classList.toggle("hot", ratio >= 0.85);
     ctx.title = `${(u.contextTokens || 0).toLocaleString()} / ${(u.window || 0).toLocaleString()} tokens`
-      + (u.prompt ? ` · in ${u.prompt} / out ${u.completion}` : "");
+      + (u.last ? ` · last call ${u.last.toLocaleString()}` : "")
+      + (u.prompt ? ` · session in ${u.prompt} / out ${u.completion}` : "");
     if (!S.pendingEffort) $("btnEffortLabel").textContent = effortLabel(u.reasoningEffort || "");
   }
 

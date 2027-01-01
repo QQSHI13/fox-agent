@@ -505,12 +505,17 @@ export class GatewayEngine {
     const last = lastPromptTokens(id);
     const budget = modelBudget(st.provider.model);
     const cfg = this.baseConfig();
+    // The context figure is sessionContextTokens (the TUI's number): the last
+    // provider report plus a chars/4 estimate of what has been appended since.
+    // Dividing `last` alone by the window read far below what is on the wire
+    // whenever a step appended tool output after the last call.
+    const contextTokens = sessionContextTokens(id);
     return {
       ...u,
       last,
-      contextTokens: sessionContextTokens(id),
+      contextTokens,
       window: budget.contextWindow,
-      ratio: budget.contextWindow > 0 ? (last || 0) / budget.contextWindow : 0,
+      ratio: budget.contextWindow > 0 ? contextTokens / budget.contextWindow : 0,
       model: st.provider.model,
       provider: st.provider.label ?? st.provider.provider ?? "openai-compatible",
       baseUrl: st.provider.baseUrl,

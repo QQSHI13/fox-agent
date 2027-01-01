@@ -838,6 +838,8 @@ kbd {
 .ctx-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-spacer { flex: 1; }
 .ctx-usage-text { font: 400 var(--fs-meta)/1.4 var(--font-mono); color: var(--text-3); }
+.ctx-usage-text.warn { color: var(--accent); }
+.ctx-usage-text.hot { color: var(--bad); }
 
 .att-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .att-item { position: relative; width: 52px; height: 52px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
