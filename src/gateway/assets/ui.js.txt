@@ -412,6 +412,11 @@
     renderSidebar();
   }
 
+  // The Recent block folds like a folder. Its key can never collide with a
+  // cwd (folders are absolute paths), and it defaults to open.
+  const RECENT_KEY = ":recent:";
+  function recentOpen() { return !S.foldedFolders.has(RECENT_KEY); }
+
   function ensureFolderLoaded(cwd) {
     if (!cwd || S.folderItems.has(cwd) || !isFolderOpen(cwd)) return;
     loadFolderPage(cwd, true);
@@ -516,15 +521,37 @@
     }
 
     // Recent chats across every folder — the plain-chat reading of the same
-    // list, without opening a project folder first.
+    // list, without opening a project folder first. Foldable like a folder.
     const recentWrap = el("div", "proj-group");
+    const rOpen = recentOpen();
     const recentHdr = el("div", "proj-hdr sb-sec-hdr");
+    recentHdr.setAttribute("role", "button");
+    recentHdr.setAttribute("aria-expanded", rOpen ? "true" : "false");
+    recentHdr.tabIndex = 0;
+    const rChev = icon("chevron-right", 14);
+    rChev.classList.add("proj-chev");
+    recentHdr.appendChild(rChev);
     recentHdr.appendChild(icon("clock", 14));
     recentHdr.appendChild(el("span", "proj-name", "Recent"));
     recentHdr.appendChild(el("span", "proj-count", String(S.recent.length + (S.recentHasMore ? "+" : ""))));
+    const toggleRecent = () => {
+      if (recentOpen()) S.foldedFolders.add(RECENT_KEY);
+      else S.foldedFolders.delete(RECENT_KEY);
+      saveFolderState();
+      renderSidebar(true);
+    };
+    recentHdr.onclick = toggleRecent;
+    recentHdr.addEventListener("keydown", (e) => {
+      if (e.target !== recentHdr) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleRecent(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); if (recentOpen()) toggleRecent(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); if (!recentOpen()) toggleRecent(); }
+    });
     recentWrap.appendChild(recentHdr);
-    for (const s of S.recent) recentWrap.appendChild(sessionRow(s, true));
-    if (S.recentHasMore) recentWrap.appendChild(sentinel("Load more", loadRecentMore));
+    if (rOpen) {
+      for (const s of S.recent) recentWrap.appendChild(sessionRow(s, true));
+      if (S.recentHasMore) recentWrap.appendChild(sentinel("Load more", loadRecentMore));
+    }
     box.appendChild(recentWrap);
 
     // Project folders — folded by default, sessions fetched on open.
