@@ -204,6 +204,19 @@ async function openMainWindow(url) {
         if (/^https?:/i.test(target)) shell.openExternal(target);
       }
     });
+    // A desktop window is not a web page: dragging a selection across the
+    // transcript feels like a text editor, not an app. The page is the same
+    // one the browser serves, so the lock is injected here rather than in
+    // ui.css — browser users keep selection (and its copy path). Inputs stay
+    // selectable: the composer needs it to edit what you typed.
+    mainWindow.webContents.on("did-finish-load", () => {
+      mainWindow.webContents.insertCSS(`
+        html, body { user-select: none; -webkit-user-select: none; }
+        input, textarea, [contenteditable="true"] {
+          user-select: text; -webkit-user-select: text;
+        }
+      `);
+    });
   }
   await mainWindow.loadURL(url);
   mainWindow.show();
