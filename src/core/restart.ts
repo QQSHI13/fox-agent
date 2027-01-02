@@ -109,6 +109,23 @@ export function restartArgvFrom(
 }
 
 /**
+ * Whether this process can really replace itself with `execve`.
+ *
+ * `typeof process.execve === "function"` is NOT the probe. On win32 Bun 1.5.0
+ * exposes the function and it THROWS the moment it is called ("The feature
+ * process.execve is unavailable on the current platform") — plus a Node
+ * ExperimentalWarning. The typeof check let that through, so `/restart` tore
+ * the whole TUI down and only then found out it could not re-exec, and the
+ * owner daemon's reload exited with a `failed` marker instead of declining.
+ * The platform is the honest answer: win32 has no execve.
+ *
+ * `platform` is a parameter so a test can pin the refusal from a unix host.
+ */
+export function canExecve(platform: string = process.platform): boolean {
+  return platform !== "win32" && typeof process.execve === "function";
+}
+
+/**
  * Replace this process. Does not return on success.
  *
  * Callers MUST have torn down anything that cannot survive an exec — the
@@ -119,12 +136,11 @@ export function restartArgvFrom(
  */
 export function execRestart(sessionId: string): never {
   const { command, args } = restartArgv(sessionId);
-  // `execve` is absent on Windows and on a Bun build without it. Checked rather
-  // than assumed: reaching an undefined call here would throw INSIDE the
-  // teardown, after the terminal is already gone.
-  const execve = process.execve;
-  if (typeof execve !== "function")
+  // The platform check, not a typeof: see canExecve — on win32 the function is
+  // defined and throws when called, so probing with typeof gets past the guard.
+  if (!canExecve())
     throw new Error("restart failed: this platform cannot re-exec");
+  const execve = process.execve!;
   execve.call(
     process,
     command,
@@ -151,9 +167,16 @@ export function setRestartHandler(
   handler = fn;
 }
 
-/** True when this front end can restart itself (the TUI can; a piped run cannot). */
+/**
+ * True when this front end can restart itself (the TUI can; a piped run cannot).
+ *
+ * The platform is part of the answer. With only the handler checked, win32
+ * looked restartable: `/restart` tore the whole TUI down, and the `execve`
+ * call only then discovered the platform cannot re-exec — so the user lost
+ * their session and got a line of error text on the shell instead of a refusal.
+ */
 export function canRestart(): boolean {
-  return handler !== null;
+  return handler !== null && canExecve();
 }
 
 /**

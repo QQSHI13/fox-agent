@@ -12,11 +12,11 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  canExecve,
   restartArgv,
   restartArgvFrom,
   ownerDaemonArgv,
   OWNER_FLAG,
-
   canRestart,
   requestRestart,
   setRestartHandler,
@@ -193,6 +193,23 @@ describe("both run modes slice the program prefix correctly", () => {
     const compiledUser = compiled.args.slice(0); // no program prefix
     const sourceUser = source.args.slice(1); // drop the script path
     expect(compiledUser).toEqual(sourceUser);
+  });
+});
+
+describe("canExecve: the platform, not typeof", () => {
+  // On win32 Bun 1.5.0 exposes process.execve as a function and it THROWS when
+  // called ("The feature process.execve is unavailable on the current
+  // platform"). A typeof probe passed, so /restart tore the TUI down before
+  // finding out — and the owner daemon closed its socket and MCP children for
+  // a reload that could never happen.
+  test("win32 can never re-exec, whatever typeof says", () => {
+    expect(canExecve("win32")).toBe(false);
+  });
+
+  test("a unix platform can re-exec when the runtime exposes execve", () => {
+    const expected = typeof process.execve === "function";
+    expect(canExecve("linux")).toBe(expected);
+    expect(canExecve("darwin")).toBe(expected);
   });
 });
 

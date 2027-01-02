@@ -26,7 +26,7 @@ import { chmodSync, existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { connectIpc, Link, socketAnswers } from "../core/ipc.ts";
-import { OWNER_FLAG, ownerDaemonArgv } from "../core/restart.ts";
+import { OWNER_FLAG, ownerDaemonArgv, canExecve } from "../core/restart.ts";
 import {
   daemonBuildId,
   readReloadMarker,
@@ -606,11 +606,14 @@ export async function runOwnerDaemon(
         });
         setTimeout(() => process.exit(1), 10);
       };
-      const execve = process.execve;
-      if (typeof execve !== "function") {
+      // canExecve, not a typeof: on win32 Bun defines process.execve and it
+      // THROWS when called, so the typeof probe fell through to the try/catch
+      // below and tore the daemon down for a reload that could never happen.
+      if (!canExecve()) {
         fail();
         return;
       }
+      const execve = process.execve!;
       const { command, args } = ownerDaemonArgv(
         sockPath,
         cfg.current().path,
@@ -701,6 +704,17 @@ export async function runOwnerDaemon(
       }
 
       if (method === "reload") {
+        // A platform that cannot re-exec (win32: Bun exposes process.execve but
+        // it throws) must DECLINE here, before anything is scheduled — the old
+        // path scheduled the swap, closed the socket and the MCP children, and
+        // only then found out, leaving the daemon dead mid-reload.
+        if (!canExecve()) {
+          return {
+            ok: false,
+            error: "this owner cannot reload on this platform (no execve)",
+            proto: OWNER_PROTO,
+          };
+        }
         // An unchanged build id is a no-op unless forced. The exec drops every
         // attached host and steer queue in the TurnOwner (they live only in
         // this process), so the swap waits for the running turns to drain
