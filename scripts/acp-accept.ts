@@ -20,7 +20,7 @@
  *   bun scripts/acp-accept.ts            # after `bun run build`
  *   bun scripts/acp-accept.ts --verbose  # dump every frame
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -39,6 +39,8 @@ const FOX =
     existsSync(p),
   ) ?? join(ROOT, "bin", "fox");
 const VERBOSE = process.argv.includes("--verbose");
+/** Name acpx resolves through .acpxrc.json's `agents` map (see runAcpx). */
+const ACCEPT_AGENT = "foxaccept";
 
 const failures: string[] = [];
 let checks = 0;
@@ -83,11 +85,17 @@ async function runAcpx(
   env: Record<string, string>,
   cwd: string,
 ): Promise<RunResult> {
+  // The agent is named in a project .acpxrc.json rather than passed as
+  // `--agent "<path> --acp"`: acpx on Windows refuses a raw command string
+  // ("Raw agent command strings are not supported on Windows. Configure the
+  // agent with an argv array") and the config form works on every platform.
+  writeFileSync(
+    join(cwd, ".acpxrc.json"),
+    JSON.stringify({ agents: { [ACCEPT_AGENT]: { argv: [FOX, "--acp"] } } }),
+  );
   const p = Bun.spawn(
     [
       "acpx",
-      "--agent",
-      `${FOX} --acp`,
       "--cwd",
       cwd,
       "--format",
@@ -102,6 +110,7 @@ async function runAcpx(
       // no key), so `skip` keeps acpx from inventing an auth step
       "--auth-policy",
       "skip",
+      ACCEPT_AGENT,
       ...args,
     ],
     { cwd, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" },
