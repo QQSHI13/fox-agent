@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { countProcs } from "./fixtures/proc.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
 const SDK_SERVER = join(
@@ -62,12 +63,7 @@ function fixtureCfg(names: string[]) {
 
 /** Live processes running THIS file's fixture, so a leaked child is observable. */
 function fixtureProcs(): number {
-  // `-ww` so a long socket path is not truncated — macOS ps truncates without it.
-  const p = Bun.spawnSync(["ps", "-ww", "-eo", "args"]);
-  return p.stdout
-    .toString()
-    .split("\n")
-    .filter((l) => l.includes("mcp-server.ts") && l.includes(SCOPE)).length;
+  return countProcs(SCOPE);
 }
 
 describe.skipIf(!CAN_RUN)("mcpRemoveServers", () => {

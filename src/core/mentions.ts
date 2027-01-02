@@ -15,6 +15,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { sniffBinary } from "./fs.ts";
 import {
   MAX_ATTACH_BYTES,
@@ -41,7 +42,9 @@ export function droppedPath(
     t = t.slice(1, -1);
   if (t.startsWith("file://")) {
     try {
-      t = decodeURIComponent(new URL(t).pathname);
+      // fileURLToPath, not `.pathname`: on win32 the latter is `/C:/Users/…`,
+      // which then fails to stat, so a dropped file silently never resolved.
+      t = fileURLToPath(t);
     } catch {
       return null;
     }

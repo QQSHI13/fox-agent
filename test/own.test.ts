@@ -29,13 +29,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { canOwnTerminal, ownTerminal } from "../src/tui/own.ts";
 import { removeTmp } from "./fixtures/tmp.ts";
 
 const hasLibc = canOwnTerminal();
 const probeTest = hasLibc ? test : test.skip;
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 /**
  * Run `body` in a pty with ownership taken, and return its JSON verdict.

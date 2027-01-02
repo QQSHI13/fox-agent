@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BIG_LEN } from "./fixtures/mcp-server.ts";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { countProcs, pidAlive, sleepArgv } from "./fixtures/proc.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
 const SDK_SERVER = join(
@@ -70,12 +71,7 @@ function fixtureCfg(name = "fix") {
 
 /** Live processes running THIS file's fixture, so a leak is observable. */
 function fixtureProcs(): number {
-  // `-ww` so a long socket path is not truncated — macOS ps truncates without it.
-  const p = Bun.spawnSync(["ps", "-ww", "-eo", "args"]);
-  return p.stdout
-    .toString()
-    .split("\n")
-    .filter((l) => l.includes("mcp-server.ts") && l.includes(SCOPE)).length;
+  return countProcs(SCOPE);
 }
 
 describe.skipIf(!CAN_RUN)("mcp bridge against a live server", () => {
@@ -369,7 +365,7 @@ describe("closeMcp: a wedged server must not hang shutdown", () => {
   test("a close() that never settles returns within the deadline and kills the child", async () => {
     const { closeClients } = await import("../src/mcp/client.ts");
     // a real live child, so the kill path is exercised against a real pid
-    const child = Bun.spawn(["sleep", "300"]);
+    const child = Bun.spawn(sleepArgv(300));
     let closeCalled = false;
     const wedged = {
       close: () =>
@@ -387,14 +383,12 @@ describe("closeMcp: a wedged server must not hang shutdown", () => {
     expect(took).toBeLessThan(10_000);
     // the wedged server's child was force-killed, not left behind
     await Bun.sleep(100); // signal delivery
-    const alive =
-      Bun.spawnSync(["kill", "-0", String(child.pid)]).exitCode === 0;
-    expect(alive).toBe(false);
+    expect(pidAlive(child.pid)).toBe(false);
   }, 30_000);
 
   test("a well-behaved close still wins the race (no premature kill of a live close)", async () => {
     const { closeClients } = await import("../src/mcp/client.ts");
-    const child = Bun.spawn(["sleep", "300"]);
+    const child = Bun.spawn(sleepArgv(300));
     let resolved = false;
     const good = {
       close: async () => {
@@ -410,9 +404,7 @@ describe("closeMcp: a wedged server must not hang shutdown", () => {
     // reaped — either way ESRCH must be swallowed, not thrown. Signal delivery
     // is async, so give the kernel a beat before probing liveness.
     await Bun.sleep(100);
-    const alive =
-      Bun.spawnSync(["kill", "-0", String(child.pid)]).exitCode === 0;
-    expect(alive).toBe(false);
+    expect(pidAlive(child.pid)).toBe(false);
   });
 });
 

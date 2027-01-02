@@ -17,6 +17,15 @@ import { removeTmp } from "./fixtures/tmp.ts";
 let home: string;
 let skills: string;
 
+/**
+ * A TOML string array from JS strings. Hand-writing `["C:\Users\…"]` is an
+ * invalid TOML escape on win32 (a backslash starts an escape sequence) — the
+ * config writer escapes properly, so the test must too.
+ */
+function tomlArr(...items: string[]): string {
+  return JSON.stringify(items);
+}
+
 function skillFile(dir: string, name: string, content: string): string {
   mkdirSync(dir, { recursive: true });
   const p = join(dir, `${name}.md`);
@@ -209,7 +218,7 @@ describe("the skills config key", () => {
       "SKILL",
       "---\nname: alpha\ndescription: a\n---\n",
     );
-    writeFileSync(cfgPath, `skills = ["${skills}"]\n`);
+    writeFileSync(cfgPath, `skills = ${tomlArr(skills)}\n`);
     process.env.FOX_AGENT_CONFIG = cfgPath;
     try {
       resetSkills();
@@ -247,7 +256,7 @@ describe("the skills config key", () => {
     );
     const repo = join(home, "repo");
     mkdirSync(repo, { recursive: true });
-    writeFileSync(join(repo, "fox-agent.toml"), `skills = ["${skills}"]\n`);
+    writeFileSync(join(repo, "fox-agent.toml"), `skills = ${tomlArr(skills)}\n`);
     // an explicit --config must exist, so name a real (empty) one
     const cfgPath = join(home, "config.toml");
     writeFileSync(cfgPath, "");
@@ -269,7 +278,7 @@ describe("the skills config key", () => {
     );
     const repo = join(home, "repo");
     mkdirSync(repo, { recursive: true });
-    writeFileSync(join(repo, "fox-agent.toml"), `skills = ["${skills}"]\n`);
+    writeFileSync(join(repo, "fox-agent.toml"), `skills = ${tomlArr(skills)}\n`);
     const cfgPath = join(home, "config.toml");
     writeFileSync(cfgPath, "");
     resetSkills();

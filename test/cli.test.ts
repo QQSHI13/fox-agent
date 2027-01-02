@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { killProcs } from "./fixtures/proc.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 let home: string;
@@ -23,17 +24,12 @@ afterEach(() => {
   // There is no in-process mode any more: a CLI run that reaches a turn spawns
   // the owner daemon for this tmp home, and it has no idle exit. Kill it
   // before the home is deleted, or daemons pile up across runs.
-  try {
-    const { execSync } = require("node:child_process") as typeof import("node:child_process");
-    execSync(`pkill -f "${join(home, "owner.sock")}" || true`, {
-      stdio: "ignore",
-    });
-  } catch {}
+  killProcs(join(home, "owner.sock"));
   removeTmp(home);
 });
 
 function runCli(args: string[], env: Record<string, string> = {}) {
-  const p = Bun.spawnSync(["bun", "run", CLI, ...args], {
+  const p = Bun.spawnSync([process.execPath, "run", CLI, ...args], {
     cwd: work,
     env: {
       ...process.env,
@@ -115,7 +111,7 @@ describe("headless slash commands", () => {
   test("-p without a prompt reads the prompt from piped stdin", () => {
     // the usage says `[prompt]` is optional; bare `-p` used to die with
     // "-p needs a value" instead of reading stdin
-    const p = Bun.spawnSync(["bun", "run", CLI, "-p"], {
+    const p = Bun.spawnSync([process.execPath, "run", CLI, "-p"], {
       cwd: work,
       stdin: Buffer.from("/usage\n"),
       env: {
@@ -134,7 +130,7 @@ describe("headless slash commands", () => {
   test("-p with an empty piped stdin exits 1 with one clean error, no stack", () => {
     // `fox -p < /dev/null` used to fall into plainLoop and crash with a
     // ReadableStream TypeError; it must say what was missing instead
-    const p = Bun.spawnSync(["bun", "run", CLI, "-p"], {
+    const p = Bun.spawnSync([process.execPath, "run", CLI, "-p"], {
       cwd: work,
       stdin: Buffer.from(""),
       env: {

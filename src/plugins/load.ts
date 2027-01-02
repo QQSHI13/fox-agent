@@ -12,7 +12,7 @@
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { ok, fail } from "../core/tool.ts";
@@ -140,7 +140,9 @@ async function importPlugin(
     const dir = mkdtempSync(join(tmpdir(), "fox-plugin-"));
     try {
       const res = await Bun.build({
-        entrypoints: [decodeURIComponent(new URL(href).pathname)],
+        // fileURLToPath, not `.pathname`: on win32 the latter is `/C:/Users/…`,
+        // which Bun.build then refuses (EINVAL: failed to open root directory)
+        entrypoints: [fileURLToPath(href)],
         target: "bun",
         format: "esm",
         plugins: [

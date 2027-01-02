@@ -345,6 +345,10 @@ async function connectOrSpawnOnce(sockPath: string): Promise<Link | null> {
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
+      // win32: a non-detached child dies with its console/parent — the `fox
+      // gateway` CLI exited and took the daemon (and its listener) with it.
+      // POSIX children already survive, so no new process group is needed there.
+      detached: process.platform === "win32",
       env: childEnv(),
     });
     p.unref();

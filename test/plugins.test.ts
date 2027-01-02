@@ -725,7 +725,7 @@ describe("global-only plugin config", () => {
   test("a global config may name plugins", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const globalPath = join(home, "config.toml");
-    writeFileSync(globalPath, `plugins = ["${FIX_OK}"]\n`);
+    writeFileSync(globalPath, `plugins = ${JSON.stringify([FIX_OK])}\n`);
 
     const cfg = loadConfig(
       { cwd: work, configPath: globalPath },
@@ -739,7 +739,7 @@ describe("global-only plugin config", () => {
     const { loadConfig } = await import("../src/core/config.ts");
     writeFileSync(
       join(work, "fox-agent.toml"),
-      `plugins = ["${FIX_OK}"]\nmaxSteps = 7\n`,
+      `plugins = ${JSON.stringify([FIX_OK])}\nmaxSteps = 7\n`,
     );
 
     const cfg = loadConfig({ cwd: work }, { FOX_AGENT_MODEL: "test-model" });
@@ -764,7 +764,7 @@ describe("global-only plugin config", () => {
   test("plugins from two loads do not accumulate", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const globalPath = join(home, "config.toml");
-    writeFileSync(globalPath, `plugins = ["${FIX_OK}"]\n`);
+    writeFileSync(globalPath, `plugins = ${JSON.stringify([FIX_OK])}\n`);
     const a = loadConfig(
       { cwd: work, configPath: globalPath },
       { FOX_AGENT_MODEL: "test-model" },
@@ -851,7 +851,7 @@ describe("plugin tools in the registry", () => {
   test("config warnings reach the caller through buildRegistry", async () => {
     const { loadConfig } = await import("../src/core/config.ts");
     const { buildRegistry } = await import("../src/tools/index.ts");
-    writeFileSync(join(work, "fox-agent.toml"), `plugins = ["${FIX_OK}"]\n`);
+    writeFileSync(join(work, "fox-agent.toml"), `plugins = ${JSON.stringify([FIX_OK])}\n`);
     const cfg = loadConfig(
       { cwd: work },
       { FOX_AGENT_MODEL: "test-model", FOX_AGENT_API_KEY: "k" },
@@ -1607,7 +1607,7 @@ describe("plugin management", () => {
   const FIX_BASE = "plugin-pack.ts";
   function configFile(): string {
     const p = join(home, "config.toml");
-    writeFileSync(p, `plugins = ["${FIX_PACK}"]\n`);
+    writeFileSync(p, `plugins = ${JSON.stringify([FIX_PACK])}\n`);
     return p;
   }
   async function mgmtCfg() {
@@ -1649,7 +1649,9 @@ describe("plugin management", () => {
       config: reloaded as never,
       configPath: path,
     });
-    expect(listed).toMatch(/off\s+\/.*plugin-pack\.ts/);
+    // win32 paths use backslashes and start with a drive, so match the file
+    // name after the `off` column rather than a leading `/`
+    expect(listed.replaceAll("\\", "/")).toMatch(/off\s+\S*plugin-pack\.ts/);
     // back on again clears the entry
     const on = await t.pluginSetEnabled(
       { config: reloaded as never, configPath: path },
@@ -1698,7 +1700,7 @@ describe("plugin management", () => {
     ).toContain("unknown plugin");
     // same file by two spellings: the shared basename is ambiguous
     const { loadConfig } = await import("../src/core/config.ts");
-    writeFileSync(path, `plugins = ["${FIX_PACK}", "./${FIX_BASE}"]\n`);
+    writeFileSync(path, `plugins = ${JSON.stringify([FIX_PACK, `./${FIX_BASE}`])}\n`);
     const cfg2 = loadConfig({ cwd: home, configPath: path }, {});
     expect(
       await t.pluginInfoText(

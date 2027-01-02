@@ -20,6 +20,8 @@ import { lookupOnPath } from "../src/lsp/servers.ts";
 import { buildRuntimeHeader } from "../src/loop/prompt.ts";
 import { removeTmp } from "./fixtures/tmp.ts";
 
+const WIN = process.platform === "win32";
+
 /** Captured at load, the same moment `execDef` was built — mutations below must not affect it. */
 const AMBIENT = shellName();
 const savedShell = process.env.SHELL;
@@ -42,13 +44,17 @@ function fakeShell(): { path: string; cleanup: () => void } {
 describe("shell resolution", () => {
   test("is an absolute, executable path — never a bare name that may not exist", () => {
     const p = shellPath();
-    expect(p.startsWith("/")).toBe(true);
+    // win32 has no root "/": a drive-absolute path (C:\...) is the equivalent
+    expect(WIN ? /^[A-Za-z]:[\\/]/.test(p) : p.startsWith("/")).toBe(true);
     expect(() => accessSync(p, constants.X_OK)).not.toThrow();
   });
 
   test("shellName is the path's basename, so the two can never disagree", () => {
-    expect(shellPath().endsWith(`/${shellName()}`)).toBe(true);
+    // a windows path ends with a backslash, not a slash
+    const sep = WIN ? "\\" : "/";
+    expect(shellPath().endsWith(`${sep}${shellName()}`)).toBe(true);
     expect(shellName()).not.toContain("/");
+    expect(shellName()).not.toContain("\\");
   });
 
   test("$SHELL wins when it names something executable", () => {
@@ -173,14 +179,23 @@ describe("PATH lookup: separators and PATHEXT are per platform", () => {
       "/usr/bin:/opt/bin",
       ":",
       [""],
-      (p) => p === "/opt/bin/tsc",
+      // join() uses the host separator, so assert against the path the walk
+      // actually builds rather than an assumed slash
+      (p) => p === join("/opt/bin", "tsc"),
     );
     expect(hit).toBe(true);
   });
 
   test("commandExists finds this platform's own shell on PATH", () => {
     // the shell we resolved is a real file, so it must be findable
-    expect(lookupOnPath("sh", "/usr/bin:/bin", ":", [""])).toBe(true);
+    if (WIN) {
+      // win32: ;-separated PATH and a PATHEXT suffix
+      const dir = shellPath().replace(/[\\/][^\\/]+$/, "");
+      const base = shellName().replace(/\.exe$/i, "");
+      expect(lookupOnPath(base, dir, ";", [".EXE", ""])).toBe(true);
+    } else {
+      expect(lookupOnPath("sh", "/usr/bin:/bin", ":", [""])).toBe(true);
+    }
   });
 });
 
@@ -216,7 +231,9 @@ describe("what the model is told", () => {
     });
     const shell = /^os: .*shell=(\S+)$/m.exec(h)?.[1];
     expect(shell).toBeTruthy();
-    expect(shell!.startsWith("/")).toBe(true);
+    expect(WIN ? /^[A-Za-z]:[\\/]/.test(shell!) : shell!.startsWith("/")).toBe(
+      true,
+    );
     expect(() => accessSync(shell!, constants.X_OK)).not.toThrow();
   });
 });

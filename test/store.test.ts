@@ -252,8 +252,12 @@ describe("session recency", () => {
   });
 
   test("listings rank by last use, not by birth", async () => {
-    const { createSession, appendMessage, listSessions, latestSessionFor } =
-      await import("../src/store/db.ts");
+    const {
+      createSession,
+      appendMessage,
+      listSessions,
+      latestSessionFor,
+    } = await import("../src/store/db.ts");
     const old = createSession("/w", "m1");
     const fresh = createSession("/w", "m1"); // created later, never touched
     expect(listSessions()[0].id).toBe(fresh.id);
@@ -278,6 +282,7 @@ describe("session recency", () => {
       listSessions,
       latestSessionFor,
       getSession,
+      closeSessionHandle,
     } = await import("../src/store/db.ts");
     const { sessionDbPath } = await import("../src/core/paths.ts");
     const { rmSync } = await import("node:fs");
@@ -296,7 +301,10 @@ describe("session recency", () => {
       tokens: 1,
     });
 
-    // user deletes the file by hand — the index row used to list it forever
+    // user deletes the file by hand — the index row used to list it forever.
+    // The handle is closed first because win32 cannot unlink a file a live
+    // sqlite connection still holds (POSIX unlinks it happily).
+    closeSessionHandle(ghost.id);
     rmSync(sessionDbPath(ghost.id));
     const list = listSessions();
     expect(list.map((r) => r.id)).toEqual([live.id]);
@@ -309,8 +317,13 @@ describe("session recency", () => {
     // `latestSessionFor` used to try exactly TWO rows and then give up, so two
     // hand-deleted session files made `fox -c` report "no previous session"
     // while live ones were still listed below them.
-    const { createSession, appendMessage, listSessions, latestSessionFor } =
-      await import("../src/store/db.ts");
+    const {
+      createSession,
+      appendMessage,
+      listSessions,
+      latestSessionFor,
+      closeSessionHandle,
+    } = await import("../src/store/db.ts");
     const { sessionDbPath } = await import("../src/core/paths.ts");
     const { rmSync } = await import("node:fs");
     const live = createSession("/w", "m1");
@@ -324,6 +337,8 @@ describe("session recency", () => {
     });
     const ghost1 = createSession("/w", "m1");
     const ghost2 = createSession("/w", "m1");
+    closeSessionHandle(ghost1.id);
+    closeSessionHandle(ghost2.id);
     rmSync(sessionDbPath(ghost1.id));
     rmSync(sessionDbPath(ghost2.id));
 
@@ -465,7 +480,7 @@ describe("open session handles", () => {
     expect(held.prepare("SELECT COUNT(*) AS n FROM messages").get()).toEqual({
       n: 1,
     });
-  });
+  }, 30_000);
 
   test("an unpinned held handle is closed by the overflow, which is why pinning exists", async () => {
     // the inverse measurement: without a pin the same sequence really does
@@ -484,7 +499,7 @@ describe("open session handles", () => {
     expect(() => held.prepare("SELECT 1").get()).toThrow();
     // but the store itself is unharmed: sessionDb reopens on the next call
     expect(db.allMessages(s.id)).toHaveLength(1);
-  });
+  }, 30_000);
 
   test("a fork of a session survives the cache being full", async () => {
     // forkSession holds srcDb across a checkpoint and a VACUUM INTO, so an
@@ -503,7 +518,7 @@ describe("open session handles", () => {
     const fork = db.forkSession(src.id);
     expect(fork).toBeTruthy();
     expect(db.allMessages(fork!.id)).toHaveLength(1);
-  });
+  }, 30_000);
 
   test("unpinning releases the handle for eviction again", async () => {
     const db = await import("../src/store/db.ts");
@@ -516,7 +531,7 @@ describe("open session handles", () => {
       db.sessionUsage(db.createSession("/w", "m1").id);
     expect(() => held.prepare("SELECT 1").get()).toThrow();
     expect(db.getSession(s.id)).toBeTruthy();
-  });
+  }, 30_000);
 
   test("unpinning an unknown id and pinning twice are both harmless", async () => {
     const db = await import("../src/store/db.ts");
@@ -545,7 +560,7 @@ describe("open session handles", () => {
       db.sessionUsage(db.createSession("/w", "m1").id);
     expect(() => held.prepare("SELECT 1").get()).not.toThrow();
     expect(() => otherHeld.prepare("SELECT 1").get()).toThrow();
-  });
+  }, 30_000);
 
   test("everything pinned means going over the cap, not spinning forever", async () => {
     // evict() is bounded by the map size rather than looping while size > cap;
@@ -560,7 +575,7 @@ describe("open session handles", () => {
     for (const h of held)
       expect(() => h.d.prepare("SELECT 1").get()).not.toThrow();
     for (const h of held) db.unpinSession(h.id);
-  });
+  }, 30_000);
 });
 
 describe("index usage totals", () => {

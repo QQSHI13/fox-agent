@@ -29,7 +29,12 @@ export function childEnv(
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
-    out[k] = v;
+    // Windows env blocks are case-insensitive but enumeration keeps the
+    // spelling the parent process chose — usually `Path`. A copied record is
+    // NOT a proxy, so `out.PATH` (read by our own PATH lookup and by every
+    // child that indexes the map) would be undefined; normalise the one key
+    // anything looks up by its canonical name.
+    out[process.platform === "win32" && k.toLowerCase() === "path" ? "PATH" : k] = v;
   }
   if (cwd) {
     out.PWD = cwd;

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { findUp } from "../core/discovery.ts";
 
@@ -122,7 +122,24 @@ function nativeTypescript(
 ): { name: string; cfg: LspServerConfig } | null {
   const ws = workspaceTypescript(fromDir);
   if (!ws || ws.major < 7) return null;
-  const bin = join(ws.pkgDir, "bin", "tsc");
+  // TS 7 ships `bin/tsc` as a `#!/usr/bin/env node` shim that re-execs the real
+  // binary from the platform package. Spawning the shim directly fails on
+  // win32 (no shebang, no node on PATH, and it is not an .exe), so prefer the
+  // native executable, resolved through the package's REAL path — a project
+  // that symlinks `node_modules/typescript` has no `@typescript` sibling.
+  let realPkgDir = ws.pkgDir;
+  try {
+    realPkgDir = realpathSync(ws.pkgDir);
+  } catch {}
+  const native = join(
+    realPkgDir,
+    "..",
+    "@typescript",
+    `typescript-${process.platform}-${process.arch}`,
+    "lib",
+    process.platform === "win32" ? "tsc.exe" : "tsc",
+  );
+  const bin = existsSync(native) ? native : join(ws.pkgDir, "bin", "tsc");
   if (!existsSync(bin)) return null;
   const base = BUILTIN_SERVERS.typescript;
   return {

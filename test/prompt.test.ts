@@ -167,7 +167,7 @@ describe("no git anywhere in the prompt", () => {
         .filter((l) => !l.startsWith("date: "))
         .join("\n");
     expect(stripDate(tailAfter)).toBe(stripDate(tailBefore));
-  });
+  }, 30_000);
 
   test("no subprocess is spawned to build a prompt", async () => {
     // gitInfo cost two Bun.spawnSync calls per build. Guard it by construction:

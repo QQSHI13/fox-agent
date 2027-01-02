@@ -113,7 +113,7 @@ describe("gateway workspace diff confinement", () => {
     // a non-repo cwd produces no diff at all (previously it could read via --no-index)
     expect((await workspaceDiff(plain, "secret.txt")).diff).toBe("");
     expect((await workspaceDiff("/", "etc/hostname")).diff).toBe("");
-  });
+  }, 30_000);
 });
 
 describe("gateway server origin and auth", () => {
@@ -245,7 +245,7 @@ describe("gateway UI re-entrancy and shell abort", () => {
     while (!pushed.some((p) => p.event === "shell.end") && Date.now() < endDeadline)
       await Bun.sleep(20);
     expect(pushed.some((p) => p.event === "shell.end")).toBe(true);
-  });
+  }, 30_000);
 });
 
 describe("gateway session paging and folder summary", () => {

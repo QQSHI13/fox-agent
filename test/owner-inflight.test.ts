@@ -12,6 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeTmp } from "./fixtures/tmp.ts";
 
+// NTFS has no POSIX permission bits: `statSync().mode` reports the ACL-derived
+// value (0666 for a file created with mode 0600), so the 0600 assertions are
+// only meaningful on a POSIX filesystem. The code under test still calls
+// chmod; it is simply unobservable here.
+const WIN = process.platform === "win32";
+
 let home: string;
 let prevHome: string | undefined;
 
@@ -30,7 +36,7 @@ afterEach(() => {
 const mode = (p: string) => statSync(p).mode & 0o777;
 
 describe("inflight markers", () => {
-  test("the inflight marker is owner-only (0600)", async () => {
+  test.skipIf(WIN)("the inflight marker is owner-only (0600)", async () => {
     const { recordInflight, clearInflight } =
       await import("../src/owner/inflight.ts");
     recordInflight({
@@ -43,7 +49,7 @@ describe("inflight markers", () => {
     clearInflight("s1");
   });
 
-  test("the queue marker holding the provider apiKey is owner-only (0600)", async () => {
+  test.skipIf(WIN)("the queue marker holding the provider apiKey is owner-only (0600)", async () => {
     // Regression: writeJson used the default umask, so the queue file — which
     // carries the whole wire msg including provider.apiKey — landed 0644.
     const { recordQueue, clearQueue } = await import("../src/owner/inflight.ts");
@@ -59,7 +65,7 @@ describe("inflight markers", () => {
     clearQueue("s1");
   });
 
-  test("a stale world-readable temp file is replaced, not published as-is", async () => {
+  test.skipIf(WIN)("a stale world-readable temp file is replaced, not published as-is", async () => {
     const { recordInflight } = await import("../src/owner/inflight.ts");
     const dir = join(home, "inflight");
     const tmp = join(dir, `s1.json.${process.pid}.tmp`);

@@ -162,6 +162,8 @@ describe("read", () => {
 
   test("a FIFO is refused instead of blocking the event loop", async () => {
     const p = join(dir, "pipe");
+    // mkfifo does not exist on win32; the test cannot establish the fixture there
+    if (process.platform === "win32") return;
     const made = Bun.spawnSync(["mkfifo", p]);
     if (made.exitCode !== 0) return; // no mkfifo on this host
     const r = await F.readRun({ path: "pipe" }, ctx);
@@ -409,16 +411,19 @@ describe("grep", () => {
     // matching rule is pinned here
     const { walkGrep } = await import("../src/tools/files.ts");
     const re = /needle/;
+    // win32 paths use backslashes; the assertion is about which files matched,
+    // not about the separator the host spells
+    const norm = (s: string) => s.replaceAll("\\", "/");
     const nested = walkGrep(re, dir, "nest/**/*.ts", 50);
-    expect(nested).toContain("nest/deep/a.ts");
-    expect(nested).toContain("nest/b.ts"); // ** matches zero directories too
-    expect(nested).not.toContain("root.ts");
+    expect(norm(nested)).toContain("nest/deep/a.ts");
+    expect(norm(nested)).toContain("nest/b.ts"); // ** matches zero directories too
+    expect(norm(nested)).not.toContain("root.ts");
 
     // a glob without ** still means "this basename at any depth"
     const base = walkGrep(re, dir, "*.ts", 50);
-    expect(base).toContain("root.ts");
-    expect(base).toContain("nest/b.ts");
-    expect(base).toContain("nest/deep/a.ts"); // basename fallback, any depth
+    expect(norm(base)).toContain("root.ts");
+    expect(norm(base)).toContain("nest/b.ts");
+    expect(norm(base)).toContain("nest/deep/a.ts"); // basename fallback, any depth
   });
 });
 
@@ -427,24 +432,24 @@ describe("exec", () => {
     const r = await execRun({ cmd: "echo hello-exec" }, ctx);
     expect(r.ok).toBe(true);
     expect(r.output).toContain("hello-exec");
-  });
+  }, 20_000);
 
   test("a non-zero exit is reported as a failure", async () => {
     const r = await execRun({ cmd: "exit 3" }, ctx);
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/^exit 3/);
-  });
+  }, 20_000);
 
   test("stderr is captured", async () => {
     const r = await execRun({ cmd: "echo oops >&2; exit 1" }, ctx);
     expect(r.output).toContain("oops");
-  });
+  }, 20_000);
 
   test("timeout kills the command and reports it", async () => {
     const r = await execRun({ cmd: "sleep 30", timeout_ms: 1_000 }, ctx);
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/timeout \d+ms/);
-  }, 10_000);
+  }, 30_000);
 
   test("a budget above the old 10-minute cap is honoured, not clamped", async () => {
     // used to be Math.min(600_000, …): asking for an hour silently got 10 min

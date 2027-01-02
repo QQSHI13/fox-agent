@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { killProcs } from "./fixtures/proc.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -29,15 +30,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  try {
-    const { execSync } = require("node:child_process") as typeof import("node:child_process");
-    execSync(`pkill -f "${join(home, "owner.sock")}" || true`, { stdio: "ignore" });
-  } catch {}
+  killProcs(join(home, "owner.sock"));
   removeTmp(home);
 });
 
 function runCli(args: string[], extraEnv: Record<string, string>) {
-  return Bun.spawn(["bun", "run", CLI, ...args], {
+  return Bun.spawn([process.execPath, "run", CLI, ...args], {
     cwd: work,
     env: { ...process.env, ...extraEnv },
     stdin: "ignore",

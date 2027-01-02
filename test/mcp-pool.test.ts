@@ -13,6 +13,7 @@ import { connect as netConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { countProcs, killProcs, procsMatching } from "./fixtures/proc.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
 const SDK_SERVER = join(
@@ -48,7 +49,7 @@ afterEach(async () => {
   }
   // the daemon's children are grandchildren of the test process; the daemon's
   // death does not reap them, so clean up by name
-  Bun.spawnSync(["pkill", "-f", SCOPE]);
+  killProcs(SCOPE);
   removeTmp(home);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
@@ -64,12 +65,7 @@ function fixtureCfg() {
 
 /** Live fixture processes for THIS file: the observable form of "how many pools exist". */
 function fixtureProcs(): number {
-  // `-ww` so a long socket path is not truncated to the terminal width — macOS
-  // ps truncates at 80 columns without it and every match would silently miss.
-  return Bun.spawnSync(["ps", "-ww", "-eo", "args"])
-    .stdout.toString()
-    .split("\n")
-    .filter((l) => l.includes("mcp-server.ts") && l.includes(SCOPE)).length;
+  return countProcs(SCOPE);
 }
 
 /**
@@ -221,11 +217,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
 
     // kill whoever actually serves the socket — the module-level handle may be
     // an EADDRINUSE loser that exited the moment another test's daemon won the bind
-    const pids = Bun.spawnSync(["pgrep", "-f", sockPath])
-      .stdout.toString()
-      .trim()
-      .split("\n")
-      .filter(Boolean);
+    const pids = procsMatching(sockPath).map((r) => String(r.pid));
     expect(pids.length).toBeGreaterThan(0);
     for (const pid of pids) {
       try {
@@ -495,7 +487,7 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
     expect(fixtureProcs()).toBe(2);
   }, 90_000);
 
-  test("a reload execs the daemon in place and the client waits on the marker", async () => {
+  test.skipIf(process.platform === "win32")("a reload execs the daemon in place and the client waits on the marker", async () => {
     const { ownerSocketPath } = await import("../src/owner/daemon.ts");
     const { poolTools } = await import("../src/mcp/pool.ts");
     const { ownerReload } = await import("../src/owner/client.ts");
@@ -514,9 +506,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
       output: "echo: before",
     });
 
-    const pidBefore = Bun.spawnSync(["pgrep", "-f", sockPath])
-      .stdout.toString()
-      .trim();
+    const pidBefore = procsMatching(sockPath)
+      .map((r) => r.pid)
+      .sort()
+      .join(",");
     expect(pidBefore.length).toBeGreaterThan(0);
 
     // `force` because the on-disk entry file is the one this daemon booted
@@ -544,9 +537,10 @@ describe.skipIf(!CAN_RUN)("the shared MCP pool", () => {
       }
     }
     expect(after).toMatchObject({ ok: true, output: "echo: after" });
-    const pidAfter = Bun.spawnSync(["pgrep", "-f", sockPath])
-      .stdout.toString()
-      .trim();
+    const pidAfter = procsMatching(sockPath)
+      .map((r) => r.pid)
+      .sort()
+      .join(",");
     expect(pidAfter).toBe(pidBefore);
     // and the reloaded daemon re-dialed ONE fixture child, not two
     await Bun.sleep(300);

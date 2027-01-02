@@ -1,5 +1,6 @@
 import { describe, expect, test, beforeEach, afterAll } from "bun:test";
 import { mkdtempSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportSession, importSession } from "../src/store/transfer.ts";
 import {
@@ -18,8 +19,9 @@ let home: string;
 let carry: string; // where the zip lives across the simulated device move
 
 beforeEach(() => {
-  home = mkdtempSync("/tmp/fox-transfer-");
-  carry = mkdtempSync("/tmp/fox-carry-");
+  // tmpdir(), not a literal /tmp: there is no /tmp on win32
+  home = mkdtempSync(join(tmpdir(), "fox-transfer-"));
+  carry = mkdtempSync(join(tmpdir(), "fox-carry-"));
   process.env.FOX_AGENT_HOME = home;
   // BOTH: loadConfig reads the global config from FOX_AGENT_CONFIG when set,
   // else ~/.config — setting only the home left this suite asserting against

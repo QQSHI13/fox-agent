@@ -229,7 +229,9 @@ describe("the restart door", () => {
       asked = id;
       return "a turn is running";
     });
-    expect(canRestart()).toBe(true);
+    // A handler is necessary but not sufficient: without execve (win32) the
+    // door stays shut and canRestart() is false.
+    expect(canRestart()).toBe(canExecve());
     expect(requestRestart("sess9")).toBe("a turn is running");
     expect(asked as string | null).toBe("sess9");
   });

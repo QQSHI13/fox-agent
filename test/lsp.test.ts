@@ -28,6 +28,7 @@ import {
   serverFor,
 } from "../src/lsp/servers.ts";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { sleepArgv } from "./fixtures/proc.ts";
 
 let dir: string;
 
@@ -414,7 +415,9 @@ describe("diagnose: the paths that must never break an edit", () => {
     // holds stdin open, writes nothing: the "hung server" shape. Without a
     // deadline this would block the edit forever.
     const servers = {
-      hang: { command: "sleep", args: ["30"], extensions: [".ts"] },
+      // a process that holds stdin open and says nothing: `sleep` on unix, a
+      // bun timer on win32 where `sleep` does not exist
+      hang: { command: sleepArgv(30)[0]!, args: sleepArgv(30).slice(1), extensions: [".ts"] },
     };
     const t0 = Date.now();
     expect(

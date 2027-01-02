@@ -213,7 +213,7 @@ describe("repl tool bridge", () => {
     );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("hi-from-repl");
-  });
+  }, 20_000);
 
   test("unknown tools and bad args fail loudly", async () => {
     const r = await replRun({ code: 'await tools.call("nope", {})' }, ctx);
@@ -246,7 +246,7 @@ describe("repl tool bridge", () => {
     );
     expect(r.ok).toBe(true);
     expect(r.output).toContain("declared-arg-ok");
-  });
+  }, 20_000);
 
   test("repl-in-repl nesting is capped", async () => {
     let code = "1";
@@ -351,8 +351,9 @@ describe("repl background jobs", () => {
 
     await replRun({ code: "release()" }, ctx);
     let poll = await replRun({ job: id }, ctx);
-    for (let i = 0; i < 50 && poll.output.includes("running"); i++) {
-      await new Promise((r) => setTimeout(r, 20));
+    const released = Date.now() + 20_000;
+    while (Date.now() < released && poll.output.includes("running")) {
+      await new Promise((r) => setTimeout(r, 50));
       poll = await replRun({ job: id }, ctx);
     }
     expect(poll.output).toContain("JOB_LINE");
@@ -436,8 +437,11 @@ describe("repl background jobs", () => {
     const id = /job (r\d+) started/.exec(r0.output)![1];
     turn.abort(); // the user interrupted the turn; the job keeps going
     let poll = await replRun({ job: id }, ctx);
-    for (let i = 0; i < 50 && poll.output.includes("running"); i++) {
-      await new Promise((r) => setTimeout(r, 20));
+    // time-bounded, not iteration-bounded: a cold pwsh spawn on win32 takes
+    // ~1.8 s, so 50 x 20 ms ran out while the job was still legitimately running
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline && poll.output.includes("running")) {
+      await new Promise((r) => setTimeout(r, 50));
       poll = await replRun({ job: id }, ctx);
     }
     expect(poll.ok).toBe(true);

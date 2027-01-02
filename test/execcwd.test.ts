@@ -134,9 +134,16 @@ describe("exec interrupt and encoding", () => {
 
   test("an incomplete trailing UTF-8 sequence is surfaced, not dropped", async () => {
     // the stream ends mid-character; without a decoder flush those bytes were
-    // silently discarded and the output looked empty
+    // silently discarded and the output looked empty. The bytes are written by
+    // a bun one-liner: `printf '\xe6\x97'` is a POSIX shell spelling and
+    // PowerShell has no `\x` escape.
     const { execRun } = await import("../src/tools/exec.ts");
-    const r = await execRun({ cmd: "printf '\\xe6\\x97'" }, ctx());
+    const src = Buffer.from([0xe6, 0x97]).toString("base64");
+    const cmd =
+      process.platform === "win32"
+        ? `& "${process.execPath}" -e "process.stdout.write(Buffer.from('${src}','base64'))"`
+        : `"${process.execPath}" -e "process.stdout.write(Buffer.from('${src}','base64'))"`;
+    const r = await execRun({ cmd }, ctx());
     expect(r.output).toContain("\uFFFD");
-  });
+  }, 20_000);
 });

@@ -27,6 +27,7 @@ import {
   FAKE_TEXT_REPLY,
 } from "./fixtures/fake-provider.ts";
 import { removeTmp } from "./fixtures/tmp.ts";
+import { procsMatching } from "./fixtures/proc.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -225,9 +226,13 @@ describe("owner daemon", () => {
       expect(roles).toEqual(["user", "assistant"]);
       const msgs = db.allMessages(session.id);
       expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
+      // the marker is cleared in the turn's `finally`, which runs after the
+      // assistant row is appended — wait for it rather than sampling mid-teardown
       const { inflightTurns } = await import("../src/owner/inflight.ts");
-      const still = inflightTurns();
-      expect(still.length).toBe(0);
+      const clearedBy = Date.now() + 5_000;
+      while (Date.now() < clearedBy && inflightTurns().length > 0)
+        await Bun.sleep(20);
+      expect(inflightTurns().length).toBe(0);
       db.closeAll();
     } finally {
       fake.stop();
@@ -533,11 +538,7 @@ describe("owner client", () => {
     expect(a).not.toBeNull();
     expect(b).toBe(a);
     expect(c).toBe(a);
-    const pids = Bun.spawnSync(["pgrep", "-f", sockPath])
-      .stdout.toString()
-      .trim()
-      .split("\n")
-      .filter(Boolean);
+    const pids = procsMatching(sockPath).map((r) => String(r.pid));
     expect(pids).toEqual([String(daemon!.pid)]);
     closeOwner();
   }, 60_000);
@@ -1154,14 +1155,15 @@ describe("subscribeSession", () => {
 describe("owner reload", () => {
   /** How many owner daemons are running for THIS test's socket path. */
   function ownerProcs(): number {
-    return Bun.spawnSync(["pgrep", "-f", sockPath])
-      .stdout.toString()
-      .trim()
-      .split("\n")
-      .filter(Boolean).length;
+    return procsMatching(sockPath).length;
   }
 
-  test("force reload swaps in place and the SAME pid answers ping afterwards", async () => {
+  // The in-place swap is execve: win32 has no execve (Bun exposes it and it
+  // throws), so the daemon refuses the reload before doing anything. The
+  // refusal itself is asserted below; the swap tests are skipped there.
+  const WIN = process.platform === "win32";
+
+  test.skipIf(WIN)("force reload swaps in place and the SAME pid answers ping afterwards", async () => {
     await startOwner();
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
@@ -1194,7 +1196,7 @@ describe("owner reload", () => {
     closeOwner();
   }, 60_000);
 
-  test("reload with no rebuild on disk is a no-op and leaves the daemon alive", async () => {
+  test.skipIf(WIN)("reload with no rebuild on disk is a no-op and leaves the daemon alive", async () => {
     await startOwner();
     process.env.FOX_AGENT_HOME = home;
     process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
@@ -1216,7 +1218,7 @@ describe("owner reload", () => {
     link!.sock.destroy();
   }, 60_000);
 
-  test("a reload asked while a turn is running is deferred and the owner stays reachable", async () => {
+  test.skipIf(WIN)("a reload asked while a turn is running is deferred and the owner stays reachable", async () => {
     // The regression: an accepted reload was held back by `maybeSwap` while a
     // turn ran, so no `starting` marker existed yet. The client read that as
     // "nothing in flight", dropped its link and returned null, and the spawn
