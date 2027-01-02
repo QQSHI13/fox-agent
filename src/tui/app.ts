@@ -126,8 +126,9 @@ import {
   argsJson,
   keepTail,
   diffTouchKeys,
+  dockPlaceholder,
 } from "./helpers.ts";
-export { argsSummary, argsFull, argsJson, keepTail, diffTouchKeys };
+export { argsSummary, argsFull, argsJson, keepTail, diffTouchKeys, dockPlaceholder };
 
 import {
   nodeToItems as buildNodeItems,
@@ -5038,7 +5039,7 @@ export async function startTui(
           : st0!.kind === "select"
             ? "(type to filter · ↑↓ choose · enter confirms · esc cancels)"
             : `(${resolveField(st0!.hint, getPrompt()!.answers) ?? "type your answer"} · enter submits · esc cancels)`
-        : "(type here — / commands · \\ escapes · ! shell · wheel/pgup scroll · click expands · drag/dbl-click selects)";
+        : dockPlaceholder(tui.W - 4);
       drawPrefix(inputTop, getPrompt() ? S.wizard : S.dim);
       P.dock.text(3, inputTop, placeholder, S.dim);
       pendingCaret = { x: 3, y: inputTop };

@@ -4,7 +4,7 @@
 // so an unchanged node must keep its cached rows across a rebuild — only nodes
 // whose render signature moved get touched.
 import { describe, expect, test } from "bun:test";
-import { diffTouchKeys } from "../src/tui/app.ts";
+import { diffTouchKeys, dockPlaceholder } from "../src/tui/app.ts";
 
 interface Fake {
   k: number;
@@ -108,5 +108,18 @@ describe("diffTouchKeys", () => {
     diffTouchKeys([], before, key, kindSig, sigs);
     const after = [{ k: 1, text: "x", kind: "error" }]; // same text, different kind
     expect(diffTouchKeys(before, after, key, kindSig, sigs)).toEqual([1]);
+  });
+});
+
+describe("dockPlaceholder", () => {
+  test("the full hint when it fits, shorter hint when it does not, never a mid-word cut", () => {
+    // a wide terminal gets the whole thing
+    expect(dockPlaceholder(140)).toContain("click expands");
+    // a narrow one drops the click/drag tail rather than clipping it
+    const narrow = dockPlaceholder(60);
+    expect(narrow.length).toBeLessThanOrEqual(60);
+    expect(narrow).toContain("/ commands");
+    // ends on a whole hint, never half a word
+    expect(narrow.endsWith(")")).toBe(true);
   });
 });

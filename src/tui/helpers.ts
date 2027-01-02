@@ -145,3 +145,20 @@ export function diffTouchKeys<T>(
   for (const k of prevKeys) if (!seen.has(k)) sigs.delete(k);
   return changed;
 }
+
+/**
+ * The empty-dock placeholder, longest wording that fits `avail` columns.
+ *
+ * The hint was a fixed string, so a narrow window clipped it mid-word
+ * ("… · click exp") — the tail the user never saw was the part explaining
+ * click/drag. Each step drops the least useful hint rather than truncating.
+ */
+const DOCK_HINTS = [
+  "(type here — / commands · \\ escapes · ! shell · wheel/pgup scroll · click expands · drag/dbl-click selects)",
+  "(type here — / commands · \\ escapes · ! shell · wheel/pgup scroll)",
+  "(/ commands · \\ escapes · ! shell)",
+];
+export function dockPlaceholder(avail: number): string {
+  // approx: one column per code point is exact for these ASCII strings
+  return DOCK_HINTS.find((h) => h.length <= avail) ?? "";
+}
