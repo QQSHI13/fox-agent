@@ -13,7 +13,7 @@
  * meant to preserve. So each summarized span keeps its anchor row as an empty
  * stub, and only the bodies go.
  */
-import { sessionDb, rid } from "./db.ts";
+import { sessionDb, rid, getMessage } from "./db.ts";
 import { projectView, dropViewCache } from "../context/view.ts";
 import { dropRenderCache } from "../context/render.ts";
 import { dropDisplayCache } from "../context/display.ts";
@@ -202,12 +202,14 @@ export function pruneSession(
   // compact mode deletes anchors outright (their summary comes back as a real
   // row); the other modes blank and keep them so renderContext keeps hanging
   // the summary off the anchor node
+  // The stored row, not the projected node: a hidden node's body is dropped
+  // from the resident projection (see view.ts applyOp), so the view cannot say
+  // whether there is anything left to blank. A previously pruned anchor already
+  // reads "" here, which is what keeps a second prune a no-op.
   const toStub = compact
     ? []
     : hidden.filter(
-        (s) =>
-          anchors.has(s) &&
-          (view.find((n) => n.msg.seq === s)!.msg.content ?? "") !== "",
+        (s) => anchors.has(s) && (getMessage(sessionId, s)?.content ?? "") !== "",
       );
   const toDelete = compact ? hidden : hidden.filter((s) => !anchors.has(s));
   const spans = compact ? summarySpans(sessionId) : [];

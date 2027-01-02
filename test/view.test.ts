@@ -57,6 +57,54 @@ describe("view projection", () => {
     expect(allOps(s.id)).toHaveLength(2);
   });
 
+  // A hidden node renders to nothing and is never sent, so its body is dead
+  // weight in the resident projection. Measured on a 6.8k-message session whose
+  // compaction had hidden 97 screenshots: 66MB of base64+text stayed in the
+  // view cache (heap 74MB vs 15MB without it). Hidden bodies are now dropped
+  // and read back from the stored row on restore.
+  test("a hidden node's body is dropped from the view, and restore brings it back", async () => {
+    const { createSession, appendMessage, appendOps, getMessageWithMedia } =
+      await import("../src/store/db.ts");
+    const { projectView, dropViewCache } =
+      await import("../src/context/view.ts");
+
+    const s = createSession("/tmp", "m1");
+    const big = "x".repeat(50_000);
+    const m = appendMessage(s.id, {
+      parent_id: null,
+      role: "user",
+      content: big,
+      tokens: 2,
+      media: JSON.stringify([{ mimeType: "image/png", data: "QQ==" }]),
+    });
+    appendOps(s.id, [{ kind: "delete", ids: [m.seq], summary: "folded" }]);
+
+    // warm path (ops applied after the rows were read)
+    const hidden = projectView(s.id).find((n) => n.msg.seq === m.seq)!;
+    expect(hidden.deleted).toBe(true);
+    expect(hidden.content).toBe("");
+    expect(hidden.msg.content).toBe("");
+    expect(hidden.msg.media).toBeNull();
+    // the stored row still has everything
+    const row = getMessageWithMedia(s.id, m.seq)!;
+    expect(row.content).toBe(big);
+    expect(row.media).toContain("image/png");
+
+    // and the same after a cold rebuild (projection replayed from the log)
+    dropViewCache(s.id);
+    const cold = projectView(s.id).find((n) => n.msg.seq === m.seq)!;
+    expect(cold.content).toBe("");
+    expect(cold.msg.content).toBe("");
+
+    // restore reads the row back — the /undo promise is untouched
+    appendOps(s.id, [{ kind: "restore", ids: [m.seq] }]);
+    const back = projectView(s.id).find((n) => n.msg.seq === m.seq)!;
+    expect(back.deleted).toBe(false);
+    expect(back.content).toBe(big);
+    expect(back.msg.content).toBe(big);
+    expect(back.msg.media).toContain("image/png");
+  });
+
   test("/undo unwinds a STACK of edits and /redo replays them (not a two-state toggle)", async () => {
     const { createSession, appendMessage, applyViewOps, undoOp, redoOp } =
       await import("../src/store/db.ts");

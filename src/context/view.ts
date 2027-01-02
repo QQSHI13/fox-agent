@@ -3,6 +3,7 @@ import {
   messagesAfter,
   allOps,
   opsAfter,
+  getMessageWithMedia,
   type DeleteOp,
   type MessageRow,
   type ReplaceOp,
@@ -70,9 +71,15 @@ export interface ViewNode {
    * agent-authored edit, which must never be second-guessed.
    */
   replaceVersion?: number;
+  /**
+   * Set when this node's body was dropped from the resident projection because
+   * an op hid it (see `applyOp`'s delete branch). The stored row still has it;
+   * a restore reads it back.
+   */
+  bodyDropped?: boolean;
 }
 
-function applyOp(c: ViewCache, op: ViewOp): void {
+function applyOp(c: ViewCache, op: ViewOp, sessionId: string): void {
   if (op.kind === "replace") {
     const { id, content, version } = op as ReplaceOp;
     const n = c.bySeq.get(id);
@@ -87,6 +94,13 @@ function applyOp(c: ViewCache, op: ViewOp): void {
       // no orphan check needed here: restoring a parent re-adds its calls to
       // the visible set and rechecks every dependent tool node below
       if (n) {
+        if (n.bodyDropped) {
+          // the body was dropped while hidden; un-hiding needs the stored row
+          const row = getMessageWithMedia(sessionId, n.msg.seq);
+          if (row) n.msg = row;
+          n.content = row ? row.content : "";
+          n.bodyDropped = false;
+        }
         n.hidden = false;
         n.summary = undefined;
         n.deleted = !!n.orphan;
@@ -112,6 +126,18 @@ function applyOp(c: ViewCache, op: ViewOp): void {
       if (!n || n.hidden) continue;
       n.hidden = true;
       n.deleted = true;
+      // An op-hidden node never renders and is never sent, so its body is dead
+      // weight in the resident projection: a 6.8k-message session whose
+      // compaction had hidden 97 screenshots still held 66MB of base64 and
+      // text in the view cache. Drop what the stored row carries; a
+      // ctx-authored edit (which the row does not hold) is kept as-is, and the
+      // restore branch above reads the row back if the node is ever un-hidden.
+      if (n.content === n.msg.content) {
+        n.content = "";
+        n.msg.content = "";
+        n.msg.media = null;
+        n.bodyDropped = true;
+      }
       if (summary && first) {
         n.summary = summary;
         first = false;
@@ -568,7 +594,7 @@ export function projectView(sessionId: string): ViewNode[] {
   const newOps =
     c.lastOpSeq === 0 ? allOps(sessionId) : opsAfter(sessionId, c.lastOpSeq);
   for (const row of newOps) {
-    applyOp(c, JSON.parse(row.payload) as ViewOp);
+    applyOp(c, JSON.parse(row.payload) as ViewOp, sessionId);
     if (row.seq > c.lastOpSeq) c.lastOpSeq = row.seq;
   }
 

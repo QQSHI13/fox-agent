@@ -1145,6 +1145,25 @@ export function getMessage(sessionId: string, seq: number): MessageRow | null {
   ).get(sessionId, seq) as MessageRow | null;
 }
 
+/**
+ * One message by seq, INCLUDING its media column.
+ *
+ * Only for the view's restore path: a node whose body was dropped from the
+ * resident projection while an op hid it (see applyOp) must be put back
+ * verbatim when it is un-hidden. `getMessage` is the cheap reader everything
+ * else uses; this one costs the attachment payload, so it is called once per
+ * restored node, never per render.
+ */
+export function getMessageWithMedia(
+  sessionId: string,
+  seq: number,
+): MessageRow | null {
+  return prep(
+    sessionDb(sessionId),
+    "SELECT id, seq, session_id, parent_id, role, content, tool_calls, tool_call_id, media, tokens, error, created_at FROM messages WHERE session_id = ? AND seq = ?",
+  ).get(sessionId, seq) as MessageRow | null;
+}
+
 export function lastMessage(sessionId: string): MessageRow | null {
   return prep(
     sessionDb(sessionId),
