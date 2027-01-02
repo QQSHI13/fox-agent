@@ -4,7 +4,7 @@
 // trace. Both are exercised by spawning the CLI, with a base URL pointing at a
 // closed port so any accidental provider call fails loudly instead of hanging.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeTmp } from "./fixtures/tmp.ts";
@@ -178,6 +178,15 @@ describe("headless slash commands", () => {
     expect(err).toContain("no prompt given and stdin is empty");
     expect(err).toContain("fox -p");
     expect(err).not.toMatch(/TypeError|ReadableStream|\n\s+at /);
+  }, 30_000);
+
+  test("gateway --status answers without starting a daemon", () => {
+    // `--status` used to go through connectOrSpawnOwner, so asking whether the
+    // gateway was running started an owner daemon — and left it running.
+    const r = runCli(["gateway", "--status"]);
+    expect(r.code).toBe(0);
+    expect(r.out.trim()).toBe("gateway is not running");
+    expect(existsSync(join(home, "owner.sock"))).toBe(false);
   }, 30_000);
 });
 

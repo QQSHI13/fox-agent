@@ -360,9 +360,15 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
       return;
     }
 
-    const { connectOrSpawnOwner, closeOwner } = await import("../owner/client.ts");
-    const link = await connectOrSpawnOwner();
-    if (!link) {
+    const { connectOrSpawnOwner, liveOwnerLink, closeOwner } =
+      await import("../owner/client.ts");
+    // --status and --stop are questions about the owner, and a question must
+    // not start one: spawning a daemon so a status check can answer itself
+    // left a daemon running (and a 5 s wait when the spawn failed).
+    const link = hasFlag("stop") || hasFlag("status")
+      ? await liveOwnerLink()
+      : await connectOrSpawnOwner();
+    if (!link && !hasFlag("stop") && !hasFlag("status")) {
       printErr("could not reach or start the owner daemon");
       process.exitCode = 1;
       return;
@@ -373,6 +379,10 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
         : hasFlag("status")
           ? "gateway.status"
           : "gateway.start";
+      if (!link) {
+        console.log("gateway is not running");
+        return;
+      }
       const res = (await link.request(
         {
           method,
@@ -384,7 +394,9 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
       if (hasFlag("status") || hasFlag("stop")) {
         console.log(
           res.running
-            ? `gateway running at ${res.url} (${res.clients ?? 0} client(s))`
+            ? // the entry URL, not the bare one: it is the only openable
+              // address while auth is on
+              `gateway running at ${res.entryUrl || res.url} (${res.clients ?? 0} client(s))`
             : "gateway is not running",
         );
       } else if (res.running && res.url) {
