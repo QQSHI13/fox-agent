@@ -1,0 +1,3 @@
+# Installed dependencies and electron-builder output stay local.
+node_modules/
+dist/

@@ -1,0 +1,105 @@
+{
+  "name": "fox-agent-desktop",
+  "productName": "fox-agent",
+  "version": "0.8.0",
+  "description": "fox-agent desktop — Work and Chat modes, backed by the bundled fox binary",
+  "main": "main.js",
+  "private": true,
+  "author": "QQSHI13",
+  "license": "Apache-2.0",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac dmg --arm64",
+    "dist:linux": "electron-builder --linux AppImage --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.qqshi13.foxagent",
+    "productName": "fox-agent",
+    "copyright": "Copyright © 2027 QQSHI13",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../bin",
+        "to": "bin",
+        "filter": [
+          "fox.exe"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "fox-agent",
+      "artifactName": "fox-agent-${version}-setup-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "icon.png",
+      "category": "public.app-category.developer-tools",
+      "extraResources": [
+        {
+          "from": "../bin",
+          "to": "bin",
+          "filter": [
+            "fox"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.png",
+      "category": "Development",
+      "extraResources": [
+        {
+          "from": "../bin",
+          "to": "bin",
+          "filter": [
+            "fox"
+          ]
+        }
+      ]
+    }
+  }
+}
