@@ -338,12 +338,18 @@ or the persisted $FOX_AGENT_HOME/gateway-token. Set [gateway] noAuth = true to
 turn it off (loopback binds only).
 
 Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
-  async run({ args }) {
+  async run({ args, flags }) {
     if (wantsHelp(args)) {
       console.log(commandHelp("gateway", stdoutColor()));
       return;
     }
+    // `--port`/`--hostname` are declared subcommand VALUE flags, so parseArgv
+    // consumes them into `flags` before run() sees `args` — reading only args
+    // made `fox gateway --port 8799` silently bind 8787. Scan args too, for a
+    // direct call that bypassed the parser.
     const flagVal = (name: string): string | undefined => {
+      const fromFlags = flags.get(name);
+      if (typeof fromFlags === "string") return fromFlags;
       for (let i = 0; i < args.length; i++) {
         if (args[i] === `--${name}`) return args[i + 1];
         if (args[i]!.startsWith(`--${name}=`)) return args[i]!.slice(name.length + 3);
@@ -390,7 +396,15 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
           ...(hostRaw ? { hostname: hostRaw } : {}),
         },
         10_000,
-      )) as { running?: boolean; url?: string; entryUrl?: string; clients?: number; ok?: boolean };
+      )) as { running?: boolean; url?: string; entryUrl?: string; clients?: number; ok?: boolean; error?: string };
+      // The daemon answers `{ ok: false, error }` when the bind fails (8787
+      // already held by another process). Swallowing that made `fox gateway`
+      // exit 0 with no output and no listener — indistinguishable from success.
+      if (res.error) {
+        printErr(`gateway failed to start: ${res.error}`);
+        process.exitCode = 1;
+        return;
+      }
       if (hasFlag("status") || hasFlag("stop")) {
         console.log(
           res.running
