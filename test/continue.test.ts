@@ -269,13 +269,14 @@ describe("/continue command", () => {
     expect(undone).toBeTruthy();
   });
 
-  test("an empty session answers without a continuation", async () => {
+  test("an empty session still continues, with no parent", async () => {
     const t = await setup();
     const s = t.createSession("/w", "m1");
     const state = { sessionId: s.id, cwd: "/w", provider: cfg() };
     const res = t.runSlashCommand("/continue", state as never)!;
-    expect(res.continueTurn).toBeUndefined();
-    expect(res.output).toContain("nothing to continue");
+    // no refusal line: the host runs a turn like for any other continuation
+    expect(res.output).toBeUndefined();
+    expect(res.continueTurn).toEqual({ parentId: "" });
   });
 
   test("is registered in the command table and help", async () => {

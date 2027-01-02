@@ -691,7 +691,7 @@ export async function* runTurnRemote(
         ...(opts.config ? { config: opts.config } : {}),
         ...(opts.source ? { source: opts.source } : {}),
         ...(opts.lockKind ? { lockKind: opts.lockKind } : {}),
-        ...(opts.continuationParentId
+        ...(opts.continuationParentId !== undefined
           ? { continuationParentId: opts.continuationParentId }
           : {}),
         ...(opts.prefill ? { prefill: opts.prefill } : {}),

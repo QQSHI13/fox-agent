@@ -2442,7 +2442,9 @@ Verify what you write: run the commands you document (at least the build/test en
       // prefill so the model continues that thought instead of restarting it.
       const plan = planContinue(state.sessionId);
       if (!plan) {
-        return { handled: true, output: "nothing to continue — no messages yet" };
+        // An empty session has no message to hang off, but `/continue` still
+        // runs: no refusal line, just a continuation with no parent.
+        return { handled: true, continueTurn: { parentId: "" } };
       }
       if (plan.drop.length) {
         applyViewOps(

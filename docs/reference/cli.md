@@ -174,7 +174,8 @@ the model actually saw, so after a tool call it simply answers that result.
 When the turn stopped with a thinking block followed by an empty reply, the
 empty reply is dropped (a view op — `/undo` brings it back) and the reasoning
 rides back as an assistant prefill, so the model carries that thought on
-instead of starting it over.
+instead of starting it over. On an empty session there is nothing to hang off
+and `/continue` simply starts a turn.
 
 ### Configuration
 

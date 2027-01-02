@@ -86,7 +86,7 @@ export async function* runTurnRouted(
         source: opts.source,
         lockKind: opts.lockKind,
         ...(opts.turnId ? { turnId: opts.turnId } : {}),
-        ...(opts.continuationParentId
+        ...(opts.continuationParentId !== undefined
           ? { continuationParentId: opts.continuationParentId }
           : {}),
         ...(opts.prefill ? { prefill: opts.prefill } : {}),

@@ -45,7 +45,7 @@ export async function* runTurn(
     config,
     // set when this turn answers a message that landed and needs a turn — a
     // backgrounded tool result (loop/steer.ts notifyTurn) or `/continue`
-    ...(extra.continuationParentId
+    ...(extra.continuationParentId !== undefined
       ? { continuationParentId: extra.continuationParentId }
       : {}),
     ...(extra.prefill ? { prefill: extra.prefill } : {}),

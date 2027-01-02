@@ -787,9 +787,11 @@ async function* turnBody(
   // appending a user node would duplicate it. The step chain starts from the
   // landed message instead, so the lineage shows what the reply answers.
   let userNodeSeq = 0;
-  let stepParentId: string;
+  // null for a continuation with no landed parent (`/continue` on an empty
+  // session): the chain starts from nothing rather than a bogus id.
+  let stepParentId: string | null;
   if (opts.continuationParentId !== undefined) {
-    stepParentId = opts.continuationParentId;
+    stepParentId = opts.continuationParentId || null;
   } else {
     const userMedia = opts.media?.length ? opts.media : undefined;
     const userNode = appendMessage(sessionId, {
@@ -858,7 +860,7 @@ async function* turnBody(
   // the next turn instead of vanishing. Called on every abort exit path.
   // Returns true when it drained at least one steer (so the caller can decide to
   // answer it now rather than leave it for a later turn).
-  const persistParkedSteers = (parentId: string): boolean => {
+  const persistParkedSteers = (parentId: string | null): boolean => {
     let drained = false;
     for (const text of owner.drainSteer(sessionId)) {
       drained = true;

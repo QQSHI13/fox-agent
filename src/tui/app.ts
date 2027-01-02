@@ -2423,7 +2423,7 @@ export async function startTui(
         uiBridge,
         "tui",
         {
-          ...(extra?.continuationParentId
+          ...(extra?.continuationParentId !== undefined
             ? { continuationParentId: extra.continuationParentId }
             : {}),
           ...(extra?.prefill ? { prefill: extra.prefill } : {}),
