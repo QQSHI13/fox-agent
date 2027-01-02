@@ -11,7 +11,7 @@
  * from plugin code would mean every future contributor re-deriving that order.
  */
 import type { FoxPlugin } from "../types.ts";
-import { canExecve, canRestart, requestRestart } from "../../core/restart.ts";
+import { canRestart, requestRestart } from "../../core/restart.ts";
 
 export const restartPlugin: FoxPlugin = {
   name: "bundled:restart",
@@ -22,14 +22,13 @@ export const restartPlugin: FoxPlugin = {
         "restart fox-agent in place, keeping the session (picks up a rebuilt binary)",
       run: (_arg, ctx) => {
         if (!canRestart()) {
-          // Two different refusals: no execve on this platform (win32 — the
-          // TUI is alive and would have come down for nothing), or no host at
-          // all (a piped run, which has nothing to tear down).
+          // No host at all: a piped run or `-p`, which has nothing to tear
+          // down. (A host that cannot re-exec is NOT a refusal — it tears down
+          // and prints the command to come back, see app.ts.)
           return {
             handled: true,
-            output: canExecve()
-              ? "restart is only available in the TUI — from a script, relaunch fox yourself"
-              : "this platform cannot re-exec (no execve) — quit and relaunch fox yourself",
+            output:
+              "restart is only available in the TUI — from a script, relaunch fox yourself",
           };
         }
         const refusal = requestRestart(ctx.sessionId);

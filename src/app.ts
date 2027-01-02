@@ -601,15 +601,27 @@ export async function run(parsed: Parsed): Promise<void> {
     // program image, so MCP children and tmux sessions must already be closed
     // or they are orphaned with no owner to reap them.
     if (restartTo) {
-      const { execRestart } = await import("./core/restart.ts");
-      try {
-        execRestart(restartTo);
-      } catch (e) {
-        // The terminal is already restored, so this prints on the shell.
-        printErr(
-          `${(e as Error).message} — relaunch with: fox -c ${restartTo}`,
+      const { canExecve, execRestart, restartCommandLine } = await import(
+        "./core/restart.ts"
+      );
+      if (canExecve()) {
+        try {
+          execRestart(restartTo);
+        } catch (e) {
+          // The terminal is already restored, so this prints on the shell.
+          printErr(
+            `${(e as Error).message} — relaunch with: fox -c ${restartTo}`,
+          );
+          process.exitCode = 1;
+        }
+      } else {
+        // The teardown already ran (terminal restored, session kept, this
+        // process exiting). A platform without execve cannot come back in
+        // place, so hand the user the exact command instead of a refusal while
+        // the TUI stays up.
+        process.stderr.write(
+          `\nto continue this session: ${restartCommandLine(restartTo)}\n`,
         );
-        process.exitCode = 1;
       }
     }
     return;

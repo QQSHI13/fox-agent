@@ -19,6 +19,7 @@ import {
   OWNER_FLAG,
   canRestart,
   requestRestart,
+  restartCommandLine,
   setRestartHandler,
 } from "../src/core/restart.ts";
 
@@ -229,9 +230,9 @@ describe("the restart door", () => {
       asked = id;
       return "a turn is running";
     });
-    // A handler is necessary but not sufficient: without execve (win32) the
-    // door stays shut and canRestart() is false.
-    expect(canRestart()).toBe(canExecve());
+    // A host is the whole question: a TUI on win32 still tears down and prints
+    // the relaunch command (see app.ts), it just cannot exec in place.
+    expect(canRestart()).toBe(true);
     expect(requestRestart("sess9")).toBe("a turn is running");
     expect(asked as string | null).toBe("sess9");
   });
@@ -239,5 +240,26 @@ describe("the restart door", () => {
   test("null means the host accepted", () => {
     setRestartHandler(() => null);
     expect(requestRestart("s")).toBeNull();
+  });
+});
+
+describe("restartCommandLine", () => {
+  test("reproduces the relaunch argv, quoting only what a shell would split", () => {
+    const line = withArgv(
+      ["bun", "src/cli.ts", "--config", "/tmp/a b.toml"],
+      () => restartCommandLine("sess1"),
+    );
+    // a path with a space is quoted so pasting it back keeps the arg whole;
+    // plain tokens are left alone
+    expect(line).toContain('"/tmp/a b.toml"');
+    expect(line).toContain("--config");
+    expect(line.endsWith("-c sess1")).toBe(true);
+  });
+
+  test("ends with the resume selector", () => {
+    const line = withArgv(["bun", "src/cli.ts"], () =>
+      restartCommandLine("sess9"),
+    );
+    expect(line.endsWith("-c sess9")).toBe(true);
   });
 });

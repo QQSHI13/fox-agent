@@ -126,6 +126,29 @@ export function canExecve(platform: string = process.platform): boolean {
 }
 
 /**
+ * Quote one argv token for the platform's shell. Double quotes work in POSIX
+ * sh, cmd.exe and PowerShell alike, so the only question is whether the token
+ * needs them at all.
+ */
+function quoteArg(a: string): string {
+  if (a === "" || /[\s"'&|<>()^%]/.test(a)) return `"${a}"`;
+  return a;
+}
+
+/**
+ * The command line a user can paste to come back on `sessionId`.
+ *
+ * Used where the process cannot replace itself (win32 has no execve): the TUI
+ * tears down, prints this, and exits — so `/restart` still does its real job
+ * (restore the terminal, release the session) instead of leaving the user in a
+ * live TUI with a refusal.
+ */
+export function restartCommandLine(sessionId: string): string {
+  const { command, args } = restartArgv(sessionId);
+  return [command, ...args].map(quoteArg).join(" ");
+}
+
+/**
  * Replace this process. Does not return on success.
  *
  * Callers MUST have torn down anything that cannot survive an exec — the
@@ -170,13 +193,12 @@ export function setRestartHandler(
 /**
  * True when this front end can restart itself (the TUI can; a piped run cannot).
  *
- * The platform is part of the answer. With only the handler checked, win32
- * looked restartable: `/restart` tore the whole TUI down, and the `execve`
- * call only then discovered the platform cannot re-exec — so the user lost
- * their session and got a line of error text on the shell instead of a refusal.
+ * A registered host is the whole question. Platform is NOT: a host can always
+ * come down cleanly, and whether it can come back in place is `canExecve()` —
+ * the caller decides between re-exec and printing the relaunch command.
  */
 export function canRestart(): boolean {
-  return handler !== null && canExecve();
+  return handler !== null;
 }
 
 /**
