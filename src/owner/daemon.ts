@@ -57,10 +57,13 @@ import { createDaemonConfig, providerFromConfig } from "./config.ts";
 import {
   clearInflight,
   clearQueue,
+  clearSteers,
+  durableSteers,
   inflightTurns,
   queuedTurns,
   recordInflight,
   recordQueue,
+  recordSteers,
 } from "./inflight.ts";
 
 /** argv flag that starts the owner daemon. Defined in core/restart.ts (where
@@ -120,6 +123,7 @@ export async function runOwnerDaemon(
   // "what just arrived".
   const bootInflight = inflightTurns();
   const bootQueue = queuedTurns();
+  const bootSteers = durableSteers();
 
   const owner = new TurnOwner();
   // The MCP children live here too: one daemon, one reload, one socket. A turn
@@ -278,8 +282,14 @@ export async function runOwnerDaemon(
   // "steering 1/1" kept the row after the text had already been delivered —
   // it only cleared on a poll the TUI does not run for a session it created or
   // switched to (peekRefresh lives in the boot-time mirror timer).
-  owner.onSteerChange = (sessionId, steers) =>
+  owner.onSteerChange = (sessionId, steers) => {
+    // Steers are process memory in TurnOwner and were lost on a daemon restart:
+    // the message the user watched land in the dock just vanished, with the
+    // turn it was steering carrying on without it. Mirror the queue to disk the
+    // same way `persistQueue` does for turns; the boot sweep replays it.
+    recordSteers(sessionId, steers);
     publish(sessionId, { type: "steers", steers });
+  };
 
   /** Push "a turn started/ended on this session" (plus queued count) to every subscribed window. */
   const pushRunning = (sessionId: string, running: boolean) =>
@@ -1156,9 +1166,29 @@ export async function runOwnerDaemon(
   const resumeInflight = () => {
     for (const t of bootInflight) {
       const session = getSession(t.sessionId);
+      if (!session || owner.turnRunning(t.sessionId)) {
+        if (!session) clearInflight(t.sessionId);
+        continue;
+      }
       const last = lastMessage(t.sessionId);
-      if (!session || !last || owner.turnRunning(t.sessionId)) {
-        if (!session || !last) clearInflight(t.sessionId);
+      // The user row may never have landed: the marker is written before
+      // `runTurnCore` appends it, so a daemon killed in that window left a
+      // marker whose `text` is the ONLY copy of what the user typed. Resuming
+      // as a continuation answered whatever old message happened to be last
+      // (and dropped the prompt outright when the session had no messages
+      // yet). Compare TEXT: if it did not land, run it as a NORMAL turn so
+      // the user node is written now.
+      //
+      // `created_at >= startedAt` also counts as landed: a `beforeInput` hook
+      // may have rewritten the prompt, so the row's content no longer equals
+      // the marker's raw text — but a row written during this turn means the
+      // input did land, and answering it twice would duplicate the message.
+      const landed =
+        !!last &&
+        (last.created_at >= t.startedAt ||
+          (last.role === "user" && last.content === t.text));
+      if (!landed && !t.text) {
+        clearInflight(t.sessionId);
         continue;
       }
       // Resume as a CONTINUATION of the last landed message: the user text is
@@ -1178,10 +1208,10 @@ export async function runOwnerDaemon(
         turnId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
         msg: {
           sessionId: t.sessionId,
-          text: "",
+          text: landed ? "" : t.text,
           provider: providerFromConfig(sessionConfig),
           config: sessionConfig,
-          continuationParentId: last.id,
+          ...(landed && last ? { continuationParentId: last.id } : {}),
           source: t.source ?? "resume",
         },
       };
@@ -1206,6 +1236,19 @@ export async function runOwnerDaemon(
         text: q.text,
         msg: q.msg,
       });
+    }
+    // Steered text parked on a session that was running when the daemon died.
+    // TurnOwner keeps that queue in memory; without this replay the message the
+    // user watched land in the dock simply vanished and the turn went on
+    // without it. `steer` re-enters it through the one queue, so it starts a
+    // turn when a window attaches (no host is attached this early, so it stays
+    // parked and the marker stays on disk until it is delivered).
+    for (const s of bootSteers) {
+      if (!getSession(s.sessionId)) {
+        clearSteers(s.sessionId);
+        continue;
+      }
+      owner.steer(s.sessionId, s.text);
     }
   };
   setTimeout(resumeInflight, 50);
