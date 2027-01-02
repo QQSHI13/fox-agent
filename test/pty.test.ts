@@ -259,20 +259,35 @@ describe("a lost tmux session is reported", () => {
 
 describe("pty without tmux", () => {
   test("reports a clear tool failure rather than a raw spawn crash", async () => {
-    const { drivePty } = await import("../src/plugins/bundled/pty.ts");
-    const c = ctx(sid("notmux"), workdir);
-    const realPath = process.env.PATH;
-    // an empty PATH is how Bun.which fails to find tmux
-    process.env.PATH = join(home, "empty-bin");
-    mkdirSync(process.env.PATH, { recursive: true });
-    try {
-      const res = await drivePty({ keys: "echo hi\n" }, c);
-      expect(res.ok).toBe(false);
-      expect(res.output).toMatch(/tmux is not installed/);
-    } finally {
-      process.env.PATH = realPath;
-    }
-  }, 15_000);
+    // The probe runs in a CHILD process: it has to empty PATH to make
+    // Bun.which("tmux") miss, and `bun test` runs every file in ONE process —
+    // mutating PATH here made concurrent powershell.exe spawns in other files
+    // fail with `Executable not found in $PATH: "powershell.exe"` (win32).
+    const emptyBin = join(home, "empty-bin");
+    mkdirSync(emptyBin, { recursive: true });
+    const probe = join(home, "pty-probe.ts");
+    writeFileSync(
+      probe,
+      `
+import { drivePty } from ${JSON.stringify(join(import.meta.dir, "..", "src", "plugins", "bundled", "pty.ts"))};
+process.env.PATH = ${JSON.stringify(emptyBin)};
+const res = await drivePty({ keys: "echo hi\\n" }, { sessionId: "ptytestnotmux", cwd: ${JSON.stringify(workdir)} });
+console.log(JSON.stringify({ ok: res.ok, output: res.output }));
+`,
+    );
+    const p = Bun.spawnSync([process.execPath, probe], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, FOX_AGENT_HOME: home, FOX_AGENT_CONFIG: join(home, "config.toml") },
+    });
+    expect(p.exitCode).toBe(0);
+    const res = JSON.parse(p.stdout.toString().trim().split("\n").pop()!) as {
+      ok: boolean;
+      output: string;
+    };
+    expect(res.ok).toBe(false);
+    expect(res.output).toMatch(/tmux is not installed/);
+  }, 20_000);
 });
 
 describe("pty log path", () => {

@@ -289,6 +289,21 @@ const _stmtCache = new Map<
   Map<string, ReturnType<Database["prepare"]>>
 >();
 
+/**
+ * Every statement a handle has prepared, keyed by the handle itself.
+ *
+ * `_stmtCache` cannot be the record: it only sees SQL that went through `prep`,
+ * while prune.ts and forkSession call `d.prepare(...)` directly and bun:sqlite
+ * does not finalize a prepared statement until it is finalized or collected —
+ * keeping the db/-wal/-shm files open, so on win32 the unlink that follows a
+ * close fails EBUSY. Wrapping the handle (see `trackStatements`) makes the set
+ * complete without a single call site having to remember anything.
+ */
+const _tracked = new WeakMap<
+  Database,
+  Set<ReturnType<Database["prepare"]>>
+>();
+
 
 /**
  * Cached prepare: reuse one Statement per (db, sql) instead of leaking one per
@@ -324,26 +339,67 @@ export function prep(
 }
 
 /**
- * Finalize and forget every cached statement belonging to one handle.
+ * Finalize and forget every statement belonging to one handle.
  *
  * Statements BEFORE close(): bun:sqlite keeps the file open while any prepared
  * statement is alive, even after the Database is closed — measured on
  * bun.exe 1.5.0, rm of t.db, t.db-wal and t.db-shm all fail EBUSY with a live
  * statement and all succeed after finalize().
+ *
+ * Two sources, because they are not the same set: `_stmtCache` holds the ones
+ * `prep` reused by SQL text, `_tracked` holds every statement the handle ever
+ * made — including the inline `d.prepare(...)` calls in prune.ts and
+ * forkSession, which never went through `prep` and so used to keep the file
+ * locked after close. `query` statements are finalized by `close()` itself
+ * (the bun:sqlite docs say so), but clearing the cache costs nothing and
+ * covers a build where that changes.
  */
 function dropStmtsFor(d: Database): void {
-  const byDb = _stmtCache.get(d);
-  if (!byDb) return;
-  _stmtCache.delete(d);
-  for (const stmt of byDb.values()) {
-    try {
-      stmt.finalize();
-    } catch {}
+  const cached = _stmtCache.get(d);
+  if (cached) {
+    _stmtCache.delete(d);
+    for (const stmt of cached.values()) {
+      try {
+        stmt.finalize();
+      } catch {}
+    }
   }
+  const tracked = _tracked.get(d);
+  if (tracked) {
+    _tracked.delete(d);
+    for (const stmt of tracked) {
+      try {
+        stmt.finalize();
+      } catch {}
+    }
+  }
+  try {
+    d.clearQueryCache();
+  } catch {}
+}
+
+/**
+ * Record every statement a handle prepares, whatever call site made it.
+ *
+ * The EBUSY-on-unlink fix was applied twice at call sites (`prep`, then
+ * `ensureColumn`) and each time the next direct `d.prepare(...)` leaked the
+ * lock again — prune.ts alone has a dozen. Wrapping the method on the handle
+ * at `open()` is the one place that cannot be forgotten.
+ */
+function trackStatements(d: Database): Database {
+  const seen = new Set<ReturnType<Database["prepare"]>>();
+  _tracked.set(d, seen);
+  const prepare = d.prepare.bind(d);
+  d.prepare = ((sql: string, params?: unknown) => {
+    const stmt = (prepare as (s: string, p?: unknown) => ReturnType<Database["prepare"]>)(sql, params);
+    seen.add(stmt);
+    return stmt;
+  }) as Database["prepare"];
+  return d;
 }
 
 function open(path: string, schema: string): Database {
-  const d = new Database(path);
+  const d = trackStatements(new Database(path));
   // busy_timeout FIRST, before any pragma that must take a write lock. Two
   // processes opening a fresh FOX_AGENT_HOME at once (a test's store handle and
   // the owner daemon it just spawned; a TUI and `fox --acp` on one session)
