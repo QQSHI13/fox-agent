@@ -319,4 +319,24 @@ describe("a CJK run wraps mid-paragraph instead of jumping to a fresh line", () 
     const rows = wrapText("中文段落测试，后面还有更多文字", 20);
     for (const r of rows.slice(1)) expect("，。、；：？！）」』】".includes(r[0])).toBe(false);
   });
+
+  test("kinsoku back-off: the glyph before the punctuation wraps with it", () => {
+    // 9 glyphs + a comma = 20 cols; at width 20 the wrap budget is 19, so the
+    // comma cannot fit. Rather than start row 1 with "，", one glyph is pushed
+    // down so the comma stays attached to 九.
+    const rows = wrapText("一二三四五六七八九，后面还有文字", 20);
+    expect(rows[0]).toBe("一二三四五六七");
+    expect(rows[1].startsWith("八九，")).toBe(true);
+  });
+
+  test("a run of punctuation with no legal break anywhere still fills the line", () => {
+    // 40 commas: every boundary is illegal, so the rule is dropped and the
+    // column is used (9 glyphs = 18 cols). The alternative — back off forever —
+    // would emit 2-glyph rows or fail to make progress.
+    for (const s of ["，".repeat(40), "（".repeat(40), "。）".repeat(20)]) {
+      const rows = wrapText(s, 20);
+      expect(rows.join("")).toBe(s);
+      for (const r of rows.slice(0, -1)) expect(width(r)).toBe(18);
+    }
+  });
 });

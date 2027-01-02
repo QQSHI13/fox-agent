@@ -287,24 +287,32 @@ export function wrapSegs(
   ): { at: number; w: number } | null {
     let w = 0;
     let at = 0;
-    let cut = -1; // code-unit index of the last legal break inside the prefix
-    let cutW = 0;
-    let prev = 0;
+    // the last two glyphs that fit, so an illegal break can back off one
+    let prev = { at: 0, w: 0, cp: 0 };
+    let back = { at: -1, w: 0, cp: 0 };
+    let n = 0;
     while (at < word.length) {
       const cp = word.codePointAt(at)!;
       const cw = cp >= 0x20 && cp < 0x7f ? 1 : charWidth(cp);
       if (w + cw > room) break;
-      if (prev && canBreakBefore(prev, cp)) {
-        cut = at;
-        cutW = w;
-      }
+      back = prev;
+      prev = { at, w, cp };
       w += cw;
       at += cp > 0xffff ? 2 : 1;
-      prev = cp;
+      n++;
     }
     if (at === word.length) return { at, w }; // the whole word fits after all
-    if (cut >= 0) return { at: cut, w: cutW };
-    return hard && at > 0 ? { at, w } : null;
+    if (n === 0) return null; // not even one glyph fits
+    // The greedy break is illegal only when the glyph after it cannot OPEN the
+    // next line — a closing ，。 or the tail of an opening （. Kinsoku shori:
+    // push one glyph down so the punctuation is not stranded. A RUN of such
+    // punctuation has no legal break anywhere, so the rule is dropped and the
+    // line is cut at the column rather than left nearly empty.
+    if (canBreakBefore(prev.cp, word.codePointAt(at)!))
+      return { at, w };
+    if (back.at > 0 && canBreakBefore(back.cp, prev.cp))
+      return { at: back.at, w: back.w };
+    return hard ? { at, w } : null;
   }
 
   function addSpaces(raw: Seg, text: string): void {
