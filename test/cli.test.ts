@@ -71,6 +71,25 @@ describe("headless slash commands", () => {
     expect(r.out).toContain("/prune");
   }, 30_000);
 
+  test("a fresh install with no config file still runs plugin/help, not a config error", () => {
+    // `fox plugin` / `fox --help` passed the DEFAULT config path as an explicit
+    // --config, so a machine with no ~/.config/fox-agent/config.toml (every new
+    // install) got "config file not found" and an empty plugin list.
+    const fresh = join(home, "no-such-config.toml");
+    const plugin = runCli(["plugin"], { FOX_AGENT_CONFIG: fresh });
+    expect(plugin.code).toBe(0);
+    expect(plugin.err).not.toContain("config file not found");
+    expect(plugin.out).toContain("plugins (");
+    const help = runCli(["--help"], { FOX_AGENT_CONFIG: fresh });
+    expect(help.code).toBe(0);
+    expect(help.err).not.toContain("config file not found");
+    expect(help.out).toContain("subcommands");
+    // an EXPLICIT --config that is missing is still an error
+    const bad = runCli(["plugin", "--config", fresh], {});
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain("config file not found");
+  }, 30_000);
+
   test("fox json -p runs the command as NDJSON, like --json", () => {
     const r = runCli(["json", "-p", "/usage"]);
     expect(r.code).toBe(0);

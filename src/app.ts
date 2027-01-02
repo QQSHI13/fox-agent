@@ -102,10 +102,10 @@ export async function run(parsed: Parsed): Promise<void> {
     let cfgPath: string | undefined;
     try {
       const { loadConfig: loadCfg } = await import("./core/config.ts");
-      cfgPath = effectiveConfigPath(
-        (parsed.flags.get("config") as string) || undefined,
-      );
-      pcfg = loadCfg({ cwd: process.cwd(), configPath: cfgPath });
+      const explicit = (parsed.flags.get("config") as string) || undefined;
+      cfgPath = effectiveConfigPath(explicit);
+      // explicit only: a missing default config is a fresh install, not an error
+      pcfg = loadCfg({ cwd: process.cwd(), configPath: explicit });
     } catch (e) {
       configError = e;
     }
@@ -223,10 +223,10 @@ export async function run(parsed: Parsed): Promise<void> {
         await import("./plugins/bundled.ts");
       const { loadPlugins: loadPlugs, setActivePlugins } =
         await import("./plugins/load.ts");
-      const cfgPath = effectiveConfigPath(
-        (parsed.flags.get("config") as string) || undefined,
-      );
-      const pcfg = loadCfg({ cwd: process.cwd(), configPath: cfgPath });
+      const explicit = (parsed.flags.get("config") as string) || undefined;
+      const cfgPath = effectiveConfigPath(explicit);
+      // explicit only: a missing default config must not hide the plugin list
+      const pcfg = loadCfg({ cwd: process.cwd(), configPath: explicit });
       const disabled = pcfg.disabledPlugins ?? [];
       const loaded = await loadPlugs(
         pcfg.plugins ?? [],

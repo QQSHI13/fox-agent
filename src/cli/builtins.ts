@@ -57,7 +57,8 @@ plugin's own name, or the configured path. (Also: fox plugins, /plugin.)`,
         await import("../core/config.ts");
       const flagPath = (flags.get("config") as string) || undefined;
       const configPath = effectiveConfigPath(flagPath);
-      const pcfg = loadConfig({ cwd: process.cwd(), configPath });
+      // explicit only: a missing default config must not break `fox plugin`
+      const pcfg = loadConfig({ cwd: process.cwd(), configPath: flagPath });
       const [sub, ...words] = args;
       const name = words.join(" ");
       const color = cliColor();

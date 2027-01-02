@@ -54,13 +54,10 @@ async function loadPluginCommands(
     const { bundledPlugins, bundledDisabled } =
       await import("./plugins/bundled.ts");
     const { loadPlugins, setActivePlugins } = await import("./plugins/load.ts");
-    const configPath = effectiveConfigPath(
-      (parsed.flags.get("config") as string) || undefined,
-    );
-    const pcfg = loadConfig({
-      cwd: process.cwd(),
-      configPath,
-    });
+    const explicit = (parsed.flags.get("config") as string) || undefined;
+    const configPath = effectiveConfigPath(explicit);
+    // explicit only: a missing DEFAULT config is a fresh install, not an error
+    const pcfg = loadConfig({ cwd: process.cwd(), configPath: explicit });
     const disabled = pcfg.disabledPlugins ?? [];
     const loaded = await loadPlugins(
       pcfg.plugins ?? [],
