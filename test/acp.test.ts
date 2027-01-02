@@ -80,6 +80,7 @@ const cfg = (): Config => ({
   acpHistory: "full",
   skills: [],
   skillList: [],
+  chatCwd: "",
   warnings: [],
   projectInstructions: "",
 });

@@ -45,7 +45,7 @@ describe("settings catalog", () => {
     });
     const snap = settingsSnapshot(cfg, cfgPath);
     expect(snap.path).toBe(cfgPath);
-    expect(snap.sections.map((s) => s.id)).toEqual(["model", "gateway", "advanced"]);
+    expect(snap.sections.map((s) => s.id)).toEqual(["model", "chat", "gateway", "advanced"]);
 
     const field = (key: string) =>
       snap.sections.flatMap((s) => s.fields).find((f) => f.key === key)!;
@@ -61,8 +61,11 @@ describe("settings catalog", () => {
     expect(field("gateway.autoStart").kind).toBe("toggle");
     expect(field("searchLimit").value).toBe(250);
     expect(field("diagnostics").value).toBe(false);
+    // chat sessions are rooted in one configurable directory
+    expect(field("chatCwd").value).toBe("");
     // every advanced field is backed by a real config setting with a default
-    for (const f of snap.sections[2]!.fields) {
+    const advancedSection = snap.sections.find((s) => s.id === "advanced")!;
+    for (const f of advancedSection.fields) {
       expect(f.default).toBeDefined();
       expect(["toggle", "number", "text"]).toContain(f.kind);
     }
@@ -146,8 +149,10 @@ describe("settings catalog", () => {
       "m-old",
     );
     const next = await engine.updateSettings({ model: "m-new", searchLimit: 77 });
-    expect(next.sections[0]!.fields.find((f) => f.key === "model")!.value).toBe("m-new");
-    expect(next.sections[2]!.fields.find((f) => f.key === "searchLimit")!.value).toBe(77);
+    const nextField = (key: string) =>
+      next.sections.flatMap((s) => s.fields).find((f) => f.key === key)!;
+    expect(nextField("model").value).toBe("m-new");
+    expect(nextField("searchLimit").value).toBe(77);
     const text = readFileSync(cfgPath, "utf8");
     expect(text).toContain('model = "m-new"');
     expect(text).toContain("searchLimit = 77");

@@ -64,6 +64,63 @@ describe("modes", () => {
     expect(db.listSessions(0, undefined, 0, "chat").map((s) => s.id)).toEqual([fork.id]);
   });
 
+  test("chat sessions live in the chat directory, not the caller's cwd", async () => {
+    const { GatewayEngine } = await import("../src/gateway/engine.ts");
+    const { TurnOwner } = await import("../src/loop/steer.ts");
+    const { loadConfig } = await import("../src/core/config.ts");
+    const owner = new TurnOwner();
+    const cfg = loadConfig();
+    const bridge = {
+      publish: () => {},
+      localSubs: new Map(),
+      owner,
+      enqueueTurn: () => ({ turnId: "t", queued: 0 }),
+      attachSessionHost: () => () => {},
+      detachSessionHost: () => {},
+      abortSession: () => true,
+      config: {
+        current: () => ({
+          config: { ...cfg },
+          provider: { model: "m", baseUrl: "http://x", apiKey: "k" },
+        }),
+        configFor: () => ({ projectInstructions: "" }),
+        reload: async () => {},
+      },
+      activeTurnCount: () => 0,
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const engine = new GatewayEngine(bridge as any, { push: () => {}, pushClient: () => {} });
+
+    // A chat ignores the cwd the caller asked for and lands in the chat dir.
+    const chat = engine.createSession("/somewhere/else", "chat");
+    expect(engine.sessionCwd(chat.id)).toBe(join(dir, "chats"));
+
+    // Work keeps the requested directory.
+    const work = engine.createSession(dir, "work");
+    expect(engine.sessionCwd(work.id)).toBe(dir);
+  });
+
+  test("chatCwd is a global-only config key with a dedicated default", async () => {
+    const { loadConfig, resolveChatCwd } = await import("../src/core/config.ts");
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+
+    // Default: a chat directory inside the agent home.
+    expect(resolveChatCwd(loadConfig())).toBe(join(dir, "chats"));
+
+    // Global config sets it.
+    writeFileSync(join(dir, "config.toml"), 'chatCwd = "/tmp/my-chats"\n');
+    expect(loadConfig().chatCwd).toBe("/tmp/my-chats");
+
+    // A project config cannot redirect every chat on the machine.
+    const project = join(dir, "proj");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(dir, "config.toml"), "");
+    writeFileSync(join(project, "fox-agent.toml"), 'chatCwd = "/tmp/hijack"\n');
+    const loaded = loadConfig({ cwd: project });
+    expect(loaded.chatCwd).toBe("");
+    expect(loaded.warnings.some((w) => w.includes("chatCwd"))).toBe(true);
+  });
+
   test("gateway engine creates by mode and refuses a switch mid-turn", async () => {
     const { GatewayEngine } = await import("../src/gateway/engine.ts");
     const { TurnOwner } = await import("../src/loop/steer.ts");

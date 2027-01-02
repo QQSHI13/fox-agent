@@ -742,7 +742,9 @@ export function latestSessionFor(cwd: string): SessionRow | null {
   for (;;) {
     const row = prep(
       indexDb(),
-      `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? ORDER BY updated_at DESC, id DESC LIMIT 1`,
+      // Work sessions only: a chat session in the same directory must never be
+      // what `fox -c` / `fox share` / `fox export` resumes.
+      `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? AND mode = 'work' ORDER BY updated_at DESC, id DESC LIMIT 1`,
     ).get(cwd) as SessionRow | null;
     if (!row) return null; // nothing left for this directory
     if (reapMissing([row]).length) return row; // live row

@@ -809,7 +809,9 @@ export function buildAgent(opts: AcpServerOptions): acp.AgentApp {
       const offset = params.cursor ? Number(params.cursor) : 0;
       if (!Number.isInteger(offset) || offset < 0)
         throw RequestError.invalidParams(undefined, "invalid cursor");
-      const all = listSessions(0, params.cwd ?? undefined);
+      // Chat-mode sessions live in the web gateway's chat surface; ACP clients
+      // only see work sessions.
+      const all = listSessions(0, params.cwd ?? undefined, 0, "work");
       const page = all.slice(offset, offset + limit);
       return {
         sessions: page.map((s) => ({

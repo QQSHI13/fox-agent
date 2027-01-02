@@ -8,7 +8,7 @@
  * change and a TUI `/settings` write end up in the same global file with the
  * same validation.
  */
-import { SETTINGS, type Config, type SettingSpec } from "../core/config.ts";
+import { resolveChatCwd, SETTINGS, type Config, type SettingSpec } from "../core/config.ts";
 import { isReasoningEffort, REASONING_EFFORTS } from "../core/reasoning.ts";
 
 export interface SettingOption {
@@ -155,6 +155,21 @@ export function settingsSnapshot(cfg: Config, path: string): SettingsSnapshot {
         ],
       },
       {
+        id: "chat",
+        label: "Chat",
+        fields: [
+          {
+            key: "chatCwd",
+            label: "Chat directory",
+            description:
+              "Working directory every chat session is rooted in. Chat sessions are not tied to a project.",
+            kind: "text",
+            value: cfg.chatCwd ?? "",
+            placeholder: resolveChatCwd(cfg),
+          },
+        ],
+      },
+      {
         id: "gateway",
         label: "Gateway",
         fields: [
@@ -220,6 +235,16 @@ export function parseSettingsPatch(
       }
       if (!isReasoningEffort(s)) throw new Error(`unknown reasoning effort '${s}'`);
       values.reasoningEffort = s;
+      continue;
+    }
+    if (key === "chatCwd") {
+      const s = typeof raw === "string" ? raw.trim() : "";
+      // Empty means "use the default" — clear the key rather than writing "".
+      if (!s) {
+        deleteKeys.push("chatCwd");
+        continue;
+      }
+      values.chatCwd = s;
       continue;
     }
     if (key === "gateway.port") {

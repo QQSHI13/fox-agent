@@ -13,7 +13,7 @@
  *    controller) and session model overrides come from the session row.
  */
 import { randomBytes } from "node:crypto";
-import { readdirSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   allOps,
@@ -56,7 +56,7 @@ import { endpointModels, ensureEndpointModels } from "../providers/endpointmodel
 import { providerPresets } from "../providers/modelsdev.ts";
 import type { MediaPart } from "../providers/types.ts";
 import type { Config } from "../core/config.ts";
-import { effectiveConfigPath, loadConfig, resolveProfile } from "../core/config.ts";
+import { effectiveConfigPath, loadConfig, resolveChatCwd, resolveProfile } from "../core/config.ts";
 import { isTrusted } from "../core/trust.ts";
 import { isReasoningEffort, REASONING_EFFORTS } from "../core/reasoning.ts";
 import {
@@ -496,21 +496,33 @@ export class GatewayEngine {
   }
 
   createSession(cwd?: string, mode?: ChatMode): { id: string } {
-    const want = cwd && cwd.trim() ? cwd.trim() : process.cwd();
-    let dir = want;
-    try {
-      // Exists and is a directory; otherwise fall back to the daemon's cwd
-      // rather than minting a session pointed at `/etc` or a missing path.
-      const st = statSync(want);
-      if (!st.isDirectory()) dir = process.cwd();
-    } catch {
-      dir = process.cwd();
+    const m = chatModeOf(mode);
+    const base = this.baseConfig();
+    let dir: string;
+    if (m === "chat") {
+      // Chats are not tied to a project: every chat session lives under the
+      // one configured chat directory, whatever cwd the caller suggested.
+      dir = resolveChatCwd(base);
+      try {
+        mkdirSync(dir, { recursive: true });
+      } catch {}
+    } else {
+      const want = cwd && cwd.trim() ? cwd.trim() : process.cwd();
+      dir = want;
+      try {
+        // Exists and is a directory; otherwise fall back to the daemon's cwd
+        // rather than minting a session pointed at `/etc` or a missing path.
+        const st = statSync(want);
+        if (!st.isDirectory()) dir = process.cwd();
+      } catch {
+        dir = process.cwd();
+      }
     }
     const seed = lastUsedModel() ?? {
-      model: this.baseConfig().model,
-      provider: this.baseConfig().provider,
+      model: base.model,
+      provider: base.provider,
     };
-    const s = createSession(dir, seed.model, seed.provider, chatModeOf(mode));
+    const s = createSession(dir, seed.model, seed.provider, m);
     return { id: s.id };
   }
 

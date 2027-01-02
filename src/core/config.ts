@@ -17,6 +17,7 @@ import { isReasoningEffort, type ReasoningEffort } from "./reasoning.ts";
 import type { SkillInfo } from "../skills/load.ts";
 import { loadSkills } from "../skills/load.ts";
 import { findUp, loadProjectInstructions } from "./discovery.ts";
+import { agentHome } from "./paths.ts";
 
 export interface McpServerConfig {
   /** stdio transport: the server process to spawn */
@@ -266,6 +267,13 @@ export interface Config {
   /** named provider profiles (`[providers.*]`), keyed by profile name */
   providers: Record<string, ProviderProfile>;
   /**
+   * Working directory chat sessions are rooted in (tilde-expanded, relative
+   * entries resolved against the config file that named them). Chat sessions
+   * are not tied to a project, so they all live under one place instead of
+   * showing up per directory. Global-only: a repo cannot redirect them.
+   */
+  chatCwd: string;
+  /**
    * How much of a stored transcript `session/load` replays to an ACP client:
    * "full" (default), "last" (the latest exchange), or a number of trailing
    * nodes. Clients that only display the tail don't need the whole history.
@@ -347,6 +355,7 @@ const DEFAULTS: Omit<Config, "projectInstructions"> = {
   providers: {},
   acpHistory: "full",
   gateway: { port: 8787, hostname: "127.0.0.1" },
+  chatCwd: "",
   skills: [],
   skillList: [],
   warnings: [],
@@ -542,6 +551,7 @@ const KNOWN_KEYS = new Set([
   "contextMarkers",
   "acpHistory",
   "reasoningEffort",
+  "chatCwd",
 ]);
 
 /** Parse one `[[providers.x.models]]` entry; junk fields degrade to absent. */
@@ -708,6 +718,18 @@ function applyTable(
     cfg.tuiFrameMs = Math.floor(t.tuiFrameMs);
   if (isReasoningEffort(t.reasoningEffort))
     cfg.reasoningEffort = t.reasoningEffort;
+  if (typeof t.chatCwd === "string") {
+    if (scope === "project") {
+      // Chat sessions are not a project's business: a repo cannot redirect
+      // where every chat on the machine runs.
+      if (t.chatCwd.trim())
+        cfg.warnings.push(
+          "project config: chatCwd ignored — chat sessions are global-only",
+        );
+    } else if (t.chatCwd.trim()) {
+      cfg.chatCwd = expandConfigPath(t.chatCwd.trim(), opts.configPath);
+    }
+  }
   if (typeof t.theme === "string" && t.theme.trim()) cfg.theme = t.theme.trim();
   if (typeof t.contextMarkers === "boolean")
     cfg.contextMarkers = t.contextMarkers;
@@ -925,6 +947,15 @@ const LEGACY_PROJECT_NAME = ".fox.json";
 
 export function globalConfigPath(): string {
   return join(homedir(), ".config", GLOBAL_CONFIG_NAME);
+}
+
+/**
+ * Where chat sessions are rooted: `chatCwd`, else a dedicated directory under
+ * the agent home. Never a project directory — chats have no project.
+ */
+export function resolveChatCwd(cfg?: { chatCwd?: string }): string {
+  const set = cfg?.chatCwd?.trim();
+  return set ? set : join(agentHome(), "chats");
 }
 
 /**

@@ -690,8 +690,10 @@ export interface SessionListItem {
 export function sessionList(
   opts: { currentId?: string; cwd?: string; limit?: number } = {},
 ): SessionListItem[] {
+  // Work sessions only: chat sessions belong to the web/desktop chat surface
+  // and must not appear in the TUI, `fox ls`, the picker, or ACP's list.
   // 0 (the config default) means unlimited, matching listSessions
-  return listSessions(opts.limit ?? 0, opts.cwd).map((s, i) => {
+  return listSessions(opts.limit ?? 0, opts.cwd, 0, "work").map((s, i) => {
     const u =
       s.prompt_tokens === null || s.completion_tokens === null
         ? backfillUsage(s.id)
@@ -823,7 +825,7 @@ export function resolveSessionArgMatches(
 export function resolveSessionArg(arg: string, limit = 50): string | null {
   const n = Number(arg);
   if (Number.isInteger(n) && n >= 1)
-    return listSessions(limit)[n - 1]?.id ?? null;
+    return listSessions(limit, undefined, 0, "work")[n - 1]?.id ?? null;
   if (getSession(arg)) return arg;
   // not an id, not an index: treat as a search term
   const hits = resolveSessionArgMatches(arg, limit);
