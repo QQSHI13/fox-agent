@@ -119,6 +119,7 @@ const isCjk = (cp: number): boolean =>
   (cp >= 0x20000 && cp <= 0x2fffd) ||
   (cp >= 0x30000 && cp <= 0x3fffd);
 const canBreakBefore = (prev: number, cp: number): boolean =>
+  charWidth(cp) !== 0 && // never open a line with a combining mark (orphans its base)
   (isCjk(prev) || isCjk(cp)) &&
   !CJK_CLOSE.includes(String.fromCodePoint(cp)) &&
   !CJK_OPEN.includes(String.fromCodePoint(prev));
@@ -338,40 +339,6 @@ export function wrapText(
   return lines.map((l) => l.map((s) => s.t).join(""));
 }
 
-/**
- * Wrap by words, collapsing every whitespace run to a single space — the
- * "prose" variant for text whose spacing carries no meaning (a question
- * wizard's header, a one-line summary). Newlines are whitespace here too, so
- * the result is one paragraph flowed into the column.
- */
-export function wrapProse(text: string, width: number, reserve = 0): string[] {
-  const cols = Math.max(4, width - reserve);
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    const next = cur ? `${cur} ${w}` : w;
-    if (strWidth(next) <= cols) {
-      cur = next;
-      continue;
-    }
-    if (cur) lines.push(cur);
-    if (strWidth(w) > cols) {
-      // a single word longer than the column: hard-split it so nothing is lost
-      let chunk = "";
-      for (const ch of w) {
-        if (strWidth(chunk + ch) > cols) {
-          lines.push(chunk);
-          chunk = ch;
-        } else chunk += ch;
-      }
-      cur = chunk;
-    } else cur = w;
-  }
-  if (cur) lines.push(cur);
-  return lines.length ? lines : [""];
-}
-
 // ---- editor geometry: buffer <-> (visual row, column) ----
 //
 // An editable buffer needs more than its rows: it needs to map a cursor index
@@ -390,19 +357,33 @@ export interface VisualRow {
   logical: number; // logical line index
   startCol: number; // display column where this visual row begins
   rowW: number; // this row's own display width (≤ maxCols; word-wrap leaves it short)
+  start: number; // code-point buffer index where this row's text begins
+  end: number; // exclusive code-point buffer index where this row's text ends
   index: number;
 }
 
 export interface InputLayout {
   rows: VisualRow[];
   logical: string[];
-  lineStarts: number[]; // buf index where each logical line starts
   maxCols: number;
 }
 
 const widthOfChars = (t: string): number => {
   let n = 0;
-  for (const ch of t) n += charWidth(ch.codePointAt(0)!);
+  for (let i = 0; i < t.length; i++) {
+    const cp = t.codePointAt(i)!;
+    if (cp > 0xffff) i++;
+    n += charWidth(cp);
+  }
+  return n;
+};
+
+const cpLen = (t: string): number => {
+  let n = 0;
+  for (let i = 0; i < t.length; i++, n++) {
+    const c = t.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) i++;
+  }
   return n;
 };
 
@@ -417,111 +398,83 @@ const widthOfChars = (t: string): number => {
 export function buildInputLayout(text: string, maxCols: number): InputLayout {
   const logical = text.split("\n");
   const rows: VisualRow[] = [];
-  const lineStarts: number[] = [];
-  let idx = 0;
+  let idx = 0; // code-point buffer index, matching `tui.buf`
   for (let li = 0; li < logical.length; li++) {
-    lineStarts.push(idx);
-    // Count CODE POINTS, like the buffer (`tui.buf` is one entry per code
-    // point) and `rowBufRange`'s `[...text]` indexing — UTF-16 length made
-    // every line past an astral character (emoji) start too far right, so
-    // clicks, up/down and selection landed on the wrong character.
-    idx += [...logical[li]].length + 1;
     const parts = wrapText(logical[li], maxCols, {
       lossless: true,
       exactWidth: true,
       keepLeadSpaces: true,
     });
     let colAt = 0;
+    let rowStart = idx;
     for (const part of parts) {
       const partW = widthOfChars(part);
+      const nextStart = rowStart + cpLen(part);
       rows.push({
         text: part,
         logical: li,
         startCol: colAt,
         rowW: partW,
+        start: rowStart,
+        end: nextStart,
         index: rows.length,
       });
       // no +1 for a consumed break space: the wrap drops nothing, so the next
       // row begins exactly where this one's painted text ends
       colAt += partW;
+      rowStart = nextStart;
     }
+    idx = rowStart + 1; // +1 skips the logical newline (past last line: harmless)
   }
-  return { rows, logical, lineStarts, maxCols };
+  return { rows, logical, maxCols };
 }
 
 /**
- * Map buffer index `cur` -> visual row + the column *within that row*.
+ * Map code-point buffer index `cur` -> visual row + column *within that row*.
  *
- * The row is the last one on the caret's logical line whose startCol is ≤ the
- * caret's column. That single rule covers all three cases the old
- * findIndex/fallback pair got wrong:
- *   - the caret inside a row's painted text (startCol ≤ col < startCol+rowW);
- *   - the caret at a row's END (col === startCol+rowW) — it must stay on THAT
- *     row, not jump to the next;
- *   - the caret past the end of a row for any other reason (a run of spaces
- *     that wrapped, an EOL) — it belongs to the row it is still past.
- * The old code matched only the first case and then fell back to the logical
- * line's LAST row, subtracting that row's startCol — so a caret at a wrap
- * boundary came out at a negative column (e.g. "aaaaaaaaaa bb" wrapped at 10:
- * col 10 -> row 1, startCol 11 -> colW -1, painted left of the text).
+ * Picks the last row whose `start` is ≤ `cur` (rows are ordered by `start`, and
+ * the next row starts right after the previous one except for a skipped `\n`,
+ * which keeps an EOL caret on its own logical line). Then walks ONLY that row's
+ * characters up to `cur` — O(row length) instead of O(buffer length), with no
+ * allocation per call. A caret at a wrap boundary (`cur === row.end` of the row
+ * above, `cur === next.start` of the next row) lands on the row starting there.
  */
 export function caretPos(
   layout: InputLayout,
   cur: number,
-  text: string,
 ): { visRow: number; colW: number } {
-  const chars = [...text];
-  let li = 0;
+  const rows = layout.rows;
+  let lo = 0;
+  let hi = rows.length - 1;
+  let visRow = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].start <= cur) {
+      visRow = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  const r = rows[visRow];
+  if (!r) return { visRow: 0, colW: 0 };
+  let left = Math.min(cur, r.end) - r.start;
   let colW = 0;
-  for (let i = 0; i < cur && i < chars.length; i++) {
-    if (chars[i] === "\n") {
-      li++;
-      colW = 0;
-    } else colW += charWidth(chars[i].codePointAt(0)!);
+  for (let i = 0; i < r.text.length && left > 0; left--) {
+    const cp = r.text.codePointAt(i)!;
+    colW += charWidth(cp);
+    i += cp > 0xffff ? 2 : 1;
   }
-  // last row of THIS line that starts at or before the caret column
-  let visRow = -1;
-  for (let i = 0; i < layout.rows.length; i++) {
-    const r = layout.rows[i];
-    if (r.logical !== li) continue;
-    if (r.startCol <= colW) visRow = i;
-    else break; // rows of a line are ordered by startCol
-  }
-  if (visRow < 0) {
-    // no row starts before the caret (cannot happen for a non-empty line);
-    // fall back to the line's first row, or the layout's last when the line
-    // has no rows at all
-    visRow = layout.rows.findIndex((r) => r.logical === li);
-    if (visRow < 0) visRow = layout.rows.length - 1;
-  }
-  return { visRow, colW: colW - layout.rows[Math.max(0, visRow)].startCol };
+  return { visRow, colW };
 }
 
 /**
- * Buffer-index range one visual row covers (the newline excluded, the row's
- * own spaces included — the range is exactly the painted text).
+ * Code-point buffer-index range one visual row covers (newline excluded, the
+ * row's own spaces and trailing combining marks included). Code-point units
+ * match `tui.buf` — slice `[...text]`, never UTF-16 `text.slice`.
  */
 export function rowBufRange(
   layout: InputLayout,
   v: number,
-  text: string,
 ): [number, number] {
   const row = layout.rows[v];
-  if (!row) return [0, 0];
-  const chars = [...text];
-  let i = layout.lineStarts[row.logical];
-  let w = 0;
-  while (i < chars.length && chars[i] !== "\n" && w < row.startCol) {
-    w += charWidth(chars[i].codePointAt(0)!);
-    i++;
-  }
-  const start = i;
-  // the row spans its own width (rowW), not maxCols — word-wrap leaves it
-  // short, and walking maxCols would run into the next row's text
-  let w2 = 0;
-  while (i < chars.length && chars[i] !== "\n" && w2 < row.rowW) {
-    w2 += charWidth(chars[i].codePointAt(0)!);
-    i++;
-  }
-  return [start, i];
+  return row ? [row.start, row.end] : [0, 0];
 }

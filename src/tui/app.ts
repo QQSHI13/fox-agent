@@ -49,7 +49,7 @@ import {
   type PressState,
 } from "./select.ts";
 import { codeContRow, codeGutterRow, renderMarkdown, wrapCodeAware } from "./markdown.ts";
-import { wrapProse, wrapText, type Seg } from "./wrap.ts";
+import { wrapText, type Seg } from "./wrap.ts";
 import {
   createInputModule,
   type InputModule,
@@ -1074,7 +1074,9 @@ export async function startTui(
     width: () => tui.W,
     dockTop: () => dockFloats().top,
     scrollStep: () => SCROLL_STEP,
-    wrapText: (s: string, cols: number) => wrapProse(s, cols),
+    // the wizard header/option labels now flow through the shared wrap kernel
+    // (wrapText) instead of the old prose-only splitter — full width, exactWidth
+    wrapText: (s: string, cols: number) => wrapText(s, cols, { exactWidth: true }),
     flash: (...a) => flash(...a),
     markDirty: bumpBuf,
     run: (answers) => runPromptHandler(answers),
@@ -4073,11 +4075,10 @@ export async function startTui(
       const g = dockGeom();
       const vr = g.layout.rows[g.firstShown + (y - inputTop)];
       if (!vr) return;
-      const targetW = Math.max(0, x - 3) + vr.startCol;
-      const line = g.layout.logical[vr.logical];
-      const idx = tui.inputMod.indexAtWidth(line, targetW);
-      tui.cur = Math.min(g.layout.lineStarts[vr.logical] + idx, tui.buf.length);
-      tui.inputMod.bumpRev(); // caret moved -> layout/caret recompute is a no-op but keep rev honest
+      const idx = tui.inputMod.indexAtWidth(vr.text, Math.max(0, x - 3));
+      tui.cur = Math.min(vr.start + idx, tui.buf.length);
+      // caret movement does not change the buffer: keep inputRev (and the
+      // cached inputText + layout) intact
       bumpBuf();
       return;
     }
@@ -5062,24 +5063,20 @@ export async function startTui(
       // input selection: same restyle-over-cells trick as the transcript
       const ir = tui.inputMod.inSelRange(tui.inSelAnchor, tui.cur);
       if (ir) {
-        const it = tui.inputMod.inputText();
         for (
           let v = firstShown;
           v < Math.min(totalVis, firstShown + shownCount);
           v++
         ) {
+          const vr = layout.rows[v];
           const [rs, re] = tui.inputMod.rowBufRange(layout, v);
-          const a = Math.max(rs, ir[0]);
-          const b = Math.min(re, ir[1]);
+          const a = Math.max(rs, ir[0]) - rs;
+          const b = Math.min(re, ir[1]) - rs;
           if (a >= b) continue;
-          const wa = widthOf(it, a) - widthOf(it, rs);
-          // wb is the END COLUMN (width up to b relative to row start), not
-          // the selection's own width — `widthOf(b) - widthOf(a)` inverted
-          // the range whenever a > rs, so rightward drags restyled ZERO cells
-          // (no highlight at all) and leftward drags drew a short wrong strip
-          // (back-fill of unselected cells). State was always correct — only
-          // the highlight coordinates were.
-          const wb = widthOf(it, b) - widthOf(it, rs);
+          // Measure within this row's own text (code-point offsets into the
+          // row, never UTF-16 slices of the whole buffer).
+          const wa = widthOf(vr.text, a);
+          const wb = widthOf(vr.text, b);
           P.dock.restyle(inputTop + (v - firstShown), 3 + wa, 3 + wb, C.selBg);
         }
       }

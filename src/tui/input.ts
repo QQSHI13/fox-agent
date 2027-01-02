@@ -89,6 +89,7 @@ export interface InputModule {
 export function createInputModule(deps: InputDeps): InputModule {
   let inputRev = 0; // bumped on every buffer mutation
   let layoutCache: { rev: number; layout: InputLayout } | null = null;
+  let textCache: { rev: number; text: string } | null = null;
 
   /** Buffer index of the first char whose cell would start past `targetW`
    *  display columns. `round` snaps to the nearest boundary (for selection —
@@ -112,9 +113,13 @@ export function createInputModule(deps: InputDeps): InputModule {
    *  prompt step (an api key), where every non-newline code point is a bullet —
    *  one bullet per code point keeps the caret math honest (see caretPos). */
   function inputText(): string {
+    if (textCache && textCache.rev === inputRev) return textCache.text;
     const d = deps.display();
-    if (!deps.isSecret()) return d;
-    return [...d].map((c) => (c === "\n" ? c : "•")).join("");
+    const text = deps.isSecret()
+      ? [...d].map((c) => (c === "\n" ? c : "•")).join("")
+      : d;
+    textCache = { rev: inputRev, text };
+    return text;
   }
 
   function inputLayout(): InputLayout {
@@ -132,9 +137,7 @@ export function createInputModule(deps: InputDeps): InputModule {
     layout: InputLayout,
     cur: number,
   ): { visRow: number; colW: number } {
-    // walk the painted text (inputText), not buf: a secret step's bullets are
-    // all width 1, and the wrap this maps into was computed on those bullets
-    return caretPosForText(layout, cur, inputText());
+    return caretPosForText(layout, cur);
   }
 
   /** Anchored selection range, or null when there is none. */
@@ -158,19 +161,23 @@ export function createInputModule(deps: InputDeps): InputModule {
     return { buf: nb, cur: r[0], anchor: null, did: true };
   }
 
-  /** buffer-index range one visual row covers (the newline excluded) */
+  /** code-point buffer-index range one visual row covers (newline excluded) */
   function rowBufRange(layout: InputLayout, v: number): [number, number] {
-    return rowBufRangeForText(layout, v, inputText());
+    return rowBufRangeForText(layout, v);
   }
 
-  /** (x, y) in the input dock -> buffer index; null when y is above the dock. */
+  /** (x, y) in the input dock -> code-point buffer index; null above the dock. */
   function inputIndexAt(x: number, y: number, round = false): number | null {
     const { layout, firstShown, inputTop, shownCount } = deps.dockGeom();
     if (y < inputTop || y >= inputTop + shownCount) return null;
     const v = Math.min(firstShown + (y - inputTop), layout.rows.length - 1);
-    const [s, e] = rowBufRange(layout, v);
+    const row = layout.rows[v];
+    if (!row) return null;
     const targetW = Math.max(0, x - 3); // 1 margin + 2 for the "❯ " prefix
-    return s + indexAtWidth(inputText().slice(s, e), targetW, round);
+    // Use the row's own text: slicing the flat string by code-point offsets in
+    // UTF-16 code units cut through surrogate pairs (emoji) and shifted every
+    // index after one.
+    return row.start + indexAtWidth(row.text, targetW, round);
   }
 
   /** up/down inside a multi-line input, keeping the display column. */
@@ -188,10 +195,11 @@ export function createInputModule(deps: InputDeps): InputModule {
     const tv = pos.visRow + dir;
     let nc: number;
     if (tv < 0) nc = 0;
-    else if (tv >= layout.rows.length) nc = deps.display().length;
+    else if (tv >= layout.rows.length)
+      nc = layout.rows[layout.rows.length - 1]?.end ?? 0;
     else {
-      const [s, e] = rowBufRange(layout, tv);
-      nc = s + indexAtWidth(inputText().slice(s, e), pos.colW);
+      const row = layout.rows[tv]!;
+      nc = row.start + indexAtWidth(row.text, pos.colW);
     }
     deps.markDirty();
     return { cur: nc, anchor: na };

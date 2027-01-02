@@ -25,7 +25,7 @@ function check(text: string, maxCols: number) {
   const chars = [...text];
   let li = 0;
   for (let cur = 0; cur <= chars.length; cur++) {
-    const p = caretPos(layout, cur, text);
+    const p = caretPos(layout, cur);
     const row = layout.rows[p.visRow];
     expect(row).toBeDefined();
     // the caret's logical line, recomputed independently of caretPos
@@ -58,10 +58,10 @@ describe("input wrap + caret mapping", () => {
     // to row 1 column 0 (the space's own cell). Painting it at row 0 column 10
     // would put it one cell past the box interior (x = 3 + maxCols), outside
     // the input area. The old code produced colW = -1 for this caret.
-    expect(caretPos(layout, 10, text)).toEqual({ visRow: 1, colW: 0 });
-    expect(caretPos(layout, 11, text)).toEqual({ visRow: 1, colW: 1 }); // just past the space
-    expect(caretPos(layout, 12, text)).toEqual({ visRow: 1, colW: 2 }); // the "b"
-    expect(caretPos(layout, 14, text)).toEqual({ visRow: 1, colW: 3 }); // past EOL clamps to the end
+    expect(caretPos(layout, 10)).toEqual({ visRow: 1, colW: 0 });
+    expect(caretPos(layout, 11)).toEqual({ visRow: 1, colW: 1 }); // just past the space
+    expect(caretPos(layout, 12)).toEqual({ visRow: 1, colW: 2 }); // the "b"
+    expect(caretPos(layout, 14)).toEqual({ visRow: 1, colW: 3 }); // past EOL clamps to the end
   });
 
   test("a caret at the end of a row that fills the width stays inside the box", () => {
@@ -69,14 +69,14 @@ describe("input wrap + caret mapping", () => {
     // must not paint at x = 3 + maxCols (outside the box).
     const text = "x".repeat(10);
     const layout = buildInputLayout(text, 10);
-    const p = caretPos(layout, 10, text);
+    const p = caretPos(layout, 10);
     expect(layout.rows[p.visRow].startCol + p.colW).toBe(10);
     // and with a following word, the caret before the break space maps into the
     // next row (never a negative column)
     const t2 = "x".repeat(10) + " yy";
     const l2 = buildInputLayout(t2, 10);
     for (let c = 0; c <= t2.length; c++) {
-      const q = caretPos(l2, c, t2);
+      const q = caretPos(l2, c);
       expect(q.colW).toBeGreaterThanOrEqual(0);
       expect(q.colW).toBeLessThanOrEqual(Math.max(l2.rows[q.visRow].rowW, 0));
     }
@@ -85,16 +85,16 @@ describe("input wrap + caret mapping", () => {
   test("caret at end of a logical line does not jump to another line", () => {
     const text = "first\nsecond";
     const layout = buildInputLayout(text, 40);
-    expect(caretPos(layout, 5, text)).toEqual({ visRow: 0, colW: 5 }); // end of "first"
-    expect(caretPos(layout, 6, text)).toEqual({ visRow: 1, colW: 0 }); // start of "second"
-    expect(caretPos(layout, 12, text)).toEqual({ visRow: 1, colW: 6 });
+    expect(caretPos(layout, 5)).toEqual({ visRow: 0, colW: 5 }); // end of "first"
+    expect(caretPos(layout, 6)).toEqual({ visRow: 1, colW: 0 }); // start of "second"
+    expect(caretPos(layout, 12)).toEqual({ visRow: 1, colW: 6 });
   });
 
   test("leading spaces round-trip through the wrap", () => {
     const text = "    indented";
     const layout = buildInputLayout(text, 40);
     expect(layout.rows[0].text).toBe("    indented");
-    expect(caretPos(layout, 4, text)).toEqual({ visRow: 0, colW: 4 });
+    expect(caretPos(layout, 4)).toEqual({ visRow: 0, colW: 4 });
   });
 
   test("an oversized word hard-splits, and its rows stay contiguous", () => {
@@ -146,11 +146,53 @@ describe("input wrap + caret mapping", () => {
     const text = "hello world again";
     const layout = buildInputLayout(text, 12);
     for (let v = 0; v < layout.rows.length; v++) {
-      const [s, e] = rowBufRange(layout, v, text);
-      expect(text.slice(s, e)).toBe(layout.rows[v].text);
+      const [s, e] = rowBufRange(layout, v);
+      expect([...text].slice(s, e).join("")).toBe(layout.rows[v].text);
     }
-    expect(rowBufRange(layout, 0, text)).toEqual([0, 12]); // includes the break space it ends on
-    expect(rowBufRange(layout, 1, text)).toEqual([12, 17]);
+    expect(rowBufRange(layout, 0)).toEqual([0, 12]); // includes the break space it ends on
+    expect(rowBufRange(layout, 1)).toEqual([12, 17]);
+  });
+
+  test("rowBufRange returns code-point indices that slice emoji and combining marks exactly", () => {
+    // Regression: rowBufRange returned code-point counts from a manual walk,
+    // and callers passed them to UTF-16 String.slice — cutting surrogate pairs
+    // in half — while trailing zero-width combining marks fell past the last
+    // row's rowW walk.
+    const texts = [
+      "🎉🎉🎉🎉🎉🎉 ab",
+      "a\u0301aa\u0301e\u0301e\u0301\u0301a\u0301a\n\u0301a\u0301e\u0301a ́e\u0301éááa\né",
+      "中文\u0301测试，后面还有🎉🎉文字  ",
+      "x\n🎉\n\n中  文",
+    ];
+    for (const text of texts) {
+      for (const cols of [4, 6, 8, 10]) {
+        const layout = buildInputLayout(text, cols);
+        const cps = [...text];
+        for (let li = 0; li < layout.logical.length; li++) {
+          const lineRows = layout.rows.filter((r) => r.logical === li);
+          expect(lineRows.map((r) => r.text).join("")).toBe(layout.logical[li]);
+        }
+        for (let v = 0; v < layout.rows.length; v++) {
+          const [s, e] = rowBufRange(layout, v);
+          expect(cps.slice(s, e).join("")).toBe(layout.rows[v].text);
+        }
+        for (let cur = 0; cur <= cps.length; cur++) {
+          const p = caretPos(layout, cur);
+          const row = layout.rows[p.visRow];
+          expect(row.logical).toBe(
+            cps.slice(0, cur).filter((c) => c === "\n").length,
+          );
+          expect(p.colW).toBeGreaterThanOrEqual(0);
+          expect(p.colW).toBeLessThanOrEqual(row.rowW);
+        }
+      }
+    }
+  });
+
+  test("a combining mark never opens a wrapped row", () => {
+    const rows = wrapText("中文\u0301测试", 4);
+    for (const r of rows.slice(1)) expect(r.codePointAt(0)!).not.toBe(0x0301);
+    expect(rows.join("")).toBe("中文\u0301测试");
   });
 
   test("invariant holds across a fuzz of word boundaries, spaces and CJK", () => {
@@ -186,7 +228,7 @@ describe("input wrap + caret mapping", () => {
     for (let n = 0; n <= text.length; n++) {
       for (const cols of [8, 11, 20, 33]) {
         const layout = buildInputLayout(text.slice(0, n), cols);
-        const p = caretPos(layout, n, text.slice(0, n));
+        const p = caretPos(layout, n);
         const row = layout.rows[p.visRow];
         expect(row).toBeDefined();
         expect(p.colW).toBeGreaterThanOrEqual(0);
