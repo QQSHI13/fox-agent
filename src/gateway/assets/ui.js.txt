@@ -410,6 +410,10 @@
         ? "Ask fox anything. @ for files, / for commands"
         : "Ask fox anything. @ for files, / for commands, ! for shell";
     }
+    // A chat has no project: every chat lives under the configured chat
+    // directory, so the project chip and "new chat in dir" say nothing true.
+    $("chipProject")?.classList.toggle("hidden", chat);
+    $("btnNewInDir")?.classList.toggle("hidden", chat);
     document.title = chat ? "fox-agent · Chat" : "fox-agent";
   }
   function setMode(mode, opts) {
@@ -488,7 +492,9 @@
   async function loadSessions() {
     try {
       const recentLimit = Math.max(SB_PAGE, S.recent.length || 0);
-      const folderCwds = [...S.folderItems.keys()].filter((cwd) => isFolderOpen(cwd));
+      // A chat has no project folders: one flat list, no folder pages to fetch.
+      const chat = S.mode === "chat";
+      const folderCwds = chat ? [] : [...S.folderItems.keys()].filter((cwd) => isFolderOpen(cwd));
       const jobs = folderCwds.map(async (cwd) => {
         const st = S.folderItems.get(cwd);
         const limit = Math.max(SB_PAGE, st?.items.length || 0);
@@ -496,7 +502,7 @@
         S.folderItems.set(cwd, { items: page.items, hasMore: page.hasMore });
       });
       const [foldersRes, recentRaw] = await Promise.all([
-        rpc("sessions.folders", modeQuery()).catch(() => null),
+        chat ? Promise.resolve([]) : rpc("sessions.folders", modeQuery()).catch(() => null),
         rpc("sessions.list", modeQuery({ limit: recentLimit, offset: 0, page: true })),
         ...jobs,
       ]);
@@ -511,7 +517,7 @@
       // the active chat's folder and any folder that gained a running turn.
       rebuildSessionCache();
       for (const f of S.folders) ensureFolderLoaded(f.cwd);
-      if (activeCwd()) ensureFolderLoaded(activeCwd());
+      if (!chat && activeCwd()) ensureFolderLoaded(activeCwd());
       renderSidebar();
       if (S.sid) S.running = !!currentRunState().running;
       updateRunningUI();
@@ -572,12 +578,21 @@
       const rows = S.filtered;
       if (!rows) { box.appendChild(el("div", "empty-note", "Searching…")); return; }
       if (!rows.length) { box.appendChild(el("div", "empty-note", "No chats match.")); return; }
-      for (const s of rows.slice(0, 60)) box.appendChild(sessionRow(s, true));
+      for (const s of rows.slice(0, 60)) box.appendChild(sessionRow(s, S.mode !== "chat"));
       return;
     }
 
     if (!S.recent.length && !S.folders.length) {
       box.appendChild(el("div", "empty-note", "No chats yet."));
+      return;
+    }
+
+    // Chat sessions have no project: one flat list, no folders, no per-row
+    // project label. Projects are a Work-surface idea.
+    if (S.mode === "chat") {
+      for (const s of S.recent) box.appendChild(sessionRow(s, false));
+      if (S.recentHasMore) box.appendChild(sentinel("Load more", loadRecentMore));
+      box.scrollTop = keepScroll;
       return;
     }
 
@@ -786,12 +801,14 @@
     $("welcome").classList.remove("hidden");
     moveComposerIntoWelcome();
     const dirName = (S.info.cwd || "workspace").split("/").filter(Boolean).pop() || "workspace";
-    $("welcomeTitle").textContent = S.mode === "chat"
+    const chat = S.mode === "chat";
+    $("welcomeTitle").textContent = chat
       ? "What do you want to know?"
       : `What should we build in ${dirName}?`;
     $("sessionTitle").textContent = "New chat";
-    $("sessionProj").textContent = S.info.cwd || "";
-    $("chipProjectLabel").textContent = dirName;
+    // A chat has no project: never print the chat directory as the header's project.
+    $("sessionProj").textContent = chat ? "Chat" : (S.info.cwd || "");
+    $("chipProjectLabel").textContent = chat ? "chat" : dirName;
     $("chipBranch").classList.add("hidden");
     $("ctxUsageText").textContent = "";
     renderSidebar();
@@ -833,7 +850,7 @@
         try { localStorage.setItem("fox.gw.mode", S.mode); } catch {}
         renderModeSwitch();
       }
-      if (S.info?.cwd) ensureFolderLoaded(S.info.cwd);
+      if (S.info?.cwd && S.mode !== "chat") ensureFolderLoaded(S.info.cwd);
       renderSidebar();
       const rs = currentRunState();
       // sessions.get info.running is authoritative (the server owns the turn).
@@ -888,8 +905,8 @@
   function renderSessionHeaderLoading(id) {
     const s = S.sessions.find((x) => x.id === id);
     $("sessionTitle").textContent = s?.title || "Chat";
-    $("sessionProj").textContent = s?.cwd ? (s.cwd.split("/").filter(Boolean).pop() || s.cwd) : "";
-    $("sessionProj").title = s?.cwd || "";
+    $("sessionProj").textContent = S.mode === "chat" ? "Chat" : (s?.cwd ? (s.cwd.split("/").filter(Boolean).pop() || s.cwd) : "");
+    $("sessionProj").title = S.mode === "chat" ? "" : (s?.cwd || "");
     $("ctxUsageText").textContent = "";
   }
 
@@ -897,10 +914,12 @@
     if (!S.info) return;
     $("sessionTitle").textContent = S.info.title || "New chat";
     const projName = (S.info.cwd || "").split("/").filter(Boolean).pop() || S.info.cwd;
-    $("sessionProj").textContent = projName || S.info.cwd || "";
-    $("sessionProj").title = S.info.cwd || "";
+    // A chat has no project: the header names the surface, not a directory.
+    const chat = S.mode === "chat";
+    $("sessionProj").textContent = chat ? "Chat" : (projName || S.info.cwd || "");
+    $("sessionProj").title = chat ? "" : (S.info.cwd || "");
     $("btnModelLabel").textContent = S.info.model || "model";
-    $("chipProjectLabel").textContent = projName || "project";
+    $("chipProjectLabel").textContent = chat ? "chat" : (projName || "project");
   }
 
   function subscribe(ids) { return rpc("sessions.subscribe", { ids }).then(() => { for (const id of ids) S.subs.add(id); }).catch(() => {}); }
@@ -910,6 +929,11 @@
   async function refreshWorkspace() {
     const sid = S.sid;
     if (!sid) return;
+    // Chats are not tied to a project: no git branch, no diff pill.
+    if (S.mode === "chat") {
+      resetWorkspaceChrome();
+      return;
+    }
     try {
       const info = await rpc("workspace.info", { sessionId: sid });
       if (S.sid !== sid) return;
@@ -2636,11 +2660,9 @@
 
   // ---- Appearance modal (built-in UI palettes + themes.catalog, local only) ------
 
-  function openAppearanceModal() {
-    S.modal = { kind: "appearance" };
-    const card = $("modalCard");
-    card.innerHTML = "";
-    card.appendChild(modalHead("Appearance", "Click to apply · this browser only"));
+  // Theme cards shared by the Appearance modal (/theme picker) and the
+  // Appearance section inside Settings.
+  function themeCards(onPick) {
     const grid = el("div", "theme-grid");
     // The 4 built-in UI palettes always come first, then catalog themes.
     const keys = [...Object.keys(BUILTIN_UI_THEMES), ...Object.keys(S.themes).filter((k) => !BUILTIN_UI_THEMES[k])];
@@ -2655,13 +2677,21 @@
       const b3 = el("i"); b3.style.cssText = `height:7px;width:58%;background:${th.accent}`;
       prev.append(b1, b2, b3);
       t.append(prev, el("div", "tname", th.label || key));
-      t.onclick = () => {
-        setUITheme(key);
-        closeModal();
-      };
+      t.onclick = () => onPick(key, t, grid);
       grid.appendChild(t);
     }
-    card.appendChild(grid);
+    return grid;
+  }
+
+  function openAppearanceModal() {
+    S.modal = { kind: "appearance" };
+    const card = $("modalCard");
+    card.innerHTML = "";
+    card.appendChild(modalHead("Appearance", "Click to apply · this browser only"));
+    card.appendChild(themeCards((key) => {
+      setUITheme(key);
+      closeModal();
+    }));
     showModal();
   }
 
@@ -2744,6 +2774,14 @@
         body.appendChild(row);
       }
     }
+    // Appearance: themes are a local preference (localStorage), not config, so
+    // they are painted here instead of going through settings.set.
+    body.appendChild(el("div", "set-sec-hdr", "Appearance"));
+    body.appendChild(el("div", "set-theme-sub", "Click a theme to apply it · this browser only"));
+    body.appendChild(themeCards((key, card, grid) => {
+      setUITheme(key);
+      for (const n of grid.querySelectorAll(".tcard")) n.classList.toggle("sel", n === card);
+    }));
     // Desktop-only section: the shell can tell the page more than a browser can.
     if (window.foxDesktopInfo) {
       body.appendChild(el("div", "set-sec-hdr", "Desktop"));
@@ -2848,7 +2886,7 @@
     // search modal shows the full list, so ask the server for a wide page.
     let all = S.sessions;
     try {
-      const wide = await rpc("sessions.list", { limit: 500 });
+      const wide = await rpc("sessions.list", modeQuery({ limit: 500 }));
       if (Array.isArray(wide)) all = wide;
     } catch {}
     const toItem = (s) => ({
@@ -2865,11 +2903,13 @@
       subtitle: `${all.length} chats`,
       placeholder: "Search by title, project, or model…",
       items,
-      groupBy: true,
+      // A chat has no project, so grouping by cwd would print one bucket that
+      // means nothing.
+      groupBy: S.mode !== "chat",
       // Empty query = the local list; a query goes to the server's search.
       remoteFilter: async (q) => {
         if (!q.trim()) return items;
-        const rows = await rpc("sessions.search", { q, limit: 50 });
+        const rows = await rpc("sessions.search", modeQuery({ q, limit: 50 }));
         return rows.map(toItem);
       },
       rowActions: (it) => sessionRowActions(it.raw || it),
@@ -2884,14 +2924,16 @@
       },
       footerLeft: "Enter open · n new · Esc close",
       footerButtons: [
-        {
+        // "in this dir" only means something on the Work surface: a chat has
+        // no project, so it is always the plain new-chat button there.
+        ...(S.mode === "chat" ? [] : [{
           label: "New chat in this dir…",
           onClick: () => openTextModal(
             "Working directory for new chat",
             S.info?.cwd || lastCwd(),
             (cwd) => { closeModal(); createNewChat(cwd.trim() || undefined); },
           ),
-        },
+        }]),
         { label: "+ New chat", onClick: () => { closeModal(); createNewChat(); } },
       ],
       onPick: (it) => openSession(it.id),
@@ -3682,7 +3724,6 @@
   $("modeWork").onclick = () => setMode("work");
   $("modeChat").onclick = () => setMode("chat");
   $("btnSearch").onclick = openSearchModal;
-  $("btnAppearance").onclick = openAppearanceModal;
   $("btnSettings").onclick = () => openSettingsModalLoading();
   $("btnModelChip").onclick = openModelPicker;
   $("btnFilterSb").onclick = () => { $("sbFilterWrap").classList.toggle("hidden"); $("sessionFilter").focus(); };
@@ -3692,7 +3733,7 @@
     renderSidebar(true);
     if (!q) return;
     const seq = (S.filterSeq = (S.filterSeq || 0) + 1);
-    rpc("sessions.search", { q, limit: 60 })
+    rpc("sessions.search", modeQuery({ q, limit: 60 }))
       .then((rows) => {
         if (seq !== S.filterSeq) return;
         if ($("sessionFilter").value.trim() !== q) return;

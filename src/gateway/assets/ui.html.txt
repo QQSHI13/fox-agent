@@ -70,24 +70,13 @@
         <svg class="i i-16" aria-hidden="true"><use href="#i-compose"/></svg>
         <span>New chat</span>
       </button>
-      <button id="btnSearch" class="nav-item">
-        <svg class="i i-16" aria-hidden="true"><use href="#i-search"/></svg>
-        <span>Search chats</span>
-        <kbd>Ctrl+K</kbd>
-      </button>
-      <button id="btnAppearance" class="nav-item">
-        <svg class="i i-16" aria-hidden="true"><use href="#i-palette"/></svg>
-        <span>Appearance</span>
-      </button>
-      <button id="btnSettings" class="nav-item">
-        <svg class="i i-16" aria-hidden="true"><use href="#i-gear"/></svg>
-        <span>Settings</span>
-        <kbd>Ctrl+,</kbd>
-      </button>
     </nav>
 
     <div class="sb-section-hdr">
       <span class="sb-section-acts">
+        <button id="btnSearch" class="mini-icon" title="Search chats (Ctrl+K)" aria-label="Search chats">
+          <svg class="i i-14" aria-hidden="true"><use href="#i-search"/></svg>
+        </button>
         <button id="btnFilterSb" class="mini-icon" title="Filter chats" aria-label="Filter chats">
           <svg class="i i-14" aria-hidden="true"><use href="#i-filter"/></svg>
         </button>
@@ -103,6 +92,9 @@
 
     <div class="sb-foot">
       <span class="foot-note">gateway</span>
+      <button id="btnSettings" class="icon-btn" title="Settings (Ctrl+,)" aria-label="Settings">
+        <svg class="i i-18" aria-hidden="true"><use href="#i-gear"/></svg>
+      </button>
     </div>
   </aside>
   <div id="sbScrim" class="sb-scrim hidden"></div>
