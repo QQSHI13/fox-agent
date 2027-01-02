@@ -4526,7 +4526,15 @@ export async function startTui(
     const w = tui.W;
     if (cmdOutMemo && cmdOutMemo.text === text && cmdOutMemo.w === w)
       return cmdOutMemo.rows;
-    const rows = renderMarkdown(text).flatMap((r) => wrapCodeAware(r, w - 2));
+    // width goes INTO renderMarkdown, not just wrapCodeAware: a table composes
+    // its columns at the given width. Composing at natural width and wrapping
+    // the result shredded every rule row (`├──┼──┤` split across lines) and
+    // lost the cell padding, so a `/todo`-style table in the dock came out
+    // ragged. Same call the transcript uses (itemRows' md branch).
+    const cols = w - 2;
+    const rows = renderMarkdown(text, undefined, cols).flatMap((r) =>
+      wrapCodeAware(r, cols),
+    );
     cmdOutMemo = { text, w, rows };
     return rows;
   }

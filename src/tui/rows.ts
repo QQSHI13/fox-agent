@@ -24,7 +24,7 @@
  * instead of snapping into a box when the node finishes (see settle()'s
  * holdback). For non-table content the golden equivalence is unchanged.
  */
-import { renderMarkdown, type MdState } from "./markdown.ts";
+import { renderMarkdown, wrapCodeAware, type MdState } from "./markdown.ts";
 import { wrapSegs, type Seg } from "./wrap.ts";
 
 /** One painted row: styled segments. Same shape layout.ts stamps with. */
@@ -207,10 +207,12 @@ export function createStreamRows(
       md,
       chipRow ? firstWidth : width,
     )) {
-      for (const segs of wrapSegs(
+      // wrapCodeAware, not bare wrapSegs: a settled markdown row is a LIST or
+      // FENCE row as often as prose, and plain wrapping dropped a nested
+      // item's indentation and a code row's `│ ` continuation gutter
+      for (const segs of wrapCodeAware(
         mline,
         width,
-        undefined,
         firstLine ? { firstReserve } : undefined,
       ))
         settledRows.push({ segs });
@@ -228,13 +230,29 @@ export function createStreamRows(
     // the tail opens the item only while nothing has settled, and then its
     // first row is the chip row (a table at that position is composed narrow)
     const opensItem = settledRows.length === 0 && firstReserve > 0;
-    const fresh: Seg[] = [];
-    for (const mline of renderMarkdown(
+    // keep the parser's ROW boundaries: flattening every markdown row into one
+    // segment list let the wrap join them onto a single line (a table's `│ `
+    // rows ran together, a list's `• ` markers landed mid-line, a code fence
+    // lost its continuation gutter). Each row wraps on its own through the
+    // markdown-aware wrapper the settled path uses.
+    const blocks = renderMarkdown(
       tailText,
       { ...md },
       opensItem ? firstWidth : width,
-    ))
-      fresh.push(...mline);
+    );
+    const fresh: Seg[] = [];
+    /** where each markdown row sits inside `fresh`: seg index range and the
+     *  concatenated-text char range (the reuse logic works in chars) */
+    const rows: { segStart: number; segEnd: number; charStart: number; charEnd: number }[] = [];
+    let flat = 0;
+    for (const b of blocks) {
+      const segStart = fresh.length;
+      for (const s of b) {
+        fresh.push(s);
+        flat += s.t.length;
+      }
+      rows.push({ segStart, segEnd: fresh.length, charStart: rows.length ? rows[rows.length - 1]!.charEnd : 0, charEnd: flat });
+    }
     if (!fresh.length) {
       // legacy: zero markdown lines (e.g. the tail is only a fence opener)
       // produce ZERO rows; the [[]] caret row comes from the EMPTY tail only.
@@ -349,34 +367,44 @@ export function createStreamRows(
         acc += len;
       }
     }
-    let sliced: Seg[];
-    if (reuse > 0 && splitAt >= 0) {
-      // acc starts at the TOTAL LENGTH of segs before splitAt — `from` is
-      // absolute over the concatenated fresh text (off-by-that-prefix made
-      // the piece start mid-word: golden doc4 row1 began "me" not "over")
-      let acc = 0;
-      for (let i = 0; i < splitAt; i++) acc += fresh[i].t.length;
-      sliced = [];
-      for (let i = splitAt; i < fresh.length; i++) {
-        const seg = fresh[i];
-        if (i === splitAt && from > acc) {
-          sliced.push({ ...seg, t: seg.t.slice(from - acc) });
-        } else {
-          sliced.push(seg);
+    // Wrap from `from` (absolute char offset over `fresh`), row by row, so a
+    // markdown row's own shape survives: a table's `│ ` rows, a list's `• `
+    // markers and a code fence's continuation gutter all come from
+    // wrapCodeAware, exactly as in the settled path.
+    const wrapFresh = (start: number): Seg[][] => {
+      const outRows: Seg[][] = [];
+      for (const r of rows) {
+        if (r.charEnd <= start) continue;
+        let segs = fresh.slice(r.segStart, r.segEnd);
+        const skip = Math.max(0, start - r.charStart);
+        if (skip > 0) {
+          // drop `skip` chars from this row's segs (copies the style, like
+          // wrapSegs' own seg splitting)
+          const cut: Seg[] = [];
+          let acc = 0;
+          for (const seg of segs) {
+            const end = acc + seg.t.length;
+            if (end > skip) {
+              cut.push(acc < skip ? { ...seg, t: seg.t.slice(skip - acc) } : seg);
+            }
+            acc = end;
+          }
+          segs = cut;
         }
+        if (!segs.length) continue;
+        const opts =
+          outRows.length === 0 && opensItem && start === 0
+            ? { firstReserve }
+            : undefined;
+        outRows.push(...wrapCodeAware(segs, width, opts));
       }
-    } else {
-      sliced = fresh;
-    }
+      return outRows;
+    };
+    const start = reuse > 0 && splitAt >= 0 ? from : 0;
     tailLines =
       reuse > 0
-        ? [...tailLines.slice(0, reuse), ...wrapSegs(sliced, width)]
-        : wrapSegs(
-            sliced,
-            width,
-            undefined,
-            opensItem ? { firstReserve } : undefined,
-          );
+        ? [...tailLines.slice(0, reuse), ...wrapFresh(start)]
+        : wrapFresh(0);
     // record new char ends by walking the final lines' text
     tailCharEnds = [];
     let pos = 0;
