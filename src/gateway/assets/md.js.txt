@@ -65,6 +65,52 @@
   }
 
   /**
+   * CommonMark entity decoding (`&amp;` -> `&`, `&#39;` -> `'`).
+   *
+   * The source is escaped AFTER this runs, so a decoded `<` or `&` is still
+   * inert — decoding can only ever change which inert character is displayed,
+   * never introduce markup. Only the prose path decodes: a code span's body is
+   * stashed before this, because CommonMark keeps entities literal there.
+   */
+  var NAMED_ENTITIES = {
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    mdash: "\u2014",
+    ndash: "\u2013",
+    hellip: "\u2026",
+    rsquo: "\u2019",
+    lsquo: "\u2018",
+    rdquo: "\u201d",
+    ldquo: "\u201c",
+    copy: "\u00a9",
+    reg: "\u00ae",
+    trade: "\u2122",
+    times: "\u00d7",
+    middot: "\u00b7",
+    bull: "\u2022",
+  };
+  function decodeEntities(s) {
+    if (s.indexOf("&") < 0) return s;
+    return s.replace(/&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/g, function (m, ent) {
+      var val = null;
+      if (ent[0] === "#") {
+        var cp =
+          ent[1] === "x" || ent[1] === "X"
+            ? parseInt(ent.slice(2), 16)
+            : parseInt(ent.slice(1), 10);
+        if (cp > 0 && cp <= 0x10ffff) val = String.fromCodePoint(cp);
+      } else {
+        val = NAMED_ENTITIES[ent.toLowerCase()];
+      }
+      return val == null ? m : val;
+    });
+  }
+
+  /**
    * Inline spans. Code spans are stashed first so their contents cannot be
    * re-interpreted (`` `**not bold**` `` stays literal) - the classic bug in
    * hand-rolled renderers.
@@ -76,12 +122,30 @@
       return "\u0001" + (stash.length - 1) + "\u0001";
     };
 
-    var s = esc(src);
+    // Code spans are stashed from the RAW source, before any escaping or
+    // entity decoding: CommonMark recognizes neither inside a code span, so
+    // `&amp;` or `\*x\*` there stay literal. The body is escaped here because
+    // the prose escaping below no longer reaches it.
+    // The opener must not be backslash-escaped (`\`` is a literal backtick,
+    // not a code span) — the escape pass below runs after this stash, so
+    // without the lookbehind an escaped backtick opened a real code span.
+    var s = String(src == null ? "" : src).replace(
+      /(?<!\\)(`+)([\s\S]*?)\1(?!`)/g,
+      function (m, ticks, body) {
+        return keep("<code>" + esc(body.replace(/^ (.*) $/, "$1")) + "</code>");
+      },
+    );
 
-    // `code` and ``code with ` inside``
-    s = s.replace(/(`+)([\s\S]*?)\1(?!`)/g, function (m, ticks, body) {
-      return keep("<code>" + body.replace(/^ (.*) $/, "$1") + "</code>");
+    // Backslash escapes, stashed so the escaped character never reaches the
+    // emphasis rules below (`\*not italic\*`). A `\&` also stops the entity
+    // decode that follows, which is the CommonMark order.
+    s = s.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, function (m, ch) {
+      return keep(esc(ch));
     });
+
+    // Entities decode in PROSE only (a code span is already stashed), and
+    // before the escaping below: a decoded `<` or `&` must still end up inert.
+    s = esc(decodeEntities(s));
 
     // links [text](url "title")
     s = s.replace(
@@ -97,7 +161,13 @@
     });
 
     // bold, then italic, then strike. Underscore emphasis needs a non-word
-    // boundary so MAX_BG_TASKS_PER_SESSION is not mangled.
+    // boundary so MAX_BG_TASKS_PER_SESSION is not mangled. Triple emphasis
+    // goes first, or `**` claims the outer pair and mis-nests the tags.
+    s = s.replace(/\*\*\*(?=\S)([\s\S]*?\S)\*\*\*/g, "<strong><em>$1</em></strong>");
+    s = s.replace(
+      /(^|[^\w_])___(?=\S)([\s\S]*?\S)___(?![\w_])/g,
+      "$1<strong><em>$2</em></strong>",
+    );
     s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>");
     s = s.replace(
       /(^|[^\w_])__(?=\S)([\s\S]*?\S)__(?![\w_])/g,
@@ -110,9 +180,19 @@
     // two trailing spaces = hard break
     s = s.replace(/ {2,}\n/g, "<br>\n");
 
-    return s.replace(/\u0001(\d+)\u0001/g, function (m, i) {
-      return stash[Number(i)];
-    });
+    // Restore to a fixed point: a stashed code span or link body can itself
+    // carry a stashed placeholder (`[**x**](u)` keeps the code span inside),
+    // so one pass can leave \u0001N\u0001 text in the output.
+    var out = s;
+    for (var pass = 0; pass < 4; pass++) {
+      var next = out.replace(/\u0001(\d+)\u0001/g, function (m, i) {
+        var v = stash[Number(i)];
+        return v == null ? m : v;
+      });
+      if (next === out) break;
+      out = next;
+    }
+    return out;
   }
 
   var FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([\w#+.\-]*)\s*$/;

@@ -152,6 +152,29 @@ describe("inline", () => {
     expect(md("``a ` b``")).toContain("<code>a ` b</code>");
   });
 
+  test("entities decode in prose, and stay literal inside a code span", () => {
+    // The TUI decodes entities; the gateway did not, so the same transcript read
+    // differently in the two UIs (`&amp;` printed literally in the browser).
+    expect(md("&amp; &lt;tag&gt; &#39; &mdash;")).toBe(
+      "<p>&amp; &lt;tag&gt; &#39; \u2014</p>",
+    );
+    // an unknown entity is left alone, not dropped
+    expect(md("&notanentity;")).toContain("&amp;notanentity;");
+    // and a decoded `<` is still inert: escaping runs after decoding
+    expect(md("&lt;script&gt;")).toBe("<p>&lt;script&gt;</p>");
+    // CommonMark: no entity recognition inside a code span
+    expect(md("`&amp;`")).toBe("<p><code>&amp;amp;</code></p>");
+  });
+
+  test("backslash escapes stop emphasis and entities", () => {
+    expect(md("\\*not italic\\*")).toBe("<p>*not italic*</p>");
+    expect(md("a \\* b")).toBe("<p>a * b</p>");
+    expect(md("\\&amp;")).toBe("<p>&amp;amp;</p>");
+    expect(md("\\`not code\\`")).toContain("`not code`");
+    // a code span keeps its backslashes raw
+    expect(md("`\\*x\\*`")).toBe("<p><code>\\*x\\*</code></p>");
+  });
+
   test("links get rel/target, and titles survive", () => {
     const out = md("[x](https://e.com)");
     expect(out).toContain('href="https://e.com"');
