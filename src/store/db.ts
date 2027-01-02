@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "node:fs";
+import { chatModeOf, type ChatMode } from "../core/modes.ts";
 import {
   ensureLayout,
   agentHome,
@@ -11,6 +12,8 @@ export type Role = "system" | "user" | "assistant" | "tool" | "think";
 
 export interface SessionRow {
   id: string;
+  /** "work" (full harness) or "chat" (read-only tools) — see core/modes.ts. */
+  mode: ChatMode;
   cwd: string;
   model: string;
   /**
@@ -144,14 +147,15 @@ const INDEX_SCHEMA = `
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
     cached_tokens INTEGER,
-    preview TEXT
+    preview TEXT,
+    mode TEXT NOT NULL DEFAULT 'work'
   );
   CREATE INDEX IF NOT EXISTS idx_sessions_cwd_recent ON sessions(cwd, updated_at DESC);
 `;
 
 /** Every listing/lookup projects the same columns, in SessionRow order. */
 const SESSION_COLS =
-  "id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview";
+  "id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, preview, mode";
 
 /**
  * One database per session. `session_id` columns are kept even though the file
@@ -470,6 +474,8 @@ export function indexDb(): Database {
   // a session's model is per-session; the provider column remembers which
   // endpoint it lives on, so resuming one routes back to the right profile
   ensureColumn(_index, "sessions", "provider", "provider TEXT");
+  // 'work' (full harness) or 'chat' (read-only tools) — see core/modes.ts
+  ensureColumn(_index, "sessions", "mode", "mode TEXT NOT NULL DEFAULT 'work'");
   return _index;
 }
 
@@ -617,12 +623,14 @@ export function createSession(
   cwd: string,
   model: string,
   provider?: string | null,
+  mode: ChatMode = "work",
 ): SessionRow {
   // created_at and updated_at are the same stamp at birth (a test and the
   // picker both rely on it), so one touch() serves both — two calls could tick.
   const now = touch();
   const s: SessionRow = {
     id: rid(),
+    mode: chatModeOf(mode),
     cwd,
     model,
     provider: provider ?? null,
@@ -636,7 +644,7 @@ export function createSession(
   };
   prep(
     indexDb(),
-    "INSERT INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
     // explicit columns: a migrated index has `preview` as its LAST column, so a
     // positional VALUES would write completion_tokens into it
@@ -651,6 +659,7 @@ export function createSession(
       0,
       0,
       0,
+      s.mode,
     );
   prep(
     sessionDb(s.id),
@@ -752,9 +761,25 @@ export function latestSessionFor(cwd: string): SessionRow | null {
  * (`sessionListLimit = 0`), because a list you cannot see the end of is what
  * made a session look "gone" — it had merely fallen past row 50.
  */
-export function listSessions(limit = 0, cwd?: string, offset = 0): SessionRow[] {
+export function listSessions(
+  limit = 0,
+  cwd?: string,
+  offset = 0,
+  mode?: ChatMode,
+): SessionRow[] {
   const unlimited = limit <= 0;
   const skip = Math.max(0, Math.floor(offset));
+  const where: string[] = [];
+  const whereArgs: (string | number)[] = [];
+  if (cwd) {
+    where.push("cwd = ?");
+    whereArgs.push(cwd);
+  }
+  if (mode) {
+    where.push("mode = ?");
+    whereArgs.push(mode);
+  }
+  const clause = where.length ? `WHERE ${where.join(" AND ")} ` : "";
   // over-fetch past the ghosts so reaping can't shrink a full page to nothing.
   // There is nothing to over-fetch for an unlimited list: one query, then reap.
   // A non-zero offset over-fetches the skipped rows too (LIMIT offset+limit),
@@ -762,14 +787,12 @@ export function listSessions(limit = 0, cwd?: string, offset = 0): SessionRow[] 
   for (let fetch = unlimited ? 0 : skip + limit; ; fetch *= 2) {
     const rows = prep(
       indexDb(),
-
-      cwd
-        ? `SELECT ${SESSION_COLS} FROM sessions WHERE cwd = ? ORDER BY updated_at DESC, id DESC LIMIT ?`
-        : `SELECT ${SESSION_COLS} FROM sessions ORDER BY updated_at DESC, id DESC LIMIT ?`,
+      `SELECT ${SESSION_COLS} FROM sessions ${clause}ORDER BY updated_at DESC, id DESC LIMIT ?`,
     )
       // LIMIT -1 is SQLite's "no limit"; a literal 0 would return nothing
       .all(
-        ...(cwd ? [cwd, unlimited ? -1 : fetch] : [unlimited ? -1 : fetch]),
+        ...whereArgs,
+        ...(unlimited ? [-1] : [fetch]),
       ) as SessionRow[];
     const live = reapMissing(rows);
     if (unlimited) return live.slice(skip);
@@ -779,13 +802,18 @@ export function listSessions(limit = 0, cwd?: string, offset = 0): SessionRow[] 
 }
 
 /** Session count per cwd, most recently active first — the sidebar's folder rows. */
-export function listSessionFolders(): {
+export function listSessionFolders(mode?: ChatMode): {
   cwd: string;
   count: number;
   updatedAt: number;
   ids: string[];
 }[] {
-  const rows = prep(indexDb(), "SELECT id, cwd, updated_at FROM sessions").all() as {
+  const rows = prep(
+    indexDb(),
+    mode
+      ? "SELECT id, cwd, updated_at FROM sessions WHERE mode = ?"
+      : "SELECT id, cwd, updated_at FROM sessions",
+  ).all(...(mode ? [mode] : [])) as {
     id: string;
     cwd: string;
     updated_at: number;
@@ -839,6 +867,7 @@ export function forkSession(
   const now = touch(); // one stamp for created_at and updated_at, as in createSession
   const fork: SessionRow = {
     id: rid(),
+    mode: src.mode,
     cwd: src.cwd,
     model: src.model,
     provider: src.provider,
@@ -935,7 +964,7 @@ export function forkSession(
 
   prep(
     indexDb(),
-    "INSERT INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO sessions (id, cwd, model, provider, title, created_at, updated_at, prompt_tokens, completion_tokens, cached_tokens, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     fork.id,
     fork.cwd,
@@ -947,6 +976,7 @@ export function forkSession(
     0,
     0,
     0,
+    fork.mode,
   );
   setRefTitle(fork.id, `fork of ${src.title ?? src.id}`);
   return { ...fork, title: `fork of ${src.title ?? src.id}`.slice(0, 80) };
@@ -970,6 +1000,17 @@ export function setSessionModel(
       "UPDATE sessions SET model = ?, provider = ?, updated_at = ? WHERE id = ?",
       [model, provider, touch(), sessionId],
     );
+}
+
+/** Switch a session between the full harness and chat's read-only tool set. */
+export function setSessionMode(sessionId: string, mode: ChatMode): ChatMode {
+  const next = chatModeOf(mode);
+  indexDb().run("UPDATE sessions SET mode = ?, updated_at = ? WHERE id = ?", [
+    next,
+    touch(),
+    sessionId,
+  ]);
+  return next;
 }
 
 /**

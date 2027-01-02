@@ -52,6 +52,7 @@ import { sessionTeardown } from "../tools/index.ts";
 import { lookupModel } from "../providers/models.ts";
 import { VERSION } from "../core/version.ts";
 import { REASONING_EFFORTS, type ReasoningEffort } from "../core/reasoning.ts";
+import { MUTATING_TOOLS } from "../core/modes.ts";
 import { getTodos } from "../plugins/bundled/todo.ts";
 import {
   stopReasonFor,
@@ -96,16 +97,9 @@ const MODES = [
       "Inspect only: the mutating tools and the two that could run them anyway are withheld.",
   },
 ] as const;
-/**
- * Tools a `read-only` session may not call.
- *
- * `write`/`edit`/`exec`/`pty` are the obvious ones. `repl` and `task` are here
- * for the same reason and were the leak: a vm context seeded with the real
- * `process` can spawn a child or `import("node:fs")`, and `task` starts another
- * agent with the full registry — either is a one-line way around the mode.
- * `ctx` stays: it edits the window, not the disk.
- */
-const READ_ONLY_EXCLUDED = ["write", "edit", "exec", "pty", "repl", "task"];
+/** Tools a `read-only` session may not call — shared with the gateway's chat
+ *  mode so the two surfaces cannot disagree about what "read-only" means. */
+const READ_ONLY_EXCLUDED = MUTATING_TOOLS;
 
 /**
  * Text content of one ACP prompt request, flattened for fox-agent's single-string turn API.

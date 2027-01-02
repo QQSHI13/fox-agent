@@ -142,7 +142,8 @@ describe("gateway ui.js state contracts", () => {
   test("sidebar pages folders lazily and is folded by default", () => {
     const js = readFileSync(join(import.meta.dir, "../src/gateway/assets/ui.js.txt"), "utf8");
     // folder summary + offset paging replace the old one-shot 150-session list
-    expect(js).toContain('rpc("sessions.folders")');
+    // the call now carries the Work/Chat mode filter, so match the method name
+    expect(js).toContain('rpc("sessions.folders",');
     expect(js).toContain("offset");
     expect(js).toContain("hasMore");
     expect(js).not.toContain("rows.slice(0, 30)");

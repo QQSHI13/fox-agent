@@ -79,6 +79,11 @@
   const S = {
     t: null,
     sid: null,
+    // Work = the full harness; Chat = read-only conversation. Local preference
+    // (the sidebar's two tabs), applied to new sessions and existing ones on
+    // demand — the server owns the per-session mode, this only picks which
+    // list is on screen.
+    mode: localStorage.getItem("fox.gw.mode") === "chat" ? "chat" : "work",
     sessions: [],
     info: null,
     usage: null,
@@ -387,13 +392,62 @@
     return [...byCwd.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  // ---- Mode (Work / Chat) --------------------------------------------------
+  // One list per surface: the sidebar, the recents page and the folder pages
+  // all ask the server for `mode` so a chat session never shows up under Work
+  // (and the agent's tool set follows the session's stored mode, not this tab).
+  function modeQuery(extra) {
+    return { ...(extra || {}), mode: S.mode };
+  }
+  function modeLabel() { return S.mode === "chat" ? "Chat" : "Work"; }
+  // The two surfaces differ in more than the sidebar list: the welcome copy
+  // and the composer's hint say what this session can actually do.
+  function applyModeCopy() {
+    const chat = S.mode === "chat";
+    const input = $("input");
+    if (input) {
+      input.placeholder = chat
+        ? "Ask fox anything. @ for files, / for commands"
+        : "Ask fox anything. @ for files, / for commands, ! for shell";
+    }
+    document.title = chat ? "fox-agent · Chat" : "fox-agent";
+  }
+  function setMode(mode, opts) {
+    const next = mode === "chat" ? "chat" : "work";
+    if (next === S.mode) return;
+    S.mode = next;
+    try { localStorage.setItem("fox.gw.mode", next); } catch {}
+    renderModeSwitch();
+    // Switching surfaces starts a fresh chat: an open session belongs to the
+    // other mode's list, and its transcripts are not what this tab is for.
+    if (!opts || opts.reset !== false) createNewChat(S.info?.cwd || lastCwd());
+    else loadSessions();
+  }
+  function renderModeSwitch() {
+    const w = $("modeWork"), c = $("modeChat");
+    if (!w || !c) return;
+    const chat = S.mode === "chat";
+    w.classList.toggle("active", !chat);
+    c.classList.toggle("active", chat);
+    w.setAttribute("aria-selected", String(!chat));
+    c.setAttribute("aria-selected", String(chat));
+    document.documentElement.dataset.mode = S.mode;
+    applyModeCopy();
+    // The welcome title names the surface too.
+    if (!$("welcome").classList.contains("hidden")) {
+      $("welcomeTitle").textContent = chat
+        ? "What do you want to know?"
+        : "What should we build?";
+    }
+  }
+
   async function loadFolderPage(cwd, reset) {
     if (S.folderLoading.has(cwd)) return;
     const st = S.folderItems.get(cwd) || { items: [], hasMore: true };
     S.folderLoading.add(cwd);
     try {
       const offset = reset ? 0 : st.items.length;
-      const page = asPage(await rpc("sessions.list", { cwd, limit: SB_PAGE, offset, page: true }));
+      const page = asPage(await rpc("sessions.list", modeQuery({ cwd, limit: SB_PAGE, offset, page: true })));
       const base = reset ? [] : st.items;
       const seen = new Set(base.map((s) => s.id));
       const items = base.concat(page.items.filter((s) => !seen.has(s.id)));
@@ -408,7 +462,7 @@
     if (S.recentLoading || !S.recentHasMore) return;
     S.recentLoading = true;
     try {
-      const page = asPage(await rpc("sessions.list", { limit: SB_PAGE, offset: S.recent.length, page: true }));
+      const page = asPage(await rpc("sessions.list", modeQuery({ limit: SB_PAGE, offset: S.recent.length, page: true })));
       const seen = new Set(S.recent.map((s) => s.id));
       S.recent = S.recent.concat(page.items.filter((s) => !seen.has(s.id)));
       S.recentHasMore = page.hasMore;
@@ -438,12 +492,12 @@
       const jobs = folderCwds.map(async (cwd) => {
         const st = S.folderItems.get(cwd);
         const limit = Math.max(SB_PAGE, st?.items.length || 0);
-        const page = asPage(await rpc("sessions.list", { cwd, limit, offset: 0, page: true }));
+        const page = asPage(await rpc("sessions.list", modeQuery({ cwd, limit, offset: 0, page: true })));
         S.folderItems.set(cwd, { items: page.items, hasMore: page.hasMore });
       });
       const [foldersRes, recentRaw] = await Promise.all([
-        rpc("sessions.folders").catch(() => null),
-        rpc("sessions.list", { limit: recentLimit, offset: 0, page: true }),
+        rpc("sessions.folders", modeQuery()).catch(() => null),
+        rpc("sessions.list", modeQuery({ limit: recentLimit, offset: 0, page: true })),
         ...jobs,
       ]);
       const recentPage = asPage(recentRaw);
@@ -479,6 +533,7 @@
     const box = $("sessionList");
     const sig = JSON.stringify([
       q,
+      S.mode,
       S.filtered ? S.filtered.map(sessionSig) : null,
       S.recent.map(sessionSig),
       S.recentHasMore,
@@ -691,7 +746,7 @@
     clearTranscript();
     $("welcome").classList.remove("hidden");
     if (!S.composerInWelcome) moveComposerIntoWelcome();
-    $("welcomeTitle").textContent = "What should we build?";
+    $("welcomeTitle").textContent = S.mode === "chat" ? "What do you want to know?" : "What should we build?";
     $("sessionTitle").textContent = "New chat";
     $("sessionProj").textContent = "";
     $("btnModelLabel").textContent = "model";
@@ -731,7 +786,9 @@
     $("welcome").classList.remove("hidden");
     moveComposerIntoWelcome();
     const dirName = (S.info.cwd || "workspace").split("/").filter(Boolean).pop() || "workspace";
-    $("welcomeTitle").textContent = `What should we build in ${dirName}?`;
+    $("welcomeTitle").textContent = S.mode === "chat"
+      ? "What do you want to know?"
+      : `What should we build in ${dirName}?`;
     $("sessionTitle").textContent = "New chat";
     $("sessionProj").textContent = S.info.cwd || "";
     $("chipProjectLabel").textContent = dirName;
@@ -768,6 +825,14 @@
       const data = await rpc("sessions.get", { id, limit: 120, includeHidden: true });
       if (S.sid !== id) return;
       S.info = data.info;
+      // A session belongs to a surface: opening one from the other list (the
+      // search modal spans both) switches the tabs to match it, so the list
+      // the sidebar shows contains the chat that is on screen.
+      if (S.info?.mode && S.info.mode !== S.mode) {
+        S.mode = S.info.mode === "chat" ? "chat" : "work";
+        try { localStorage.setItem("fox.gw.mode", S.mode); } catch {}
+        renderModeSwitch();
+      }
       if (S.info?.cwd) ensureFolderLoaded(S.info.cwd);
       renderSidebar();
       const rs = currentRunState();
@@ -2205,7 +2270,7 @@
     if (!S.sid) {
       const cwd = S.info?.cwd;
       try {
-        const r = await rpc("sessions.create", cwd ? { cwd } : {});
+        const r = await rpc("sessions.create", { ...(cwd ? { cwd } : {}), mode: S.mode });
         S.sid = r.id;
         S.running = false;
         S.queued = 0;
@@ -2250,7 +2315,7 @@
 
   async function ensureSession() {
     const cwd = S.info?.cwd || undefined;
-    const r = await rpc("sessions.create", cwd ? { cwd } : {});
+    const r = await rpc("sessions.create", { ...(cwd ? { cwd } : {}), mode: S.mode });
     S.sid = r.id;
     // subscribe() records the id in S.subs (the bookkeeping syncSubscriptions
     // uses) — adding the id to S.subs separately caused the old bug.
@@ -2607,6 +2672,172 @@
     const next = keys[(i + 1) % keys.length];
     setUITheme(next);
     toast("Theme: " + (S.themes[next]?.label || next));
+  }
+
+  // ---- Settings modal (server-backed config: model, gateway, advanced) --------
+
+  function settingsControl(f) {
+    if (f.kind === "toggle") {
+      const b = el("button", "set-toggle" + (f.value ? " on" : ""));
+      b.type = "button";
+      b.setAttribute("role", "switch");
+      b.setAttribute("aria-checked", String(!!f.value));
+      b.dataset.key = f.key;
+      b.dataset.kind = "boolean";
+      b.dataset.value = String(!!f.value);
+      b.appendChild(el("span", "set-knob"));
+      b.onclick = () => {
+        const next = b.dataset.value !== "true";
+        b.dataset.value = String(next);
+        b.classList.toggle("on", next);
+        b.setAttribute("aria-checked", String(next));
+      };
+      return b;
+    }
+    if (f.kind === "select") {
+      const s = el("select", "set-input set-select");
+      for (const o of f.options || []) {
+        const opt = el("option", "", o.label);
+        opt.value = o.value;
+        s.appendChild(opt);
+      }
+      s.value = String(f.value ?? "");
+      s.dataset.key = f.key;
+      s.dataset.kind = "string";
+      return s;
+    }
+    const inp = el("input", "set-input");
+    inp.type = f.kind === "number" ? "number" : f.kind === "secret" ? "password" : "text";
+    inp.dataset.key = f.key;
+    inp.dataset.kind = f.kind === "number" ? "number" : "string";
+    if (f.kind === "secret") inp.autocomplete = "off";
+    inp.value = f.kind === "secret" ? "" : f.value === undefined || f.value === null ? "" : String(f.value);
+    if (f.placeholder) inp.placeholder = f.placeholder;
+    return inp;
+  }
+
+  function openSettingsModal(snap) {
+    if (!snap) { openSettingsModalLoading(); return; }
+    S.modal = { kind: "settings" };
+    const card = $("modalCard");
+    card.style.width = "640px";
+    card.innerHTML = "";
+    card.appendChild(modalHead("Settings", snap.path ? `Saved to ${snap.path}` : "Global config"));
+
+    const body = el("div", "set-body");
+    const controls = [];
+    for (const section of snap.sections || []) {
+      const head = el("div", "set-sec-hdr", section.label);
+      body.appendChild(head);
+      for (const f of section.fields) {
+        const row = el("div", "set-row");
+        const main = el("div", "set-main");
+        main.appendChild(el("div", "set-label", f.label));
+        if (f.description) main.appendChild(el("div", "set-desc", f.description));
+        row.appendChild(main);
+        const ctrl = el("div", "set-ctrl");
+        const c = settingsControl(f);
+        controls.push(c);
+        ctrl.appendChild(c);
+        if (f.restart) ctrl.appendChild(el("span", "set-badge", "restart"));
+        row.appendChild(ctrl);
+        body.appendChild(row);
+      }
+    }
+    // Desktop-only section: the shell can tell the page more than a browser can.
+    if (window.foxDesktopInfo) {
+      body.appendChild(el("div", "set-sec-hdr", "Desktop"));
+      const info = window.foxDesktopInfo;
+      const v = info.versions || {};
+      const drow = el("div", "set-row");
+      const dmain = el("div", "set-main");
+      dmain.appendChild(el("div", "set-label", "This app"));
+      dmain.appendChild(el("div", "set-desc", `Electron ${v.electron || "?"} · Chromium ${v.chrome || "?"} · Node ${v.node || "?"} · ${info.platform || ""}`));
+      drow.appendChild(dmain);
+      const dctrl = el("div", "set-ctrl");
+      const btn = el("button", "mbtn", "Show config file");
+      btn.type = "button";
+      btn.onclick = () => { if (info.showConfig && snap.path) info.showConfig(snap.path); };
+      dctrl.appendChild(btn);
+      drow.appendChild(dctrl);
+      body.appendChild(drow);
+    }
+    card.appendChild(body);
+
+    const foot = el("div", "mcard-foot");
+    const err = el("span", "set-error");
+    foot.appendChild(err);
+    const rowB = el("div", "mbtn-row");
+    const cancel = el("button", "mbtn", "Close");
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const save = el("button", "mbtn primary", "Save");
+    save.type = "button";
+    save.onclick = async () => {
+      const values = {};
+      for (const c of controls) {
+        const key = c.dataset.key;
+        if (!key) continue;
+        if (c.dataset.kind === "boolean") {
+          values[key] = c.dataset.value === "true";
+        } else if (c.dataset.kind === "number") {
+          const raw = c.value.trim();
+          if (raw === "") continue;
+          values[key] = Number(raw);
+        } else {
+          const raw = c.value;
+          // A secret box is blank unless the user typed a replacement: never
+          // send "" (that would clear the stored key).
+          const isSecret = c.type === "password";
+          if (isSecret && !raw.trim()) continue;
+          values[key] = raw;
+        }
+      }
+      save.disabled = true;
+      err.textContent = "";
+      try {
+        const next = await rpc("settings.set", { values });
+        if (next && next.ok === false) {
+          err.textContent = next.error || "could not save";
+          return;
+        }
+        // The server answers with the fresh catalog (or { settings: ... }).
+        const fresh = next && next.settings ? next.settings : next;
+        S.settings = fresh;
+        toast("Settings saved");
+        if (fresh && fresh.sections) {
+          closeModal();
+          openSettingsModal(fresh);
+        }
+      } catch (e) {
+        err.textContent = e.message || String(e);
+      } finally {
+        save.disabled = false;
+      }
+    };
+    rowB.append(cancel, save);
+    foot.appendChild(rowB);
+    card.appendChild(foot);
+    showModal();
+  }
+
+  async function openSettingsModalLoading() {
+    S.modal = { kind: "settings" };
+    const card = $("modalCard");
+    card.style.width = "640px";
+    card.innerHTML = "";
+    card.appendChild(modalHead("Settings"));
+    card.appendChild(el("div", "set-loading", "Loading settings…"));
+    showModal();
+    try {
+      const snap = await rpc("settings.get");
+      S.settings = snap;
+      openSettingsModal(snap);
+    } catch (e) {
+      card.innerHTML = "";
+      card.appendChild(modalHead("Settings"));
+      card.appendChild(el("div", "set-loading", "Could not load settings: " + (e.message || e)));
+    }
   }
 
   // ---- Search / all sessions modal ----------------------------------------------
@@ -3448,8 +3679,11 @@
   // ---- Top-level buttons & shortcuts ----------------------------------------------
 
   $("btnNewChat").onclick = () => createNewChat(S.info?.cwd || lastCwd());
+  $("modeWork").onclick = () => setMode("work");
+  $("modeChat").onclick = () => setMode("chat");
   $("btnSearch").onclick = openSearchModal;
   $("btnAppearance").onclick = openAppearanceModal;
+  $("btnSettings").onclick = () => openSettingsModalLoading();
   $("btnModelChip").onclick = openModelPicker;
   $("btnFilterSb").onclick = () => { $("sbFilterWrap").classList.toggle("hidden"); $("sessionFilter").focus(); };
   $("sessionFilter").addEventListener("input", () => {
@@ -3578,6 +3812,7 @@
     else if (k === "t") { e.preventDefault(); toggleFoldAll(); }
     else if (k === "f") { e.preventDefault(); findInTranscript(); }
     else if (k === "g") { e.preventDefault(); cycleTheme(); }
+    else if (e.key === ",") { e.preventDefault(); openSettingsModalLoading(); }
     else if (k === "/" || (e.shiftKey && k === "?")) { e.preventDefault(); openShortcutsSheet(); }
     else if (k === "d" && e.shiftKey) { e.preventDefault(); openPanel("changes"); }
     else if (k === "arrowdown" || e.key === "End") { e.preventDefault(); setFollowOn(true); }
@@ -3629,6 +3864,7 @@
   }
 
   // Restore the persisted sidebar state (wide screens default to open).
+  renderModeSwitch();
   syncSidebarForViewport();
   window.addEventListener("resize", () => {
     // Crossing the breakpoint re-applies the persisted desktop state.

@@ -33,9 +33,11 @@ import {
   redoOp,
   sessionUsage,
   setRefTitle,
+  setSessionMode,
   undoOp,
   type ViewOp,
 } from "../store/db.ts";
+import { chatModeOf, excludeToolsFor, type ChatMode } from "../core/modes.ts";
 import { projectView } from "../context/view.ts";
 import { viewTokenEstimate } from "../context/render.ts";
 import {
@@ -77,6 +79,7 @@ import { detachForTree, killTree } from "../tools/exec.ts";
 import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
 import { transcriptPage, transcriptStamp, type TranscriptPage } from "./transcript.ts";
+import { parseSettingsPatch, settingsSnapshot, type SettingsSnapshot } from "./settings.ts";
 
 /** Cap a `!cmd`'s piped stdout/stderr so one runaway command cannot flood every
  *  connected browser with a single giant frame (keeps the head, truncates). */
@@ -119,6 +122,7 @@ export interface SessionSummary {
   tokens: number;
   preview: string | null;
   running: boolean;
+  mode: ChatMode;
 }
 
 export interface UsageInfo {
@@ -378,6 +382,9 @@ export class GatewayEngine {
         // Steered continuations use this host only when no TUI window owns it;
         // a client that sent a message also supplies its own turn's ui bridge.
         ui: this.uiBridge(sessionId, undefined),
+        // The session's mode follows the host: a steered turn (a wake, a
+        // background job finishing) must keep chat mode's read-only tool set.
+        excludeTools: excludeToolsFor(getSession(sessionId)?.mode),
       }),
     );
   }
@@ -429,8 +436,8 @@ export class GatewayEngine {
 
   // ---- public operations called by server.ts ------------------------------
 
-  sessions(limit = 100, cwd?: string, offset?: number): SessionSummary[] {
-    return listSessions(limit, cwd, offset).map((s) => ({
+  sessions(limit = 100, cwd?: string, offset?: number, mode?: ChatMode): SessionSummary[] {
+    return listSessions(limit, cwd, offset, mode).map((s) => ({
       id: s.id,
       title: s.title,
       cwd: s.cwd,
@@ -441,21 +448,27 @@ export class GatewayEngine {
       tokens: (s.prompt_tokens ?? 0) + (s.completion_tokens ?? 0),
       preview: s.preview,
       running: this.bridge.owner.turnRunning(s.id),
+      mode: chatModeOf(s.mode),
     }));
   }
 
   /** One page of one folder's sessions, plus whether older rows remain. */
-  sessionPage(cwd: string | undefined, offset: number, limit: number): {
+  sessionPage(
+    cwd: string | undefined,
+    offset: number,
+    limit: number,
+    mode?: ChatMode,
+  ): {
     items: SessionSummary[];
     hasMore: boolean;
   } {
-    const rows = this.sessions(limit + 1, cwd, offset);
+    const rows = this.sessions(limit + 1, cwd, offset, mode);
     return { items: rows.slice(0, limit), hasMore: rows.length > limit };
   }
 
   /** Folder rows for the sidebar: cwd, session count, latest activity, whether a turn is running in it. */
-  folders(): { cwd: string; count: number; updatedAt: number; running: boolean }[] {
-    return listSessionFolders().map((f) => ({
+  folders(mode?: ChatMode): { cwd: string; count: number; updatedAt: number; running: boolean }[] {
+    return listSessionFolders(mode).map((f) => ({
       cwd: f.cwd,
       count: f.count,
       updatedAt: f.updatedAt,
@@ -464,9 +477,9 @@ export class GatewayEngine {
   }
 
   /** Substring search over id/title/cwd/model/preview (same text the CLI picker searches). */
-  searchSessions(q: string, limit = 50): SessionSummary[] {
+  searchSessions(q: string, limit = 50, mode?: ChatMode): SessionSummary[] {
     const needle = q.trim().toLowerCase();
-    const all = this.sessions(Math.min(2000, Math.max(limit, 200)));
+    const all = this.sessions(Math.min(2000, Math.max(limit, 200)), undefined, 0, mode);
     if (!needle) return all.slice(0, limit);
     return all
       .filter((s) =>
@@ -482,7 +495,7 @@ export class GatewayEngine {
     return getSession(id)?.cwd ?? null;
   }
 
-  createSession(cwd?: string): { id: string } {
+  createSession(cwd?: string, mode?: ChatMode): { id: string } {
     const want = cwd && cwd.trim() ? cwd.trim() : process.cwd();
     let dir = want;
     try {
@@ -497,8 +510,27 @@ export class GatewayEngine {
       model: this.baseConfig().model,
       provider: this.baseConfig().provider,
     };
-    const s = createSession(dir, seed.model, seed.provider);
+    const s = createSession(dir, seed.model, seed.provider, chatModeOf(mode));
     return { id: s.id };
+  }
+
+  /** Switch a session between the full harness and chat's read-only tools.
+   *  The gateway's host carries the tool exclusion, so the attach has to be
+   *  rebuilt for the new mode — a stale host keeps the old mode's exclusion
+   *  on steered turns. */
+  changeSessionMode(id: string, mode: ChatMode): { id: string; mode: ChatMode } {
+    if (!getSession(id)) throw new Error("no such session");
+    if (this.bridge.owner.turnRunning(id))
+      throw new Error("cannot change mode while a turn is running");
+    const next = setSessionMode(id, mode);
+    const detach = this.attached.get(id);
+    if (detach) {
+      detach();
+      this.attached.delete(id);
+      this.ensureHost(id);
+    }
+    this.hooks.push(undefined, { event: "sessions.changed" });
+    return { id, mode: next };
   }
 
   renameSession(id: string, title: string): void {
@@ -547,6 +579,7 @@ export class GatewayEngine {
       running: this.bridge.owner.turnRunning(id),
       steers: this.bridge.owner.peekSteer(id),
       usage: this.usage(id),
+      mode: chatModeOf(s.mode),
     };
   }
 
@@ -648,8 +681,12 @@ export class GatewayEngine {
     if (!raw && !attachments.length) throw new Error("empty message");
     const trimmed = raw.trim();
 
-    // `!cmd` shell (TUI parity: only when ! is first character, never after spaces)
+    // `!cmd` shell (TUI parity: only when ! is first character, never after spaces).
+    // Chat mode is read-only, so the shell escape is refused rather than only
+    // the tools being withheld — `!rm -rf` would otherwise walk around them.
     if (!args.lit && raw.startsWith("!")) {
+      if (chatModeOf(getSession(sessionId)?.mode) === "chat")
+        return { ok: false, error: "chat mode is read-only — shell is unavailable; switch to Work to run commands" };
       void this.runShell(sessionId, trimmed.slice(1).trim());
       return { ok: true, shell: true };
     }
@@ -676,6 +713,9 @@ export class GatewayEngine {
         provider: st.provider,
         config: st.config,
         source: "gateway",
+        ...(excludeToolsFor(getSession(sessionId)?.mode)
+          ? { excludeTools: excludeToolsFor(getSession(sessionId)?.mode) }
+          : {}),
         ...(media.length ? { media } : {}),
       },
       ui: this.uiBridge(sessionId, args.clientId),
@@ -915,6 +955,29 @@ export class GatewayEngine {
     return allCommandSpecs();
   }
 
+  // ---- settings (server-backed config edits) ------------------------------
+
+  /** Validated settings catalog for the UI, read from the daemon's live config. */
+  settings(): SettingsSnapshot {
+    const snap = this.bridge.config.current();
+    return settingsSnapshot(snap.config, snap.path);
+  }
+
+  /** Apply a settings patch through the daemon's config controller (one writer,
+   *  same atomic save + reload as a TUI `/settings` or `config.set`). Returns
+   *  the fresh catalog so the modal re-renders from the file that was written. */
+  async updateSettings(patch: Record<string, unknown>): Promise<SettingsSnapshot> {
+    const snap = this.bridge.config.current();
+    const parsed = parseSettingsPatch(snap.config, patch);
+    if (!Object.keys(parsed.values).length && !parsed.deleteKeys.length) return this.settings();
+    if (typeof this.bridge.config.set !== "function")
+      throw new Error("config is read-only in this host");
+    const res = await this.bridge.config.set(parsed.values, parsed.deleteKeys);
+    if (!res.ok) throw new Error(res.error ?? "could not save settings");
+    return this.settings();
+  }
+
+
   themeCatalog(): { current: string; themes: Record<string, Theme> } {
     const themes: Record<string, Theme> = { ...THEME_PRESETS };
     for (const p of activePluginList()) {
@@ -1101,7 +1164,13 @@ export class GatewayEngine {
         this.bridge.enqueueTurn({
           sessionId,
           text: submitText,
-          msg: { source: "gateway", provider: this.stateFor(sessionId).provider },
+          msg: {
+            source: "gateway",
+            provider: this.stateFor(sessionId).provider,
+            ...(excludeToolsFor(getSession(sessionId)?.mode)
+              ? { excludeTools: excludeToolsFor(getSession(sessionId)?.mode) }
+              : {}),
+          },
           ui: this.uiBridge(sessionId, clientId),
         });
       }, 0);
@@ -1120,6 +1189,9 @@ export class GatewayEngine {
             source: "gateway",
             provider: this.stateFor(sessionId).provider,
             continuationParentId: c.parentId,
+            ...(excludeToolsFor(getSession(sessionId)?.mode)
+              ? { excludeTools: excludeToolsFor(getSession(sessionId)?.mode) }
+              : {}),
             ...(c.prefill ? { prefill: c.prefill } : {}),
           },
           ui: this.uiBridge(sessionId, clientId),

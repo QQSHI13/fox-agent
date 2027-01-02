@@ -23,6 +23,7 @@ import { GatewayEngine } from "./engine.ts";
 import { mediaBlob } from "./transcript.ts";
 import { workspaceInfo, workspaceDiff, workspaceTree } from "./workspace.ts";
 import { activePlugins } from "../plugins/load.ts";
+import { chatModeOf } from "../core/modes.ts";
 import { effectiveAuthToken, isLoopbackHost, persistedGatewayToken } from "./token.ts";
 
 export interface GatewayHandle {
@@ -144,11 +145,12 @@ export const GATEWAY_PROTOCOL = {
     "ping",
     "sessions.list", "sessions.folders", "sessions.create", "sessions.get", "sessions.transcript",
     "sessions.rename", "sessions.fork", "sessions.delete",
-    "sessions.subscribe", "sessions.unsubscribe",
+    "sessions.subscribe", "sessions.unsubscribe", "session.mode",
     "turn.send", "turn.steer", "turn.withdraw", "turn.abort",
     "status.get", "usage.get", "models.list",
     "workspace.info", "workspace.diff", "workspace.tree",
     "themes.catalog", "files.at",
+    "settings.get", "settings.set",
     "command.list", "command.complete", "command.run",
     "prompt.answer", "prompt.cancel",
     "session.effort",
@@ -162,7 +164,7 @@ export const GATEWAY_PROTOCOL = {
     "GET /api/sessions", "POST /api/sessions",
     "GET /api/session/:id", "POST /api/session/:id/fork", "POST /api/session/:id/rename", "DELETE /api/session/:id",
     "GET /api/media/:sessionId/:hash",
-    "GET /api/themes", "GET /api/plugins", "GET /api/capabilities",
+    "GET /api/themes", "GET /api/settings", "POST /api/settings", "GET /api/plugins", "GET /api/capabilities",
     "GET|POST /plugin/:plugin/:path (plugin panels at /plugin/:plugin/:id.html)",
   ],
   pushEvents: [
@@ -305,6 +307,12 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     return real;
   }
 
+  /** `?mode=chat|work` narrows a listing to one surface; anything else = all. */
+  function modeFilter(url: URL): "work" | "chat" | undefined {
+    const m = url.searchParams.get("mode");
+    return m === "chat" || m === "work" ? m : undefined;
+  }
+
   async function handleHttp(req: Request): Promise<Response> {
     const url = new URL(req.url);
     let path: string;
@@ -415,14 +423,14 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       if (path === "/api/sessions" && req.method === "GET") {
         const cwd = url.searchParams.get("cwd") ?? undefined;
         const offset = Number(url.searchParams.get("offset") ?? 0) || 0;
-        return Response.json(engine.sessions(listLimit, cwd, offset));
+        return Response.json(engine.sessions(listLimit, cwd, offset, modeFilter(url)));
       }
       if (path === "/api/folders" && req.method === "GET") {
-        return Response.json(engine.folders());
+        return Response.json(engine.folders(modeFilter(url)));
       }
       if (path === "/api/sessions" && req.method === "POST") {
-        const body = (await req.json().catch(() => ({}))) as { cwd?: string };
-        const created = engine.createSession(body.cwd);
+        const body = (await req.json().catch(() => ({}))) as { cwd?: string; mode?: string };
+        const created = engine.createSession(body.cwd, body.mode ? chatModeOf(body.mode) : undefined);
         broadcastAll({ event: "sessions.changed" });
         return Response.json(created);
       }
@@ -433,6 +441,17 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
       }
       if (path === "/api/themes" && req.method === "GET") {
         return Response.json(themeNames());
+      }
+      if (path === "/api/settings" && req.method === "GET") {
+        return Response.json(engine.settings());
+      }
+      if (path === "/api/settings" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { values?: Record<string, unknown> };
+        try {
+          return Response.json(await engine.updateSettings(body.values ?? {}));
+        } catch (e) {
+          return jsonError((e as Error).message ?? String(e));
+        }
       }
       if (path === "/api/plugins" && req.method === "GET") {
         return Response.json(engine.pluginContributions());
@@ -453,10 +472,16 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
           },
         });
       }
-      const sessM = /^\/api\/session\/([A-Za-z0-9_-]+)(\/(fork|rename))?$/.exec(path);
+      const sessM = /^\/api\/session\/([A-Za-z0-9_-]+)(\/(fork|rename|mode))?$/.exec(path);
       if (sessM) {
         const id = sessM[1]!;
         const sub = sessM[3];
+        if (sub === "mode" && req.method === "POST") {
+          const body = (await req.json().catch(() => ({}))) as { mode?: string };
+          const changed = engine.changeSessionMode(id, chatModeOf(body.mode));
+          broadcastAll({ event: "sessions.changed" });
+          return Response.json(changed);
+        }
         if (!sub && req.method === "GET") {
           const info = engine.sessionInfo(id);
           if (!info) return jsonError("no such session", 404);
@@ -670,22 +695,39 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 const cwd = typeof p.cwd === "string" && p.cwd ? p.cwd : undefined;
                 const limit = clampLimit(p.limit, 100);
                 const offset = Number.isFinite(Number(p.offset)) ? Math.max(0, Math.floor(Number(p.offset))) : 0;
+                // `mode` filters the sidebar to one of the two surfaces; absent
+                // means every session (the CLI's flat list).
+                const mode = typeof p.mode === "string" && p.mode ? chatModeOf(p.mode) : undefined;
                 // Paged form only when the caller asks for a page: the bare
                 // `{ limit }` list still answers with a plain array (the
                 // shape every existing client and test expects).
-                if (p.page === true) reply(engine.sessionPage(cwd, offset, limit));
-                else reply(engine.sessions(limit, cwd, offset));
+                if (p.page === true) reply(engine.sessionPage(cwd, offset, limit, mode));
+                else reply(engine.sessions(limit, cwd, offset, mode));
                 break;
               }
-              case "sessions.folders":
-                reply(engine.folders());
+              case "sessions.folders": {
+                const mode = typeof p.mode === "string" && p.mode ? chatModeOf(p.mode) : undefined;
+                reply(engine.folders(mode));
                 break;
-              case "sessions.search":
-                reply(engine.searchSessions(String(p.q ?? ""), clampLimit(p.limit, 50)));
+              }
+              case "sessions.search": {
+                const mode = typeof p.mode === "string" && p.mode ? chatModeOf(p.mode) : undefined;
+                reply(engine.searchSessions(String(p.q ?? ""), clampLimit(p.limit, 50), mode));
                 break;
-              case "sessions.create":
-                reply(engine.createSession(typeof p.cwd === "string" ? p.cwd : undefined));
+              }
+              case "sessions.create": {
+                const mode = typeof p.mode === "string" && p.mode ? chatModeOf(p.mode) : undefined;
+                reply(engine.createSession(typeof p.cwd === "string" ? p.cwd : undefined, mode));
                 broadcastAll({ event: "sessions.changed" });
+                break;
+              }
+              case "session.mode":
+                reply(
+                  engine.changeSessionMode(
+                    String(p.sessionId ?? p.id ?? ""),
+                    chatModeOf(p.mode),
+                  ),
+                );
                 break;
               case "sessions.get": {
                 const sid = String(p.id ?? "");
@@ -822,6 +864,18 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
                 break;
               case "themes.catalog":
                 reply(engine.themeCatalog());
+                break;
+              case "settings.get":
+                reply(engine.settings());
+                break;
+              case "settings.set":
+                reply(
+                  await engine.updateSettings(
+                    p.values && typeof p.values === "object" && !Array.isArray(p.values)
+                      ? (p.values as Record<string, unknown>)
+                      : {},
+                  ),
+                );
                 break;
               case "files.at":
                 reply(engine.filesAt(cwdOfSession(p.sessionId), String(p.query ?? "")));
