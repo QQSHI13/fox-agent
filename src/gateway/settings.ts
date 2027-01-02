@@ -271,7 +271,7 @@ export function parseSettingsPatch(
     try {
       values[key] = spec.validate(s);
     } catch (e) {
-      throw new Error(`${key}: ${(e as Error).message}`);
+      throw new Error(`${key}: ${(e as Error).message}`, { cause: e });
     }
   }
 
