@@ -114,7 +114,7 @@ import { resolveField, type UiBridge } from "../core/ui.ts";
 import { createWizard, type PromptState, type Wizard } from "./wizard.ts";
 import { childEnv } from "../core/childenv.ts";
 import { shellArgv } from "../core/shell.ts";
-import { killTree } from "../tools/exec.ts";
+import { detachForTree, killTree } from "../tools/exec.ts";
 import { droppedPath, expandMentions } from "../core/mentions.ts";
 import type { MediaPart } from "../providers/types.ts";
 import { diagnoseProviderError } from "../core/errors.ts";
@@ -1377,7 +1377,7 @@ export async function startTui(
         stdout: "pipe",
         stderr: "pipe",
         stdin: "ignore",
-        detached: true,
+        detached: detachForTree,
         env: childEnv(),
       });
       // The child must not keep THIS process alive. A `!cmd` still running

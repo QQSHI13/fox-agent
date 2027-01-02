@@ -16,7 +16,7 @@ import * as acp from "@agentclientprotocol/sdk/unstable";
 import { RequestError } from "@agentclientprotocol/sdk/unstable";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { killTree } from "../tools/exec.ts";
+import { detachForTree, killTree } from "../tools/exec.ts";
 
 export interface AcpAgentSpec {
   command: string;
@@ -132,7 +132,7 @@ class TerminalHost {
       // `detached` puts the child in its own process group, which is what
       // killTree targets — without it `sh -c "bun test"` survives the kill and
       // keeps running (and holding the pipes) after the editor closed it.
-      detached: true,
+      detached: detachForTree,
     });
     const id = `term-${this.nextId++}`;
     const term: LiveTerminal = {

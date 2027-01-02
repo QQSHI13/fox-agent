@@ -73,7 +73,7 @@ import type { Theme } from "../tui/themes.ts";
 import type { UiBridge, UiStep } from "../core/ui.ts";
 import { bundledDisabled } from "../plugins/bundled.ts";
 import { rateFor } from "../plugins/bundled/cost.ts";
-import { killTree } from "../tools/exec.ts";
+import { detachForTree, killTree } from "../tools/exec.ts";
 import type { GatewayBridge } from "./types.ts";
 import { PromptSession, type PromptView } from "./wizard.ts";
 import { transcriptPage, transcriptStamp, type TranscriptPage } from "./transcript.ts";
@@ -863,7 +863,7 @@ export class GatewayEngine {
         stdout: "pipe",
         stderr: "pipe",
         stdin: "ignore",
-        detached: true,
+        detached: detachForTree,
         env: childEnv(),
       });
       pid = proc.pid;

@@ -81,17 +81,38 @@ export function killTree(pid: number): () => void {
   return () => clearTimeout(t);
 }
 
+/**
+ * Spawn the child in its own process group — POSIX only.
+ *
+ * `detached` is what puts a child in its own session/group so `killTree` can
+ * signal `-pid` and reach grandchildren (it replaces the `setsid` binary, which
+ * macOS does not ship). Windows has no process groups (killTree walks the tree
+ * with `taskkill /T`), and there it actively BREAKS output: spawning pwsh with
+ * `detached: true` and `stdout: "pipe"` on win32 gave an empty stream and
+ * exit 0 — `echo hello` produced nothing at all — while the same spawn without
+ * `detached` worked. cmd.exe tolerates it, pwsh does not. Verbatim from
+ * `bun.exe` 1.5.0 on Windows 10:
+ *
+ *   [pwsh detached] exit=0 out=""        [pwsh plain] exit=0 out="hello\r\n"
+ *   [cmd  detached] exit=0 out="hello"   [cmd  plain] exit=0 out="hello\r\n"
+ *
+ * So the option is named for its one purpose and is off where it is both
+ * useless and harmful.
+ */
+export const detachForTree = shouldDetach();
+
+/** The platform predicate behind {@link detachForTree}, so a test can pin it. */
+export function shouldDetach(platform: string = process.platform): boolean {
+  return platform !== "win32";
+}
+
 export function spawnShell(cmd: string, cwd: string) {
-  // `detached` makes the child lead its own session and process group, which
-  // is what killTree targets. It replaces the `setsid` binary, which macOS
-  // does not ship — without it the tree kill silently did nothing there, and
-  // a timed-out command kept running.
   return Bun.spawn(shellArgv(cmd), {
     cwd,
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
-    detached: true,
+    detached: shouldDetach(),
     env: childEnv(undefined, cwd),
   });
 }
