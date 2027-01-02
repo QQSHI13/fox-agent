@@ -32,7 +32,7 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.16.0",
     "@ai-sdk/anthropic": "4.0.128",
-    "@ai-sdk/google": "4.0.149",
+    "@ai-sdk/google": "4.0.150",
     "@ai-sdk/openai": "4.0.144",
     "@ai-sdk/openai-compatible": "3.0.112",
     "@modelcontextprotocol/sdk": "1.32.3",
