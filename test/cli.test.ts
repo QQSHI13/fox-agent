@@ -7,8 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { removeTmp } from "./fixtures/tmp.ts";
-import { killProcs } from "./fixtures/proc.ts";
+import { stopOwner } from "./fixtures/owner.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 let home: string;
@@ -20,12 +19,12 @@ beforeEach(() => {
   mkdirSync(work, { recursive: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
   // There is no in-process mode any more: a CLI run that reaches a turn spawns
-  // the owner daemon for this tmp home, and it has no idle exit. Kill it
-  // before the home is deleted, or daemons pile up across runs.
-  killProcs(join(home, "owner.sock"));
-  removeTmp(home);
+  // the owner daemon for this tmp home, and it has no idle exit. Shut it down
+  // over its socket before the home is deleted, or daemons pile up and their
+  // open db/socket handles hold the directory (EBUSY on win32).
+  await stopOwner(home);
 });
 
 function runCli(args: string[], env: Record<string, string> = {}) {

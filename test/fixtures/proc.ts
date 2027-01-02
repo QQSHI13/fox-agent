@@ -3,16 +3,24 @@
  *
  * The suites reach for `ps`, `pgrep`, `pkill`, `kill -0`, `sleep` and `mkfifo`
  * — none of which exist on Windows. Each helper here keeps the POSIX command on
- * unix and answers the same question another way on win32:
+ * unix and answers the same question another way on win32.
  *
- * - listing: `ps -ww -eo args` there; `Get-CimInstance Win32_Process` here
- *   (the WQL Name filter matters — an unfiltered query takes ~14 s on a busy
- *   machine, a filtered one ~1.4 s).
- * - killing by pattern: `pkill -f` there; `taskkill /F /PID` per match here.
- * - liveness: `process.kill(pid, 0)` — portable, so no `kill -0` spawn.
- * - sleeping: a bun `setTimeout` child here, `sleep` there.
+ * Two rules on Windows, both learned the hard way:
+ * - PowerShell and taskkill are addressed by ABSOLUTE path (`winsys.ts`), never
+ *   by bare name. A bare name resolves through PATH, and a PATH that names a
+ *   non-existent directory makes Bun throw `Executable not found in $PATH` for
+ *   every bare-name spawn — which is exactly what happened to the cleanup hook.
+ * - Listing walks Win32_Process with a WQL Name filter (~1.4 s). That is far
+ *   too slow to run in every afterEach for daemons we can shut down over their
+ *   own socket instead — see `owner.ts` for that. Use `killProcs` only for
+ *   stray fixture processes that have no socket.
  */
+import { winSystemExe, windowsPowerShellPath } from "../../src/core/winsys.ts";
+
 export const IS_WIN = process.platform === "win32";
+
+const PS_EXE = windowsPowerShellPath();
+const TASKKILL = winSystemExe("taskkill.exe");
 
 /** Arguments that make a process sleep for `seconds` on this platform. */
 export function sleepArgv(seconds: number): string[] {
@@ -41,10 +49,10 @@ export function procsMatching(needle: string): { pid: number; cmd: string }[] {
   // Only the runtimes a test fixture can be: a WQL Name filter is what keeps
   // this fast (unfiltered Win32_Process is ~14 s on a busy machine).
   const filter =
-    "Name LIKE 'bun%' OR Name LIKE 'node%' OR Name LIKE 'python%' OR Name LIKE 'sh%'";
+    "Name LIKE 'bun%' OR Name LIKE 'node%' OR Name LIKE 'python%' OR Name LIKE 'sh%' OR Name LIKE 'fox%'";
   const p = Bun.spawnSync(
     [
-      "powershell.exe",
+      PS_EXE,
       "-NoProfile",
       "-NonInteractive",
       "-Command",
@@ -52,6 +60,7 @@ export function procsMatching(needle: string): { pid: number; cmd: string }[] {
     ],
     { stdout: "pipe", stderr: "pipe" },
   );
+  if (p.exitCode !== 0) return [];
   return p.stdout
     .toString()
     .split("\n")
@@ -75,12 +84,23 @@ export function killProcs(needle: string): void {
     return;
   }
   for (const { pid } of procsMatching(needle)) {
-    if (pid === process.pid) continue;
-    Bun.spawnSync(["taskkill", "/F", "/PID", String(pid)], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
+    killPid(pid);
   }
+}
+
+/** Kill a pid and its whole tree without going through PATH. */
+export function killPid(pid: number): void {
+  if (!pid || pid === process.pid) return;
+  try {
+    if (IS_WIN) {
+      Bun.spawnSync([TASKKILL, "/F", "/T", "/PID", String(pid)], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+    } else {
+      process.kill(pid, "SIGKILL");
+    }
+  } catch {}
 }
 
 /** Is this pid still running? `process.kill(pid, 0)` is a signal-free probe. */

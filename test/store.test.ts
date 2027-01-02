@@ -17,6 +17,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Release open session/index handles before deleting the home: on win32 an
+  // open SQLite file cannot be unlinked (POSIX unlinks open files).
+  try {
+    require("../src/store/db.ts").closeAll();
+  } catch {}
   removeTmp(dir);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;

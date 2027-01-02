@@ -15,8 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
-import { removeTmp } from "./fixtures/tmp.ts";
-import { killProcs } from "./fixtures/proc.ts";
+import { stopOwner } from "./fixtures/owner.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -29,9 +28,8 @@ beforeEach(() => {
   mkdirSync(work, { recursive: true });
 });
 
-afterEach(() => {
-  killProcs(join(home, "owner.sock"));
-  removeTmp(home);
+afterEach(async () => {
+  await stopOwner(home);
 });
 
 function runCli(args: string[], extraEnv: Record<string, string>) {

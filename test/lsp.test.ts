@@ -36,7 +36,11 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fox-lsp-"));
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Language servers spawned with cwd `dir` (and forked workers holding it as
+  // cwd) keep the directory locked on win32 until they exit.
+  const { shutdownLsp } = await import("../src/lsp/client.ts");
+  await shutdownLsp();
   removeTmp(dir);
 });
 
