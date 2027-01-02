@@ -314,16 +314,36 @@ export function prep(d: Database, sql: string): ReturnType<Database["prepare"]> 
 
 function open(path: string, schema: string): Database {
   const d = new Database(path);
-  d.exec("PRAGMA journal_mode = WAL;");
+  // busy_timeout FIRST, before any pragma that must take a write lock. Two
+  // processes opening a fresh FOX_AGENT_HOME at once (a test's store handle and
+  // the owner daemon it just spawned; a TUI and `fox --acp` on one session)
+  // race here, and `PRAGMA journal_mode = WAL` is the one statement the busy
+  // handler does NOT wait for: it needs an exclusive lock to create the WAL, and
+  // SQLite returns SQLITE_BUSY immediately instead of calling the handler. That
+  // is the "SQLiteError: database is locked" out of a cold start. Measured on
+  // Linux: a plain CREATE TABLE in the same connection waits 1.9 s with
+  // busy_timeout = 5000, while the WAL pragma failed in 0 ms.
+  d.exec("PRAGMA busy_timeout = 5000;");
+  // Retried because busy_timeout cannot cover that one statement. The other
+  // opener is doing the same switch, so it holds the lock for microseconds; a
+  // short spin covers it without ever giving up (a DB stuck in another journal
+  // mode would break every write — failing to open at all is worse).
+  for (let attempt = 0; ; attempt++) {
+    try {
+      d.exec("PRAGMA journal_mode = WAL;");
+      break;
+    } catch (e) {
+      const busy = (e as { code?: string }).code === "SQLITE_BUSY";
+      if (!busy || attempt >= 100) throw e;
+      Bun.sleepSync(50);
+    }
+  }
   // NORMAL, not FULL: in WAL mode NORMAL is the standard pairing and still
   // corruption-safe — the worst case on an OS crash is losing the last few
   // commits, never a damaged file. FULL made every checkpoint fsync the WAL,
   // and a long session pays that per append: measured 0.15ms per message on a
   // small db but 2.5ms average once the db reached 8k rows (checkpoint bursts).
   d.exec("PRAGMA synchronous = NORMAL;");
-  // Two writers (TUI + fox --acp on one session) must wait, not fail with
-  // immediate SQLITE_BUSY. Advisory locks in lock.ts are best-effort only.
-  d.exec("PRAGMA busy_timeout = 5000;");
   d.exec("PRAGMA foreign_keys = ON;");
   // Memory-map the store instead of copying every page through the pager: the
   // transcript replay reads megabytes per refresh on a long session, and the
