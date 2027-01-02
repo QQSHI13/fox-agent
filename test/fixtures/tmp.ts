@@ -20,7 +20,27 @@
  */
 import { rmSync } from "node:fs";
 
+/**
+ * Close any still-open store handles so their files can be unlinked.
+ *
+ * A test whose `afterEach` never called `db.closeAll()` leaves its session db
+ * open — harmless on POSIX (unlink works on an open file) but on win32 the
+ * directory cannot be removed: "EBUSY: resource busy or locked, rm '…'" with
+ * nothing else holding it. Called only after a removal has already failed, and
+ * via require, so tests that do not touch the store never load it for this.
+ */
+function releaseHandles(): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const db = require("../../src/store/db.ts") as {
+      closeAll?: () => void;
+    };
+    db.closeAll?.();
+  } catch {}
+}
+
 export function removeTmp(path: string): void {
+  let released = false;
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
       rmSync(path, {
@@ -38,6 +58,10 @@ export function removeTmp(path: string): void {
       if (code !== "EBUSY" && code !== "EPERM" && code !== "EEXIST") {
         process.stderr.write(`removeTmp: ${path}: ${(e as Error).message}\n`);
         return;
+      }
+      if (!released) {
+        released = true;
+        releaseHandles();
       }
       Bun.sleepSync(50);
     }
