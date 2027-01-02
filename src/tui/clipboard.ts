@@ -18,6 +18,13 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Term } from "./term.ts";
 import { isWindowsTerminal, isWSL } from "../core/wsl.ts";
+import { windowsPowerShellPath } from "../core/winsys.ts";
+
+// On native Windows PowerShell is addressed by its absolute System32 path:
+// a process with a stripped PATH must still be able to reach the clipboard.
+// Under WSL the bare name resolves through the interop PATH entries.
+const WIN_PS =
+  process.platform === "win32" ? windowsPowerShellPath() : "powershell.exe";
 
 /**
  * OSC 52 read first: a supporting terminal (kitty, WezTerm, …) answers with
@@ -66,7 +73,7 @@ export async function clipRead(term: Term): Promise<string> {
     // in the console OEM codepage (GBK on a zh-CN machine), and decoding those
     // bytes as UTF-8 mangles every non-ASCII character on the way into fox-agent.
     [
-      "powershell.exe",
+      WIN_PS,
       "-NoProfile",
       "-Command",
       "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
@@ -217,7 +224,7 @@ async function copyViaWindowsInterop(text: string): Promise<boolean> {
     // break out of the PowerShell string literal
     const script = `Set-Clipboard -Value ([System.IO.File]::ReadAllText('${winPath.replaceAll("'", "''")}', [System.Text.Encoding]::UTF8))`;
     return await runClipHelper(
-      ["powershell.exe", "-NoProfile", "-Command", script],
+      [WIN_PS, "-NoProfile", "-Command", script],
       "",
       5000,
     );

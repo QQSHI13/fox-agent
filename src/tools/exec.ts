@@ -5,6 +5,7 @@ import { fail, ok } from "../core/tool.ts";
 import { setLongTimeout } from "../core/timers.ts";
 import { childEnv } from "../core/childenv.ts";
 import { shellArgv, shellName } from "../core/shell.ts";
+import { winSystemExe } from "../core/winsys.ts";
 import { cutTail } from "../core/text.ts";
 
 export const execDef: ToolDef = {
@@ -60,7 +61,7 @@ export function killTree(pid: number): () => void {
   // command. Go straight to it rather than making every stop a two-step win.
   if (process.platform === "win32") {
     try {
-      Bun.spawnSync(["taskkill", "/F", "/T", "/PID", String(pid)], {
+      Bun.spawnSync([winSystemExe("taskkill.exe"), "/F", "/T", "/PID", String(pid)], {
         stdout: "ignore",
         stderr: "ignore",
       });
