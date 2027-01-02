@@ -1,6 +1,7 @@
 // raw-mode terminal control: alt screen, synchronized output, resize events
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { ownTerminal, type TerminalOwnership } from "./own.ts";
+import { enableWinConsole } from "./winconsole.ts";
 
 export interface Term {
   write(s: string): void;
@@ -207,6 +208,8 @@ export function openTerm(opts?: {
   let resizeTimer: ReturnType<typeof setInterval> | null = null;
   /** the SIGWINCH handler, detached in end() for the same reason */
   let onWinch: (() => void) | null = null;
+  /** Windows console mode restore, set by begin() and run in end() */
+  let restoreWinConsole: (() => void) | null = null;
 
   /** the single write path: the owner's private fd, or the fallback sink */
   const emit = (s: string) => {
@@ -330,6 +333,11 @@ export function openTerm(opts?: {
     },
     onKey(cb) {
       stdin.setRawMode(true);
+      // setRawMode reprograms the win32 input handle (that IS what raw mode is),
+      // so the VT-input flag begin() set may be gone by now — re-assert it. On
+      // Unix this is a frame-constant no-op and, importantly, does NOT clear the
+      // already-saved console modes (see winconsole.ts).
+      enableWinConsole();
       stdin.resume();
       onData = (chunk: Uint8Array) => cb(chunk);
       stdin.on("data", onData);
@@ -348,6 +356,10 @@ export function openTerm(opts?: {
       };
     },
     begin() {
+      // A win32 console starts with VT processing off: without this the escape
+      // sequences below are painted literally (no alt screen, no colour) and
+      // mouse reports never arrive. No-op on every other platform.
+      restoreWinConsole = enableWinConsole();
       // alt screen, hide cursor, bracketed paste, mouse press + BUTTON-MOTION
       // (?1002h: motion reported only while a button is held) + SGR encoding,
       // and NO autowrap: the renderer owns an exact grid — a row that
@@ -379,6 +391,10 @@ export function openTerm(opts?: {
       try {
         if (onWinch) process.off("SIGWINCH", onWinch);
         onWinch = null;
+      } catch {}
+      try {
+        restoreWinConsole?.();
+        restoreWinConsole = null;
       } catch {}
       /**
        * Release stdin, or the process outlives the TUI.
