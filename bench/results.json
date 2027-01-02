@@ -174,7 +174,7 @@
       "installed": true,
       "bin": "/home/runner/.npm-global/bin/gemini",
       "version": "0.74.1",
-      "bundle_mb": 126.107442,
+      "bundle_mb": 126.107206,
       "bundle_kind": "pkg",
       "startup": {
         "min": 1316.3575680000008,
@@ -524,7 +524,7 @@
       "installed": true,
       "bin": "/home/runner/.npm-global/bin/iflow",
       "version": "0.5.19",
-      "bundle_mb": 181.044306,
+      "bundle_mb": 181.04407,
       "bundle_kind": "pkg",
       "startup": {
         "min": 1050.9422709999967,
