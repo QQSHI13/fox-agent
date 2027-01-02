@@ -32,7 +32,12 @@ import {
 } from "../test/fixtures/fake-provider.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const FOX = join(ROOT, "bin", "fox");
+// win32 builds land at bin/fox.exe (Bun appends the extension to a compiled
+// executable), so the extensionless path only exists on unix.
+const FOX =
+  [join(ROOT, "bin", "fox"), join(ROOT, "bin", "fox.exe")].find((p) =>
+    existsSync(p),
+  ) ?? join(ROOT, "bin", "fox");
 const VERBOSE = process.argv.includes("--verbose");
 
 const failures: string[] = [];

@@ -16,8 +16,15 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const FOX = join(ROOT, "bin", "fox");
 const SCRIPT = join(ROOT, "scripts", "acp-accept.ts");
+
+// `bun run build` on win32 writes bin/fox.exe (Bun appends .exe to the compiled
+// executable), so probing the extensionless name there reported "not built"
+// with the binary sitting right next to it.
+const FOX =
+  [join(ROOT, "bin", "fox"), join(ROOT, "bin", "fox.exe")].find((p) =>
+    existsSync(p),
+  ) ?? join(ROOT, "bin", "fox");
 
 const HAS_ACPX = Bun.which("acpx") !== null;
 const HAS_BIN = existsSync(FOX);
@@ -25,13 +32,15 @@ const CAN_RUN = HAS_ACPX && HAS_BIN;
 
 if (!CAN_RUN) {
   console.log(
-    `acp.live: skipped (${!HAS_ACPX ? "acpx not on PATH" : "bin/fox not built — run `bun run build`"})`,
+    `acp.live: skipped (${!HAS_ACPX ? "acpx not on PATH" : `bin/fox not built — run \`bun run build\``})`,
   );
 }
 
 describe.skipIf(!CAN_RUN)("fox --acp against a foreign client", () => {
   test("acpx drives the built binary end to end", async () => {
-    const p = Bun.spawn(["bun", SCRIPT], {
+    // process.execPath, not "bun": on win32 bun.exe is not on PATH, so a bare
+    // "bun" spawn fails with ENOENT while this test is otherwise ready to run.
+    const p = Bun.spawn([process.execPath, "run", SCRIPT], {
       cwd: ROOT,
       stdout: "pipe",
       stderr: "pipe",
