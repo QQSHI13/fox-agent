@@ -235,9 +235,110 @@ describe("owner daemon", () => {
     }
   }, 60_000);
 
+  test("resumes a turn whose user row never landed (message is not lost)", async () => {
+    // Regression: the inflight marker is written BEFORE `runTurnCore` appends
+    // the user row, so a daemon killed in that window left a marker whose text
+    // was the only copy of the prompt. The boot sweep resumed it as a
+    // continuation of whatever message happened to be last (or dropped it when
+    // the session was empty), so the user's message vanished from the
+    // transcript while an unrelated reply was generated.
+    const fake = startFakeProvider("text");
+    try {
+      writeFileSync(
+        join(home, "config.toml"),
+        [
+          `model = "test-model"`,
+          `baseUrl = "${fake.baseUrl}"`,
+          `apiKey = "test"`,
+          `provider = "openai-compatible"`,
+        ].join("\n"),
+      );
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      // the session is EMPTY: the user row never landed
+      const session = db.createSession(work, "test-model", "openai-compatible");
+      const { recordInflight } = await import("../src/owner/inflight.ts");
+      recordInflight({
+        sessionId: session.id,
+        turnId: "t-dead",
+        text: "the message that must survive",
+        startedAt: Date.now(),
+        source: "owner",
+      });
+
+      await startOwner();
+
+      const deadline = Date.now() + 20_000;
+      let roles: string[] = [];
+      while (Date.now() < deadline) {
+        roles = db.allMessages(session.id).map((m: { role: string }) => m.role);
+        if (roles.includes("assistant")) break;
+        await Bun.sleep(50);
+      }
+      // the prompt is back in the transcript, answered exactly once
+      expect(roles).toEqual(["user", "assistant"]);
+      const msgs = db.allMessages(session.id);
+      expect(msgs[0].content).toBe("the message that must survive");
+      expect(msgs[1].content).toContain(FAKE_TEXT_REPLY);
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
+  test("replays a parked steer after a daemon restart", async () => {
+    // Regression: the steer queue lives in TurnOwner (process memory), so a
+    // daemon restart dropped whatever the user had watched land in the dock —
+    // the turn kept going without the message and the text was gone.
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const session = db.createSession(work, "test-model");
+    const { steerRemote, peekRemote, closeOwner } = await import(
+      "../src/owner/client.ts"
+    );
+
+    // no host attached -> the steer stays parked, which is what the marker on
+    // disk records
+    expect(await steerRemote(session.id, "steered across a restart", sockPath)).toBe(
+      true,
+    );
+    expect(await peekRemote(session.id, sockPath)).toEqual([
+      "steered across a restart",
+    ]);
+    closeOwner();
+
+    // the daemon dies and a new one boots on the same home
+    daemon?.kill("SIGKILL");
+    await Promise.race([daemon?.exited, Bun.sleep(1_000).then(() => null)]);
+    daemon = null;
+    const { durableSteers } = await import("../src/owner/inflight.ts");
+    expect(durableSteers().map((s) => s.text)).toEqual([
+      "steered across a restart",
+    ]);
+
+    await startOwner();
+    const { peekRemote: peek2, closeOwner: close2 } = await import(
+      "../src/owner/client.ts"
+    );
+    // the replay sweep runs ~50 ms after the socket starts answering, so poll
+    // for it the way the other restart tests poll for the resumed turn
+    const deadline = Date.now() + 5_000;
+    let parked: string[] = [];
+    while (Date.now() < deadline) {
+      parked = await peek2(session.id, sockPath);
+      if (parked.length) break;
+      await Bun.sleep(50);
+    }
+    expect(parked).toEqual(["steered across a restart"]);
+    close2();
+    db.closeAll();
+  }, 60_000);
+
   test("replays a turn that was queued behind a busy session when the daemon died", async () => {
-    // A message sent while a turn was running waited in `turnQueue` — process
-    // memory only. A daemon crash between the two turns dropped it silently.
     const fake = startFakeProvider("text");
     try {
       writeFileSync(

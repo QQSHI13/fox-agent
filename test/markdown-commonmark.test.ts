@@ -211,6 +211,44 @@ describe("block constructs from the fixture", () => {
   });
 });
 
+describe("nested list indentation", () => {
+  test("deep bullets (levels 4 and 5) keep their marker, not a code gutter", () => {
+    // Regression: the indented-code guard only excluded EXACTLY four spaces
+    // before a marker, so a level-4 bullet on down fell through to the code
+    // branch and printed as `│   - item`.
+    const src = [
+      "- one",
+      "  - two",
+      "    - three",
+      "      - four",
+      "        - five",
+    ].join("\n");
+    const lines = renderMarkdown(src).map((r) => r.map((s) => s.t).join(""));
+    expect(lines[3]).toBe("      • four");
+    expect(lines[4]).toBe("        • five");
+    expect(lines.some((l) => l.includes("│"))).toBe(false);
+  });
+
+  test("a bullet under a nested ordered item renders as a bullet", () => {
+    const src = [
+      "1. first",
+      "2. second",
+      "     - nested bullet",
+      "       - deeper",
+    ].join("\n");
+    const lines = renderMarkdown(src).map((r) => r.map((s) => s.t).join(""));
+    expect(lines[2]).toBe("     • nested bullet");
+    expect(lines[3]).toBe("       • deeper");
+  });
+
+  test("a real indented code block still renders as code", () => {
+    const lines = renderMarkdown("    const x = 1;").map((r) =>
+      r.map((s) => s.t).join(""),
+    );
+    expect(lines[0]).toBe("│ const x = 1;");
+  });
+});
+
 describe("fixture-driven emphasis corpus", () => {
   const src = readFileSync(join(FIX, "emphasis.md"), "utf8");
 

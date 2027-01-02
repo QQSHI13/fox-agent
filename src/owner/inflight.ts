@@ -44,10 +44,13 @@ export interface QueuedTurn {
 
 const dir = () => join(agentHome(), "inflight");
 const queueDir = () => join(dir(), "queue");
+const steerDir = () => join(dir(), "steer");
 const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, "_");
 const file = (sessionId: string) => join(dir(), `${safe(sessionId)}.json`);
 const queueFile = (sessionId: string) =>
   join(queueDir(), `${safe(sessionId)}.json`);
+const steerFile = (sessionId: string) =>
+  join(steerDir(), `${safe(sessionId)}.json`);
 
 /**
  * 0600 file in a 0700 directory: the queue marker holds the whole wire `msg`
@@ -124,6 +127,54 @@ export function queuedTurns(): QueuedTurn[] {
           readFileSync(join(queueDir(), f), "utf8"),
         ) as QueuedTurn[];
         if (Array.isArray(list)) for (const t of list) if (t && typeof t.sessionId === "string") out.push(t);
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Steered text — queue-jumping input for a RUNNING turn — lives in the owner's
+ * TurnOwner, which is process memory. A restart dropped whatever the user had
+ * watched arrive in the dock: the turn they were steering kept going without
+ * it, and the message was gone. One file per session holding the pending
+ * steers; the boot sweep puts them back before the session is pumped.
+ */
+export function recordSteers(sessionId: string, steers: string[]): void {
+  if (!steers.length) {
+    clearSteers(sessionId);
+    return;
+  }
+  writeJson(steerFile(sessionId), JSON.stringify({ sessionId, steers }));
+}
+
+export function clearSteers(sessionId: string): void {
+  try {
+    rmSync(steerFile(sessionId), { force: true });
+  } catch {}
+}
+
+export interface DurableSteer {
+  sessionId: string;
+  text: string;
+}
+
+export function durableSteers(): DurableSteer[] {
+  try {
+    const out: DurableSteer[] = [];
+    for (const f of readdirSync(steerDir())) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        const parsed = JSON.parse(
+          readFileSync(join(steerDir(), f), "utf8"),
+        ) as { sessionId?: unknown; steers?: unknown };
+        if (typeof parsed?.sessionId !== "string") continue;
+        if (!Array.isArray(parsed.steers)) continue;
+        for (const text of parsed.steers)
+          if (typeof text === "string")
+            out.push({ sessionId: parsed.sessionId, text });
       } catch {}
     }
     return out;

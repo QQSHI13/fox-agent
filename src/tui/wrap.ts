@@ -77,9 +77,27 @@ export interface WrapOpts {
   contReserve?: number;
 }
 
+// Display width of a string. ASCII is the bulk of every transcript and the
+// wrap loop's common case, so it is a tight charCodeAt scan; anything else
+// falls back to the shared `charWidth` table (the same one the screen, the
+// editor and the selection use — two width models in one grid is how the
+// caret and the text end up disagreeing about a wide glyph).
 const strWidth = (t: string): number => {
   let n = 0;
-  for (const ch of t) n += charWidth(ch.codePointAt(0)!);
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c >= 0x20 && c < 0x7f) {
+      n++;
+      continue;
+    }
+    if (c < 0x80) {
+      n += charWidth(c);
+      continue;
+    }
+    const cp = t.codePointAt(i)!;
+    if (cp > 0xffff) i++; // astral: consume the low surrogate too
+    n += charWidth(cp);
+  }
   return n;
 };
 
@@ -128,9 +146,9 @@ export function wrapSegs(
   let lineW = 0;
   let rawIdx = 0; // input segs fully consumed so far
 
-  const push = (seg: Seg) => {
+  const push = (seg: Seg, w: number) => {
     line.push(seg);
-    lineW += strWidth(seg.t);
+    lineW += w;
   };
   const newline = () => {
     out.push(line);
@@ -158,7 +176,7 @@ export function wrapSegs(
         newline();
         continue;
       }
-      if (/^ +$/.test(part)) {
+      if (part.charCodeAt(0) === 32) {
         if (lossless) {
           // Carry the overflow instead of dropping it. Dropping made the
           // painted text a lossy projection of the input: every discarded
@@ -190,7 +208,9 @@ export function wrapSegs(
       let ww = strWidth(word);
       for (;;) {
         if (lineW + ww <= fitNow()) {
-          push({ ...raw, t: word });
+          // `ww` is already this word's width — re-measuring it here was a
+          // second full scan of every word in the document.
+          push({ ...raw, t: word }, ww);
           break;
         }
         // The word does not fit what is left of this line. Two very different
@@ -213,18 +233,25 @@ export function wrapSegs(
           }
           let take = "";
           let tw = 0;
-          for (const ch of word) {
-            const cw = charWidth(ch.codePointAt(0)!);
+          for (let k = 0; k < word.length; k++) {
+            const c = word.charCodeAt(k);
+            let cw: number;
+            if (c >= 0x20 && c < 0x7f) cw = 1;
+            else {
+              const cp = word.codePointAt(k)!;
+              if (cp > 0xffff) k++;
+              cw = charWidth(cp);
+            }
             if (tw + cw > room) break;
-            take += ch;
             tw += cw;
+            take = word.slice(0, k + 1);
           }
           if (!take) {
             // not even one glyph fits (a wide glyph in a one-column gap)
             newline();
             continue;
           }
-          push({ ...raw, t: take });
+          push({ ...raw, t: take }, tw);
           newline();
           word = word.slice(take.length);
           ww -= tw;
@@ -246,7 +273,7 @@ export function wrapSegs(
   function addSpaces(raw: Seg, text: string): void {
     if (!text) return;
     if (leadKept || line.length > 0 || out.length > 0)
-      push({ ...raw, t: text });
+      push({ ...raw, t: text }, text.length); // a run of spaces is one column each
   }
 }
 

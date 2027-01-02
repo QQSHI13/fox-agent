@@ -232,15 +232,43 @@ export function computeFrame(inp: FrameInput): Frame {
   // ---- pass 1: cheap row counts, per width, until the wrap width is known ----
   // `total` is scrollTop-independent, which is what lets the scroll position be
   // settled BEFORE any window is built around it.
-  let counted = countRows(inp, inp.W, src);
-  let grand = counted.total;
-  let w = inp.W;
+  //
+  // Count at the NARROW (scrollbar) width FIRST when the strip is enabled: on a
+  // session that overflows, that width is the one the frame is actually built
+  // at, so counting W first only threw the whole pass away and recounted at
+  // W-2 — two full wraps of the session per resize. The narrow count decides
+  // it alone when it overflows; only a transcript that fits at W-2 needs the
+  // full W check (to tell "fits at W" from "needs the strip").
+  let counted: CountSnapshot;
+  let grand: number;
+  let w: number;
   let sbShowing = false;
-  if (inp.scrollbar && inp.W >= 12 && grand > vh0) {
+  if (inp.scrollbar && inp.W >= 12) {
     counted = countRows(inp, inp.W - 2, src);
+    if (counted.total > vh0) {
+      grand = counted.total;
+      w = inp.W - 2;
+      sbShowing = true;
+    } else {
+      // fits at W-2; it may still overflow at W (a row that wraps one column
+      // wider), and then the strip shows and W-2 is the width built at — its
+      // counts are already in hand.
+      const wide = countRows(inp, inp.W, src);
+      if (wide.total > vh0) {
+        // keep the W-2 geometry: the strip shows and W-2 is the width built at
+        grand = counted.total;
+        w = inp.W - 2;
+        sbShowing = true;
+      } else {
+        counted = wide;
+        grand = wide.total;
+        w = inp.W;
+      }
+    }
+  } else {
+    counted = countRows(inp, inp.W, src);
     grand = counted.total;
-    w = inp.W - 2;
-    sbShowing = true;
+    w = inp.W;
   }
 
   // dock geometry: the input box flexes with its wrapped rows, capped by what

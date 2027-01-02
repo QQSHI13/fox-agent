@@ -93,7 +93,67 @@ export function renderMarkdown(
   const FN_REF = /\[\^([^\]]+)\]/g;
   const FN_DEF = /^\[\^([^\]]+)\]:\s*(.*)/;
 
+  // CommonMark resolves backslash escapes and entity references BEFORE inline
+  // parsing. Skipping that pass printed `&amp;`/`&#39;` verbatim and turned
+  // `\*not italic\*` into a literal backslash plus an italic run. Each one is
+  // swapped for a private-use placeholder the delimiter regex cannot match and
+  // restored when the outermost inline call returns. A code span gets the RAW
+  // text back (`\*` stays `\*`, `&amp;` stays `&amp;`), per the spec.
+  const NAMED_ENTITIES: Record<string, string> = {
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    mdash: "\u2014",
+    ndash: "\u2013",
+    hellip: "\u2026",
+    rsquo: "\u2019",
+    lsquo: "\u2018",
+    rdquo: "\u201d",
+    ldquo: "\u201c",
+    copy: "\u00a9",
+    reg: "\u00ae",
+    trade: "\u2122",
+    times: "\u00d7",
+    middot: "\u00b7",
+    bull: "\u2022",
+  };
+  const ESC_RE =
+    /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])|&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/g;
+  let escStash: { text: string; raw: string }[] | null = null;
+  const stashInline = (text: string): string => {
+    if (!text.includes("\\") && !text.includes("&")) return text;
+    return text.replace(ESC_RE, (m, esc, ent) => {
+      let val: string | null = null;
+      if (esc !== undefined) val = esc as string;
+      else if (ent[0] === "#") {
+        const cp =
+          ent[1] === "x" || ent[1] === "X"
+            ? parseInt(ent.slice(2), 16)
+            : parseInt(ent.slice(1), 10);
+        if (cp > 0 && cp <= 0x10ffff) val = String.fromCodePoint(cp);
+      } else val = NAMED_ENTITIES[ent.toLowerCase()] ?? null;
+      if (val === null) return m;
+      escStash!.push({ text: val, raw: m });
+      return `\uE000${escStash!.length - 1}\uE001`;
+    });
+  };
+  const decodeEsc = (s: string, code: boolean): string => {
+    if (!escStash || !s.includes("\uE000")) return s;
+    return s.replace(/\uE000(\d+)\uE001/g, (m, n) => {
+      const e = escStash![Number(n)];
+      return e ? (code ? e.raw : e.text) : m;
+    });
+  };
+
   const inline = (text: string, base?: Partial<Seg>): Seg[] => {
+    // The outermost call owns the stash: nested calls (emphasis, links) inherit
+    // it so placeholders stay intact until the whole span is assembled.
+    const outermost = escStash === null;
+    if (outermost) escStash = [];
+    const src = outermost ? stashInline(text) : text;
     const segs: Seg[] = [];
     // Ordered most-delimiter-first so `***` wins over `**`/`*` and `___` over
     // `__`/`_`. Double/triple content may contain SINGLE inner delimiters
@@ -121,8 +181,8 @@ export function renderMarkdown(
       /(\*\*\*((?:[^*]|\*(?!\*))+?)\*\*\*|(?<![\p{L}\p{N}_])___((?:[^_]|_(?!__))+?)___(?![\p{L}\p{N}_])|\*\*((?:[^*]|\*(?!\*))+?)\*\*|(?<![\p{L}\p{N}_])__((?:[^_]|_(?!_))+?)__(?![\p{L}\p{N}_])|\*([^*\s][^*]*)\*|(?<![\p{L}\p{N}_])_((?:[^_]|_(?!_))+?)_(?![\p{L}\p{N}_])|`([^`]+)`|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|~~([^~]+)~~)/gu;
     let last = 0;
     let m: RegExpExecArray | null;
-    while ((m = re.exec(text))) {
-      if (m.index > last) segs.push({ t: text.slice(last, m.index), ...base });
+    while ((m = re.exec(src))) {
+      if (m.index > last) segs.push({ t: src.slice(last, m.index), ...base });
       if (m[2] !== undefined || m[3] !== undefined) {
         // ***bold italic*** / ___bold italic___: recurse on the inner text so
         // nested inline (code, links) still parses, then apply both styles
@@ -143,7 +203,7 @@ export function renderMarkdown(
       else if (m[7] !== undefined)
         segs.push(...inline(m[7], { ...base, italic: true }));
       else if (m[8] !== undefined)
-        segs.push({ t: m[8], fg: MD.CODE_FG, ...base });
+        segs.push({ t: decodeEsc(m[8], true), fg: MD.CODE_FG, ...base });
       else if (m[9] !== undefined) {
         // image: a terminal cannot show it — a dim placeholder that still
         // hyperlinks to the target so a click (or terminal link handler) opens it
@@ -157,11 +217,11 @@ export function renderMarkdown(
         segs.push(...inline(m[13], { ...base, strike: true }));
       last = re.lastIndex;
     }
-    if (last < text.length) segs.push({ t: text.slice(last), ...base });
+    if (last < src.length) segs.push({ t: src.slice(last), ...base });
     // Footnote references `[^id]` become a receded superscript-style marker.
     // Post-pass over the produced segs (skipping link labels, which already
     // resolved their brackets) so a bare [^1] anywhere in prose is caught.
-    if (text.includes("[^")) {
+    if (src.includes("[^")) {
       const expanded: Seg[] = [];
       for (const sg of segs) {
         if (!sg.href && sg.t.includes("[^")) {
@@ -181,9 +241,17 @@ export function renderMarkdown(
           if (!hit) expanded.push(sg);
         } else expanded.push(sg);
       }
-      return expanded.length ? expanded : segs;
+      if (expanded.length) {
+        segs.length = 0;
+        segs.push(...expanded);
+      }
     }
-    return segs.length ? segs : [{ t: "", ...base }];
+    if (!segs.length) segs.push({ t: "", ...base });
+    if (outermost) {
+      for (const sg of segs) sg.t = decodeEsc(sg.t, false);
+      escStash = null;
+    }
+    return segs;
   };
 
   // A list (or footnote definition) may start on the line right after a text
@@ -266,8 +334,56 @@ export function renderMarkdown(
 
     const quote = /^>\s?(.*)/.exec(line);
     if (quote) {
-      out.push(inline(quote[1], { italic: true, fg: MD.DIM }));
+      // `>` groups consecutive quote lines and renders their CONTENT as blocks:
+      // recursing is what makes a list, fence, nested quote or table inside a
+      // quote render as itself. The old single-line path inlined the remainder
+      // as italic+dim, so `> - a`, `> > deep` and `> ```js` printed their
+      // punctuation verbatim.
+      const inner: string[] = [quote[1]];
       i++;
+      while (i < lines.length) {
+        const q = /^>\s?(.*)/.exec(lines[i]);
+        if (!q) break;
+        inner.push(q[1]);
+        i++;
+      }
+      const prefix: Seg = { t: "│ ", fg: MD.DIM, italic: true };
+      const innerWidth = width === undefined ? undefined : Math.max(8, width - 2);
+      for (const row of renderMarkdown(inner.join("\n"), undefined, innerWidth)) {
+        if (!row.length || (row.length === 1 && !row[0].t))
+          out.push([{ t: "│", fg: MD.DIM }]);
+        else
+          out.push([
+            prefix,
+            // prose keeps the quote's dim italic; a segment that brought its
+            // own colour (code, heading, link, list glyph) keeps it
+            ...row.map((sg) =>
+              sg.fg ? sg : { ...sg, italic: true, fg: MD.DIM },
+            ),
+          ]);
+      }
+      continue;
+    }
+
+    // Indented code block: 4 spaces or a tab. A deeply indented line that opens
+    // a list marker is a NESTED list item (models indent by four constantly, and
+    // two-space nesting reaches 4+ columns at level three), so that form is left
+    // to the list branches below instead of being swallowed as code — the old
+    // `^ {4}marker` guard only excluded EXACTLY four spaces, so level four/five
+    // bullets and a bullet under a nested ordered list printed with a code
+    // gutter instead of a marker.
+    const isListItem = (l: string) => /^\s*([-*+]|\d+[.)])\s/.test(l);
+    if (/^(?: {4}|\t)/.test(line) && !isListItem(line)) {
+      while (
+        i < lines.length &&
+        /^(?: {4}|\t)/.test(lines[i]) &&
+        !isListItem(lines[i])
+      ) {
+        out.push([
+          { t: "│ " + lines[i].replace(/^(?: {4}|\t)/, ""), fg: MD.CODE_FG },
+        ]);
+        i++;
+      }
       continue;
     }
 
@@ -534,12 +650,17 @@ export function wrapCodeAware(
   // a code row's continuation lines get the `│ ` gutter re-stamped below, so
   // those lines must leave the two columns it will occupy; wrapping them at the
   // full width ran the longest ones past the right edge
-  const wrapped = wrapSegs(
-    row,
-    width,
-    undefined,
-    code ? { ...opts, contReserve: 2 } : opts,
-  );
+  const wrapped = wrapSegs(row, width, undefined, {
+    // a nested list item's indentation is emitted by the parser as leading
+    // spaces in the row; the default wrap drops them on the first line, which
+    // flattened every nested list to a flat bullet
+    keepLeadSpaces: true,
+    // a code row's continuation lines get the `│ ` gutter re-stamped below, so
+    // those lines must leave the two columns it will occupy; wrapping them at
+    // the full width ran the longest ones past the right edge
+    ...(code ? { contReserve: 2 } : {}),
+    ...opts,
+  });
   if (!code || wrapped.length <= 1) return wrapped;
   const contGutter: Seg = { t: "│ ", fg: MD.CODE_FG };
   return wrapped.map((r, i) => (i === 0 ? r : [contGutter, ...r]));

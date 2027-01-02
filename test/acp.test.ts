@@ -1463,7 +1463,10 @@ describe("acp client: terminal host", () => {
       return exit.exitCode === 0 ? "clean" : "killed";
     });
     expect(text).toBe("killed");
-  });
+    // win32 kills through taskkill /F /T, which takes ~0.5-1 s of process
+    // startup — the default 5 s budget left no room for it once the turn is
+    // live, and the test timed out instead of asserting.
+  }, 20_000);
 
   test("releasing an unknown terminal is not an error", async () => {
     // the agent may be cleaning up after a failure and cannot know whether its
