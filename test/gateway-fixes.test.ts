@@ -9,9 +9,10 @@
  *  - a `!cmd` shell is killed when the session turn is aborted.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 let prevHome: string | undefined;
@@ -27,7 +28,7 @@ afterEach(async () => {
   closeAll();
   if (prevHome === undefined) delete process.env.FOX_AGENT_HOME;
   else process.env.FOX_AGENT_HOME = prevHome;
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 describe("gateway transcript unknown session", () => {

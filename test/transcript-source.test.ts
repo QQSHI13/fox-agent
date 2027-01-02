@@ -8,7 +8,7 @@
  * without materializing the rest of the history.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Row } from "../src/tui/layout.ts";
@@ -16,6 +16,7 @@ import type { Item } from "../src/view/model.ts";
 import type { DisplayNode } from "../src/context/display.ts";
 import type { MessageRow } from "../src/store/db.ts";
 import type { VirtualTranscriptDeps } from "../src/tui/transcript.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 
@@ -30,7 +31,7 @@ afterEach(async () => {
     const { dropDisplayCache } = await import("../src/context/display.ts");
     dropDisplayCache();
   } catch {}
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 interface Seeded {

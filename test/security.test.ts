@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 let projectDir: string;
@@ -24,7 +25,7 @@ afterEach(() => {
   if (prevConfig === undefined) delete process.env.FOX_AGENT_CONFIG;
   else process.env.FOX_AGENT_CONFIG = prevConfig;
   delete process.env.FOX_AGENT_ALLOW_PRIVATE_FETCH;
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 describe("untrusted directories cannot execute project config", () => {

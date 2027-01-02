@@ -4,9 +4,10 @@
 // trace. Both are exercised by spawning the CLI, with a base URL pointing at a
 // closed port so any accidental provider call fails loudly instead of hanging.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 let home: string;
@@ -28,7 +29,7 @@ afterEach(() => {
       stdio: "ignore",
     });
   } catch {}
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 function runCli(args: string[], env: Record<string, string> = {}) {

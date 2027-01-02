@@ -3,7 +3,7 @@
 // that make that design safe — nothing is lost, and the truncation is always
 // identifiable — plus the shape of what the model actually reads.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,7 @@ import {
   TRUNCATE_VERSION,
   truncateToolResult,
 } from "../src/context/truncate.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 describe("truncateToolResult", () => {
   test("text at or under the cap is untouched — no op is appended at all", () => {
@@ -90,7 +91,7 @@ describe("truncation as a view op end to end", () => {
     process.env.FOX_AGENT_CONFIG = join(dir, "config.toml");
   });
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    removeTmp(dir);
     delete process.env.FOX_AGENT_HOME;
     delete process.env.FOX_AGENT_CONFIG;
   });

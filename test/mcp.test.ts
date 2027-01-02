@@ -9,10 +9,11 @@
 // the MCP SDK dynamically so it can run without it, and a test that hard-failed
 // on a client-only install would contradict that.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BIG_LEN } from "./fixtures/mcp-server.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
 const SDK_SERVER = join(
@@ -48,7 +49,7 @@ afterEach(async () => {
   // inherited by the next one and make failures order-dependent
   const { closeMcp } = await import("../src/mcp/client.ts");
   await closeMcp();
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 /**

@@ -2,10 +2,11 @@
 // from the session directory, and nothing a command does can move where the next
 // one starts. `workdir` is a per-call argument, never a sticky setting.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolContext } from "../src/core/tool.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let root: string;
 let session: string;
@@ -19,7 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTmp(root);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

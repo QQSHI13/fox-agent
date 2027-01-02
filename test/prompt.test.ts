@@ -9,10 +9,11 @@
 // of a step sequence, buildRuntimeHeader() is the message tail and is the ONLY
 // place a per-step-changing value is allowed to live.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolDef } from "../src/providers/types.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   (await import("../src/store/db.ts")).closeAll();
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

@@ -10,11 +10,12 @@
  * violates it paints nothing and the transcript reads black.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Row } from "../src/tui/layout.ts";
 import type { Item } from "../src/view/model.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 
@@ -29,7 +30,7 @@ afterEach(async () => {
     const { dropDisplayCache } = await import("../src/context/display.ts");
     dropDisplayCache();
   } catch {}
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 const W = 100;

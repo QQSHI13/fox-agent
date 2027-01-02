@@ -2,9 +2,10 @@
 // Hermetic: FOX_AGENT_MODELS_CACHE points at a fixture the test writes, so no
 // test ever touches the real catalog cache.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 // A plugin command now receives provider/chat/config in its context. /cost reads
 // none of them, so a minimal stub satisfies the type without a live provider.
@@ -57,7 +58,7 @@ afterEach(() => {
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
   delete process.env.FOX_AGENT_MODELS_CACHE;
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 describe("bundled:cost", () => {

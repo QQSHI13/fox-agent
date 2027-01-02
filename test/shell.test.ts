@@ -5,14 +5,7 @@
  * with zsh as the login shell, and a minimal container may have /bin/sh alone.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  accessSync,
-  chmodSync,
-  constants,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { accessSync, chmodSync, constants, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execDef } from "../src/tools/exec.ts";
@@ -25,6 +18,7 @@ import {
 } from "../src/core/shell.ts";
 import { lookupOnPath } from "../src/lsp/servers.ts";
 import { buildRuntimeHeader } from "../src/loop/prompt.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 /** Captured at load, the same moment `execDef` was built — mutations below must not affect it. */
 const AMBIENT = shellName();
@@ -42,7 +36,7 @@ function fakeShell(): { path: string; cleanup: () => void } {
   const path = join(dir, "notabash");
   writeFileSync(path, "#!/bin/sh\nexit 0\n");
   chmodSync(path, 0o755);
-  return { path, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { path, cleanup: () => removeTmp(dir) };
 }
 
 describe("shell resolution", () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as F from "../src/tools/files.ts";
@@ -11,6 +11,7 @@ import {
 } from "../src/tools/index.ts";
 import { childEnv } from "../src/core/childenv.ts";
 import type { ToolContext } from "../src/core/tool.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 let ctx: ToolContext;
@@ -45,7 +46,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 const write = (rel: string, body: string) => {

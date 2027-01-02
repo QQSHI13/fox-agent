@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StreamEvent } from "../src/providers/types.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 
@@ -13,7 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

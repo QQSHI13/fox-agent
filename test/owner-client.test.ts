@@ -12,11 +12,12 @@
  *    arriving after the swap.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
 import { startFakeProvider } from "./fixtures/fake-provider.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let srv: Server | null = null;
@@ -32,7 +33,7 @@ afterEach(async () => {
     srv.close();
     srv = null;
   }
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 const provider = {

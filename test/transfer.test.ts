@@ -1,5 +1,5 @@
 import { describe, expect, test, beforeEach, afterAll } from "bun:test";
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportSession, importSession } from "../src/store/transfer.ts";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../src/store/db.ts";
 import { ensureLayout } from "../src/core/paths.ts";
 import { zipSync } from "../src/store/zip.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let carry: string; // where the zip lives across the simulated device move
@@ -29,10 +30,10 @@ beforeEach(() => {
 });
 afterAll(() => {
   closeAll();
-  if (home) rmSync(home, { recursive: true, force: true });
+  if (home) removeTmp(home);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
-  if (carry) rmSync(carry, { recursive: true, force: true });
+  if (carry) removeTmp(carry);
 });
 
 describe("session export/import", () => {
@@ -53,7 +54,7 @@ describe("session export/import", () => {
 
     // pretend this is another device: wipe the local store, then land the zip
     closeAll();
-    rmSync(home, { recursive: true, force: true });
+    removeTmp(home);
     ensureLayout();
 
     const r = await importSession(dest);

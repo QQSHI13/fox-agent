@@ -26,10 +26,11 @@
 // nor that flag shape, so the whole suite silently skipped on macOS once a
 // macOS CI job existed. Bun.Terminal is the same API on both POSIX platforms.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canOwnTerminal, ownTerminal } from "../src/tui/own.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const hasLibc = canOwnTerminal();
 const probeTest = hasLibc ? test : test.skip;
@@ -66,7 +67,7 @@ ${body}
   } catch {
     return { owned: false, error: "probe produced no verdict" };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTmp(dir);
   }
 }
 
@@ -219,7 +220,7 @@ writeFileSync(${JSON.stringify(verdictFile)}, JSON.stringify({ took: own !== nul
         took: false,
       });
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 

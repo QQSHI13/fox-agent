@@ -8,9 +8,10 @@
  * rebuild to the identical projection from the metadata index alone.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 
@@ -29,7 +30,7 @@ afterEach(async () => {
     const { dropViewCache } = await import("../src/context/view.ts");
     dropViewCache();
   } catch {}
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 interface Seeded {

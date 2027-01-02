@@ -9,18 +9,12 @@
 //
 // Kept separate from plugins.test.ts so the relocation lane owns its own file.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "../src/core/events.ts";
 import type { ChatFn, ProviderConfig } from "../src/providers/types.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let root: string;
 let configDir: string;
@@ -42,7 +36,7 @@ beforeEach(async () => {
 afterEach(async () => {
   (await import("../src/store/db.ts")).closeAll();
   delete process.env.FOX_AGENT_CONFIG;
-  rmSync(root, { recursive: true, force: true });
+  removeTmp(root);
 });
 
 function provider(): ProviderConfig {

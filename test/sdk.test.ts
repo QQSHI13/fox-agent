@@ -2,10 +2,11 @@
 // a non-bundled plugin uses for fork-and-run without importing src/loop/*.
 // Hermetic: FOX_AGENT_HOME/CONFIG point at a tmp dir; chat is an offline mock.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatFn, ChatMessage, ProviderConfig } from "../src/sdk.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -14,7 +15,7 @@ beforeEach(() => {
   process.env.FOX_AGENT_CONFIG = join(dir, "config.toml");
 });
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

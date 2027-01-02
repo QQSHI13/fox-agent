@@ -26,6 +26,7 @@ import {
   startFakeProvider,
   FAKE_TEXT_REPLY,
 } from "./fixtures/fake-provider.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -41,12 +42,16 @@ beforeEach(() => {
   sockPath = join(home, "owner.sock");
 });
 
-afterEach(() => {
+afterEach(async () => {
   if (daemon) {
     daemon.kill("SIGKILL");
+    // Wait for the child to actually be reaped before deleting its home. On
+    // win32 a SIGKILLed process can still hold its handles (the SQLite db, the
+    // socket) for a moment, and rmSync then fails EBUSY on the directory.
+    await Promise.race([daemon.exited, Bun.sleep(1_000).then(() => null)]);
     daemon = null;
   }
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 async function startOwner(): Promise<void> {

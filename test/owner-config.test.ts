@@ -3,22 +3,14 @@
  * watching with last-good fallback, and the config IPC surface.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError } from "../src/core/errors.ts";
 import { loadConfig, saveConfigValues } from "../src/core/config.ts";
 import { createDaemonConfig, providerFromConfig } from "../src/owner/config.ts";
 import type { McpHost } from "../src/mcp/pool.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let prevEnv: { home?: string; config?: string };
@@ -38,7 +30,7 @@ afterEach(() => {
   else process.env.FOX_AGENT_HOME = prevEnv.home;
   if (prevEnv.config === undefined) delete process.env.FOX_AGENT_CONFIG;
   else process.env.FOX_AGENT_CONFIG = prevEnv.config;
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 function fakeMcp() {

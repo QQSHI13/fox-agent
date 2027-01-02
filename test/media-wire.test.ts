@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { shrinkImage } from "../src/core/image.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const FIX = join(import.meta.dir, "fixtures");
 const png = () => new Uint8Array(readFileSync(join(FIX, "wire-src.png")));
@@ -115,7 +116,7 @@ describe("wire shrink is wired into the request path", () => {
   });
   afterEach(async () => {
     (await import("../src/store/db.ts")).closeAll();
-    rmSync(dir, { recursive: true, force: true });
+    removeTmp(dir);
     delete process.env.FOX_AGENT_HOME;
     delete process.env.FOX_AGENT_CONFIG;
   });

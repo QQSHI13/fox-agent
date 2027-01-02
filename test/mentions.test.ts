@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { droppedPath, expandMentions } from "../src/core/mentions.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 describe("mentions", () => {
   test("bare, quoted and file:// drops resolve; junk does not", () => {
@@ -19,7 +20,7 @@ describe("mentions", () => {
       expect(droppedPath("nope.ts", dir)).toBeNull();
       expect(droppedPath("@handle", dir)).toBeNull();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -35,7 +36,7 @@ describe("mentions", () => {
       expect(text).toContain("hello file");
       expect(text).toContain("@notreal");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -47,7 +48,7 @@ describe("mentions", () => {
       expect(files).toEqual([]);
       expect(text).toBe("@bin.dat");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -92,7 +93,7 @@ describe("mentions", () => {
       expect(unknown.error).toContain("does not accept image input");
     } finally {
       setConfiguredModels([]);
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -108,7 +109,7 @@ describe("mentions", () => {
       const q = expandMentions("read @'my file.txt' now", dir);
       expect(q.files).toEqual([join(dir, "my file.txt")]);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 });

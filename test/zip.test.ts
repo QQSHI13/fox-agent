@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { zipSync, unzipSync } from "../src/store/zip.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 describe("zip roundtrip", () => {
   test("stored and deflated entries survive a roundtrip", () => {
@@ -50,7 +51,7 @@ describe("zip roundtrip", () => {
     const { unzipEntryToFile } = await import("../src/store/zip.ts");
     const { deflateRawSync } = await import("node:zlib");
     const { tmpdir } = await import("node:os");
-    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { mkdtempSync } = await import("node:fs");
     const d = mkdtempSync(join(tmpdir(), "fox-zipbomb-"));
     // entry NAME is the manifest, so assertPlausibleSize's ratio floor does not
     // intercept it first — this exercises the streaming guard itself
@@ -123,7 +124,7 @@ describe("zip roundtrip", () => {
         unzipEntryToFile(arc, "manifest.json", join(d, "out.db")),
       ).rejects.toThrow(/more than its declared/);
     } finally {
-      rmSync(d, { recursive: true, force: true });
+      removeTmp(d);
     }
   });
 });

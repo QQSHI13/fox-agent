@@ -3,11 +3,12 @@
 // applies the fold) so no live model or turn loop is needed. Hermetic:
 // FOX_AGENT_HOME/CONFIG point at a tmp dir.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/core/config.ts";
 import type { ProviderConfig, ChatFn } from "../src/providers/types.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -16,7 +17,7 @@ beforeEach(() => {
   process.env.FOX_AGENT_CONFIG = join(dir, "config.toml");
 });
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

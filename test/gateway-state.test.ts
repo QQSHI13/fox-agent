@@ -7,10 +7,11 @@
  *  - ui.js pins the stop-button / subscription / optimistic-bubble contracts.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TurnOwner } from "../src/loop/steer.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 let prevHome: string | undefined;
@@ -26,7 +27,7 @@ afterEach(async () => {
   closeAll();
   if (prevHome === undefined) delete process.env.FOX_AGENT_HOME;
   else process.env.FOX_AGENT_HOME = prevHome;
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 describe("GatewayEngine subscription & host lifecycle", () => {

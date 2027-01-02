@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
 } from "../src/core/config.ts";
 import { lookupModel, setConfiguredModels } from "../src/providers/models.ts";
 import { loadPlugins, resetPlugins } from "../src/plugins/load.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const FIX_OK = join(import.meta.dir, "fixtures", "plugin-ok.ts");
 const FIX_THROWS = join(import.meta.dir, "fixtures", "plugin-throws.ts");
@@ -55,7 +56,7 @@ disabled = true
       expect(p.models[0].sampling).toEqual({ temperature: 1.0 });
       expect(p.models[1].disabled).toBe(true);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -80,7 +81,7 @@ x-tenant = "t-1"
       expect(r.apiKey).toBe("sk-gw");
       expect(r.headers).toEqual({ "x-tenant": "t-1" });
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -94,7 +95,7 @@ x-tenant = "t-1"
       expect(r.apiKey).toBe("k");
       expect(r.modelConfig).toBeUndefined();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 
@@ -123,7 +124,7 @@ sampling = { top_p = 0.9 }
       expect(info.audio).toBe(true);
     } finally {
       setConfiguredModels([]);
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 });
@@ -169,7 +170,7 @@ describe("disabledPlugins", () => {
       const cfg = loadConfig({ configPath: path, cwd: dir }, {});
       expect(cfg.disabledPlugins).toEqual(["a", "b.ts"]);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmp(dir);
     }
   });
 });
@@ -191,6 +192,6 @@ describe("preset-id provider names", () => {
     const r = resolveProfile(cfg, {});
     expect(r.format).toBe("openai-compatible");
     expect(r.baseUrl).toContain("deepseek");
-    rmSync(dir, { recursive: true, force: true });
+    removeTmp(dir);
   });
 });

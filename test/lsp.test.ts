@@ -10,15 +10,7 @@
  * server is installed, because whether one exists is a property of the machine.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encode, FrameReader } from "../src/lsp/codec.ts";
@@ -35,6 +27,7 @@ import {
   projectRoot,
   serverFor,
 } from "../src/lsp/servers.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 
@@ -43,7 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 const bytes = (s: string) => new TextEncoder().encode(s);

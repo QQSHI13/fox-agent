@@ -10,13 +10,14 @@
  * driving `bin/fox --acp` by hand, and by delegation actually spawning a child.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "../src/core/events.ts";
 import type { Config } from "../src/core/config.ts";
 import type { StreamEvent } from "../src/providers/types.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let work: string;
@@ -35,10 +36,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
   (await import("../src/store/db.ts")).closeAll();
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
-  rmSync(work, { recursive: true, force: true });
+  removeTmp(work);
 });
 
 const cfg = (): Config => ({

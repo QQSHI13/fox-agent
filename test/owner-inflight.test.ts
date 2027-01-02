@@ -7,9 +7,10 @@
  * same way `config.toml` is.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let prevHome: string | undefined;
@@ -23,7 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   if (prevHome === undefined) delete process.env.FOX_AGENT_HOME;
   else process.env.FOX_AGENT_HOME = prevHome;
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 const mode = (p: string) => statSync(p).mode & 0o777;

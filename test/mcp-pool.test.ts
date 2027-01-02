@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect as netConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-server.ts");
 const SDK_SERVER = join(
@@ -40,12 +41,15 @@ beforeEach(() => {
 afterEach(async () => {
   if (daemon) {
     daemon.kill("SIGKILL");
+    // Reap before deleting: on win32 a just-killed process can still hold the
+    // daemon's db/socket handles, and rmSync then fails EBUSY on the directory.
+    await Promise.race([daemon.exited, Bun.sleep(1_000).then(() => null)]);
     daemon = null;
   }
   // the daemon's children are grandchildren of the test process; the daemon's
   // death does not reap them, so clean up by name
   Bun.spawnSync(["pkill", "-f", SCOPE]);
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

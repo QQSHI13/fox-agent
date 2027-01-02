@@ -8,10 +8,11 @@
 //   - the prompt section is checked for byte-stability, because it lands inside
 //     the cache prefix and a per-turn change there re-bills the whole history
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSkills, resetSkills } from "../src/skills/load.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let skills: string;
@@ -32,7 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetSkills();
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 describe("skills discovery", () => {

@@ -4,16 +4,11 @@
 // tmux *client's* cwd (fox-agent's own process.cwd()), so the shell could open in a
 // directory that has nothing to do with the session.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PtyState, ToolContext } from "../src/core/tool.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const HAS_TMUX = !!Bun.which("tmux");
 // CI without tmux skips the live cases rather than failing on a missing binary
@@ -44,7 +39,7 @@ afterEach(async () => {
       stderr: "ignore",
     });
   }
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSession, appendMessage } from "../src/store/db.ts";
 import { shareSession } from "../src/store/share.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 function fresh() {
@@ -56,7 +57,7 @@ describe("/share: a self-contained offline page", () => {
     expect(html).toContain("exec");
     expect(html).toContain("PASS 12 tests");
     expect(html).toContain("<details");
-    rmSync(d, { recursive: true, force: true });
+    removeTmp(d);
   });
 
   test("nothing is fetched at view time — no external script or image", () => {
@@ -68,7 +69,7 @@ describe("/share: a self-contained offline page", () => {
     const html = readFileSync(out, "utf8");
     expect(html).not.toMatch(/<(script|img)[^>]+src=["']https?:/i);
     expect(html).toContain("--accent:");
-    rmSync(d, { recursive: true, force: true });
+    removeTmp(d);
   });
 
   // A shared page is a file people email around, so credential-shaped text in
@@ -93,7 +94,7 @@ describe("/share: a self-contained offline page", () => {
     const html = readFileSync(out, "utf8");
     expect(html).not.toContain("sk-live-abcdef0123456789ABCD");
     expect(html).toContain("redacted");
-    rmSync(d, { recursive: true, force: true });
+    removeTmp(d);
   });
 
   // Model output reaches this page, so raw tags must render as text and a
@@ -111,7 +112,7 @@ describe("/share: a self-contained offline page", () => {
     const html = readFileSync(out, "utf8");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).not.toContain('href="javascript:');
-    rmSync(d, { recursive: true, force: true });
+    removeTmp(d);
   });
 
   // The page's whole purpose is fidelity: a tool result's image lives in `media`
@@ -142,7 +143,7 @@ describe("/share: a self-contained offline page", () => {
     expect(html).toContain('<img src="data:image/png;base64,iVBORw0KGgo="');
     expect(html).toContain("permission denied");
     expect(html).toContain("· 1 image");
-    rmSync(d, { recursive: true, force: true });
+    removeTmp(d);
   });
 
   test("an unknown session is refused, not an empty page", () => {
@@ -150,6 +151,6 @@ describe("/share: a self-contained offline page", () => {
     expect(() => shareSession("nope123", join(d, "s.html"))).toThrow(
       /no session/,
     );
-    rmSync(d, { recursive: true, force: true });
+    removeTmp(d);
   });
 });

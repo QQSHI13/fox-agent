@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -20,6 +20,7 @@ import {
   waitQuiescent,
 } from "../src/loop/steer.ts";
 import type { AgentEvent } from "../src/core/events.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 /**
  * These tests drive the steer layer through a REAL turn (core runs `runTurnCore`
@@ -48,7 +49,7 @@ afterEach(async () => {
   releaseSteer(SID);
   const db = await import("../src/store/db.ts");
   db.closeAll(); // release the handle before deleting the file it holds
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
   delete process.env.FOX_AGENT_HOME;
   delete process.env.FOX_AGENT_CONFIG;
 });

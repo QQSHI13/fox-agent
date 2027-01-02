@@ -1,9 +1,10 @@
 // models.dev catalog: cache parsing, merged lookup (a sparse reseller record
 // must not beat the source provider's), and the login presets.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 
@@ -14,7 +15,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
   delete process.env.FOX_AGENT_MODELS_CACHE;
   delete process.env.FOX_AGENT_MODELS_OFFLINE;
 });
@@ -151,7 +152,7 @@ describe("models.dev catalog", () => {
       expect(loadCatalog()?.providers[0].id).toBe("testprov");
     } finally {
       globalThis.fetch = realFetch;
-      rmSync(other, { recursive: true, force: true });
+      removeTmp(other);
     }
   });
 });

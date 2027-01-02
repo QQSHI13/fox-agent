@@ -9,14 +9,7 @@
 //     stream, because the whole point of running it before `appendMessage` is that
 //     the stored copy is the patched one
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +21,7 @@ import {
   AFTER_TOOL_PREFIX,
   PING_OUTPUT,
 } from "./fixtures/plugin-ok.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const FIX_OK = join(import.meta.dir, "fixtures", "plugin-ok.ts");
 const FIX_THROWS = join(import.meta.dir, "fixtures", "plugin-throws.ts");
@@ -64,7 +58,7 @@ afterEach(async () => {
   (await import("../src/store/db.ts")).closeAll();
   delete process.env.FOX_AGENT_PLUGIN_LOG;
   delete process.env.FOX_AGENT_CONFIG;
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 /** What the fixture's hooks recorded, one line per firing. */

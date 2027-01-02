@@ -11,10 +11,11 @@
  *  - PWA assets (manifest, transport.js, service worker) are served.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeProvider, FAKE_TEXT_REPLY } from "./fixtures/fake-provider.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -32,7 +33,7 @@ afterEach(() => {
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
     execSync(`pkill -f "${join(home, "owner.sock")}" || true`, { stdio: "ignore" });
   } catch {}
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 function runCli(args: string[], extraEnv: Record<string, string>) {

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { replRun, cleanupRepl } from "../src/plugins/bundled/repl.ts";
 import { defaultRegistry } from "../src/tools/index.ts";
 import type { ToolContext } from "../src/core/tool.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let dir: string;
 let ctx: ToolContext;
@@ -33,7 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanupRepl("repl-s1");
-  rmSync(dir, { recursive: true, force: true });
+  removeTmp(dir);
 });
 
 describe("repl scratchpad", () => {

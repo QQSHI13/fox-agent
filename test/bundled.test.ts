@@ -2,13 +2,14 @@
 // beforeTool's veto/args patch, onTurnStart/onTurnEnd, and disabledPlugins
 // applied to bundled names.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatFn, ProviderConfig } from "../src/providers/types.ts";
 import type { AgentEvent } from "../src/core/events.ts";
 import type { TurnOptions } from "../src/loop/turn.ts";
 import type { FoxPlugin } from "../src/plugins/types.ts";
+import { removeTmp } from "./fixtures/tmp.ts";
 
 let home: string;
 let work: string;
@@ -28,7 +29,7 @@ beforeEach(async () => {
 afterEach(async () => {
   (await import("../src/store/db.ts")).closeAll();
   delete process.env.FOX_AGENT_CONFIG;
-  rmSync(home, { recursive: true, force: true });
+  removeTmp(home);
 });
 
 async function cfg() {
