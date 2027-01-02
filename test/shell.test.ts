@@ -136,14 +136,29 @@ describe("shell argv: the flag spelling is per platform, never assumed", () => {
       "/usr/bin/pwsh",
     ]) {
       expect(shellKind(p)).toBe("powershell");
-      expect(shellArgv("Get-ChildItem", p)).toEqual([
+      const argv = shellArgv("Get-ChildItem", p);
+      expect(argv.slice(0, 4)).toEqual([
         p,
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-ChildItem",
       ]);
+      // the script is the preamble plus the caller's command, on its own line
+      // so a here-string in the command keeps its terminator at column 0
+      expect(argv[4].endsWith("\nGet-ChildItem")).toBe(true);
     }
+  });
+
+  test("PowerShell output is unprefixed: wide buffer, no ANSI", () => {
+    // Without this a `pwd` on a deep temp path came back truncated with "…"
+    // (PS formats tables to a 120-column default when there is no console),
+    // and `$PSStyle` colours the table green — both broke anything parsing it.
+    const script = shellArgv("pwd", "C:\\pwsh.exe")[4];
+    expect(script).toContain("$Host.UI.RawUI.BufferSize");
+    expect(script).toMatch(/BufferSize.*4096/);
+    expect(script).toMatch(/\$PSStyle[\s\S]*PlainText/);
+    // guarded: Windows PowerShell 5.1 has no $PSStyle and would throw
+    expect(script).toMatch(/\$null -ne \$PSStyle/);
   });
 
   test("the resolved shell's own argv is what exec would spawn", () => {

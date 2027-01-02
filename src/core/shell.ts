@@ -133,8 +133,32 @@ export function shellArgv(cmd: string, path = shellPath()): string[] {
     case "cmd":
       return [path, "/d", "/s", "/c", cmd];
     case "powershell":
-      return [path, "-NoProfile", "-NonInteractive", "-Command", cmd];
+      return [
+        path,
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `${PS_PREAMBLE}\n${cmd}`,
+      ];
     default:
       return [path, "-c", cmd];
   }
 }
+
+/**
+ * PowerShell formats tables to the console buffer width, and with no console
+ * (pipes, our spawns) that width is 120 columns — a `pwd` on a deep temp path
+ * came back as `C:\...\and-on...` with the tail replaced by an ellipsis, so
+ * anything parsing the output saw a truncated path. Widening the buffer fixes
+ * the rendering; `$PSStyle` (pwsh 7+) also renders progress and tables with
+ * SGR colour codes into pipes, so force PlainText. The `$PSStyle` guard is a
+ * null check rather than a version test because the variable does not exist on
+ * Windows PowerShell 5.1 and an unconditional assignment would throw there.
+ *
+ * Prepended to every PowerShell command on its own line: a command containing
+ * a here-string needs its terminator at column 0, and a newline keeps it. The
+ * last statement is still the caller's, so the exit code is unchanged (an
+ * explicit `exit 3`, a failed native command → 1, an uncaught throw → 1).
+ */
+const PS_PREAMBLE =
+  "try { $Host.UI.RawUI.BufferSize = New-Object System.Management.Automation.Host.Size(4096, 1000) } catch {}; if ($null -ne $PSStyle) { $PSStyle.OutputRendering = 'PlainText' }";
