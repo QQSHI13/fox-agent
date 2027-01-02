@@ -47,6 +47,20 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun test
+      # The release workflow cross-compiles the darwin binaries on ubuntu and
+      # never ran one. Build the real binary here — on the platform it ships
+      # to — and poke it: --version must print, and a command run must reach
+      # the same exit path it does on Linux. Hermetic (temp home, no network).
+      - name: build + smoke the darwin binary
+        run: |
+          bun run build
+          ./bin/fox --version
+          HOME_DIR="$(mktemp -d)"
+          FOX_AGENT_HOME="$HOME_DIR/data" FOX_AGENT_CONFIG="$HOME_DIR/config.toml" \
+            FOX_AGENT_BASE_URL="http://127.0.0.1:1" FOX_AGENT_API_KEY="fake" \
+            FOX_AGENT_MODEL="test-model" \
+            ./bin/fox -p "/usage" >/dev/null
+          echo "darwin binary ran"
 
   # The binary and the external ACP check. Kept as its own job so a build or
   # wire-format failure is not buried behind the suite's output, and so the
