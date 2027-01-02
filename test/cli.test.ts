@@ -90,6 +90,18 @@ describe("headless slash commands", () => {
     expect(bad.err).toContain("config file not found");
   }, 30_000);
 
+  test("a failed -p turn writes nothing to stdout", () => {
+    // console.error() in Bun writes its newline to STDOUT, so a piped
+    // `fox -p ...` failure emitted a stray blank line ahead of the error block
+    const r = runCli(["-p", "hello"], {
+      FOX_AGENT_RETRY_LIMIT: "0",
+      FOX_AGENT_REQUEST_TIMEOUT_MS: "2000",
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toContain("fox-agent: ");
+  }, 30_000);
+
   test("fox json -p runs the command as NDJSON, like --json", () => {
     const r = runCli(["json", "-p", "/usage"]);
     expect(r.code).toBe(0);

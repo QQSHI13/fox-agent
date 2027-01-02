@@ -735,7 +735,10 @@ export async function run(parsed: Parsed): Promise<void> {
       else emitHuman(ev);
     }
   } catch (e) {
-    console.error();
+    // process.stderr.write, not console.error(): bun's zero-arg console.error()
+    // writes its newline to STDOUT, which put a stray blank line on a piped
+    // `fox -p` failure's stdout
+    process.stderr.write("\n");
     printErr(errMsg(e));
     process.exitCode = 1;
   } finally {
@@ -877,7 +880,7 @@ function emitHuman(ev: import("./core/events.ts").AgentEvent, color = false) {
     case "done":
       // headless mode must not exit 0 on a provider/turn failure
       if (ev.reason.startsWith("error") || ev.reason === "aborted") {
-        console.error();
+        process.stderr.write("\n");
         // `ev.reason` is "error <message>" / "aborted"; the error block already
         // says it failed, and "turn ended: error <x>" read as internal jargon
         printErr(
@@ -1065,7 +1068,7 @@ async function plainLoop(state: HarnessState) {
         renderMiniEvent(ev);
       }
     } catch (e) {
-      console.error();
+      process.stderr.write("\n");
       printErr(errMsg(e));
       throw e;
     } finally {
