@@ -526,10 +526,29 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
 
   test("both widths the scrollbar decision uses are memoized separately", () => {
     const g = rig(300);
-    g.computeFrame(g.inp); // counts at W and W-2 (scrollbar shows: 300*2 > vh)
+    // an overflowing transcript is counted ONLY at W-2 (the width the frame is
+    // built at), so one pass per width is all a resize pays for
+    g.computeFrame(g.inp);
     g.resetCalls();
     g.computeFrame(g.inp);
-    expect(g.calls()).toBe(0); // both widths hit
+    expect(g.calls()).toBe(0); // the width in use hits cache
+  });
+
+  test("an overflowing transcript is counted once, not twice", () => {
+    // A resize used to count at W, see it overflow, then recount at W-2 — two
+    // full wraps of the session for a decision the narrow count alone settles.
+    const g = rig(300);
+    g.computeFrame(g.inp);
+    expect(g.calls()).toBe(300); // one pass at W-2, not 600
+  });
+
+  test("a short transcript still gets the W check", () => {
+    // When W-2 does not overflow, W may still overflow: that check is what
+    // decides whether the scrollbar strip shows at all.
+    const g = rig(5);
+    g.computeFrame(g.inp);
+    // counted at W-2 (fits) then at W (the deciding check)
+    expect(g.calls()).toBe(10);
   });
 
   // An invalidation log tells pass 1 WHERE the change was: an appended item or
@@ -537,12 +556,12 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
   // settled items before it. Without the log the same bump recounts everything.
   test("a logged frontier resumes the recount at that item", () => {
     const g = rig(500, true);
-    g.computeFrame(g.inp); // counts at W then W-2; both widths cached
+    g.computeFrame(g.inp); // one pass at W-2 (the transcript overflows)
     g.resetCalls();
     g.bumpFrom(400);
     g.computeFrame(g.inp);
-    // 100 tail items per width (W and W-2), not 500
-    expect(g.calls()).toBe(200);
+    // 100 tail items, not 500
+    expect(g.calls()).toBe(100);
   });
 
   test("the frontier recount still produces the same total", () => {
@@ -568,7 +587,7 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
     g.resetCalls();
     g.bump(); // unlogged bump
     g.computeFrame(g.inp);
-    expect(g.calls()).toBe(600); // both widths recount everything
+    expect(g.calls()).toBe(300); // the one width in use recounts everything
   });
 
   test("an empty log falls back to a full recount", () => {
@@ -578,6 +597,6 @@ describe("pass-1 count memo (FrameInput.countCache)", () => {
     g.changes.length = 0; // log trimmed away
     g.bump();
     g.computeFrame(g.inp);
-    expect(g.calls()).toBe(600);
+    expect(g.calls()).toBe(300);
   });
 });
