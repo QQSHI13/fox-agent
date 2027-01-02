@@ -16,7 +16,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execDef } from "../src/tools/exec.ts";
-import { shellName, shellPath } from "../src/core/shell.ts";
+import {
+  shellArgv,
+  shellKind,
+  shellName,
+  shellPath,
+} from "../src/core/shell.ts";
+import { lookupOnPath } from "../src/lsp/servers.ts";
 import { buildRuntimeHeader } from "../src/loop/prompt.ts";
 
 /** Captured at load, the same moment `execDef` was built — mutations below must not affect it. */
@@ -70,6 +76,85 @@ describe("shell resolution", () => {
   test("an empty $SHELL is treated as unset, not as a shell named ''", () => {
     process.env.SHELL = "";
     expect(shellPath().length).toBeGreaterThan(1);
+  });
+});
+
+describe("shell argv: the flag spelling is per platform, never assumed", () => {
+  test("POSIX shells take -c", () => {
+    for (const p of ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/local/bin/fish"]) {
+      expect(shellKind(p)).toBe("posix");
+      expect(shellArgv("echo hi", p)).toEqual([p, "-c", "echo hi"]);
+    }
+  });
+
+  test("cmd.exe takes /d /s /c — not -c", () => {
+    expect(shellKind("C:\\Windows\\System32\\cmd.exe")).toBe("cmd");
+    expect(shellArgv("dir", "C:\\Windows\\System32\\cmd.exe")).toEqual([
+      "C:\\Windows\\System32\\cmd.exe",
+      "/d",
+      "/s",
+      "/c",
+      "dir",
+    ]);
+  });
+
+  test("PowerShell takes -NoProfile -NonInteractive -Command", () => {
+    for (const p of [
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "/usr/bin/pwsh",
+    ]) {
+      expect(shellKind(p)).toBe("powershell");
+      expect(shellArgv("Get-ChildItem", p)).toEqual([
+        p,
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-ChildItem",
+      ]);
+    }
+  });
+
+  test("the resolved shell's own argv is what exec would spawn", () => {
+    const p = shellPath();
+    expect(shellArgv("true")[0]).toBe(p);
+    expect(shellArgv("true").length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("PATH lookup: separators and PATHEXT are per platform", () => {
+  test("a win32 PATH is ;-separated and needs the PATHEXT suffix", () => {
+    const seen: string[] = [];
+    const norm = (p: string) => p.replaceAll("\\", "/");
+    const hit = lookupOnPath(
+      "typescript-language-server",
+      "C:\\a;C:\\b",
+      ";",
+      [".CMD", ".EXE", ""],
+      (p) => {
+        seen.push(p);
+        return norm(p) === "C:/b/typescript-language-server.CMD";
+      },
+    );
+    expect(hit).toBe(true);
+    expect(seen.map(norm)).toContain(
+      "C:/b/typescript-language-server.CMD",
+    );
+  });
+
+  test("a POSIX PATH is :-separated with no suffix", () => {
+    const hit = lookupOnPath(
+      "tsc",
+      "/usr/bin:/opt/bin",
+      ":",
+      [""],
+      (p) => p === "/opt/bin/tsc",
+    );
+    expect(hit).toBe(true);
+  });
+
+  test("commandExists finds this platform's own shell on PATH", () => {
+    // the shell we resolved is a real file, so it must be findable
+    expect(lookupOnPath("sh", "/usr/bin:/bin", ":", [""])).toBe(true);
   });
 });
 

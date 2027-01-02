@@ -22,7 +22,7 @@
  * guessing wrong would silently find nothing.
  */
 import { readFileSync, readdirSync, type Dirent } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isDir } from "../core/fs.ts";
 
 export interface SkillInfo {
@@ -205,7 +205,7 @@ export function loadSkills(dirs: string[]): {
     // A directory that IS one skill takes precedence over its children, and a
     // directory literally named SKILL.md still gets its read error reported.
     if (entries.some((entry) => entry.name === "SKILL.md")) {
-      add(join(dir, "SKILL.md"), dir.split("/").filter(Boolean).pop() ?? "");
+      add(join(dir, "SKILL.md"), basename(dir.replace(/[\\/]+$/, "")) || dir);
       continue;
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

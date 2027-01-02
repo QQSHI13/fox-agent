@@ -79,7 +79,7 @@ import {
   settingValue,
   type SettingSpec,
 } from "./core/config.ts";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 /**
  * Apply a just-changed setting to the live process — the same hooks /reload
@@ -1687,7 +1687,7 @@ export function matchPluginTarget(
     const out = [e.name.toLowerCase()];
     if (e.source === "bundled") out.push(e.id.toLowerCase());
     else {
-      const base = e.source.split("/").pop() ?? e.source;
+      const base = basename(e.source) || e.source;
       out.push(
         e.source.toLowerCase(),
         base.toLowerCase(),
@@ -2505,7 +2505,7 @@ Verify what you write: run the commands you document (at least the build/test en
         handled: true,
         task: async () => {
           const out = await exportSession(state.sessionId, dest, VERSION);
-          return `exported ${state.sessionId} -> ${out}\nmove it to the other device and run: fox import ${out.split("/").pop()} (or /import <file> inside fox)`;
+          return `exported ${state.sessionId} -> ${out}\nmove it to the other device and run: fox import ${basename(out)} (or /import <file> inside fox)`;
         },
       };
     }

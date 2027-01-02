@@ -113,7 +113,7 @@ import {
 import { resolveField, type UiBridge } from "../core/ui.ts";
 import { createWizard, type PromptState, type Wizard } from "./wizard.ts";
 import { childEnv } from "../core/childenv.ts";
-import { shellPath } from "../core/shell.ts";
+import { shellArgv } from "../core/shell.ts";
 import { killTree } from "../tools/exec.ts";
 import { droppedPath, expandMentions } from "../core/mentions.ts";
 import type { MediaPart } from "../providers/types.ts";
@@ -1372,7 +1372,7 @@ export async function startTui(
     try {
       // detached + group kill, same as the exec tool: proc.kill(9) leaves
       // grandchildren (pipelines, background jobs) running
-      const proc = Bun.spawn([shellPath(), "-c", cmd], {
+      const proc = Bun.spawn(shellArgv(cmd), {
         cwd: state.cwd,
         stdout: "pipe",
         stderr: "pipe",

@@ -49,7 +49,7 @@ import { estimateViewTokens, modelBudget } from "../context/budget.ts";
 import { MAX_ATTACH_BYTES } from "../core/media.ts";
 import { expandMentions } from "../core/mentions.ts";
 import { childEnv } from "../core/childenv.ts";
-import { shellPath } from "../core/shell.ts";
+import { shellArgv } from "../core/shell.ts";
 import { endpointModels, ensureEndpointModels } from "../providers/endpointmodels.ts";
 import { providerPresets } from "../providers/modelsdev.ts";
 import type { MediaPart } from "../providers/types.ts";
@@ -858,7 +858,7 @@ export class GatewayEngine {
     this.hooks.push(sessionId, { event: "shell.start", sessionId, cmd });
     let pid = 0;
     try {
-      const proc = Bun.spawn([shellPath(), "-c", cmd], {
+      const proc = Bun.spawn(shellArgv(cmd), {
         cwd: st.cwd,
         stdout: "pipe",
         stderr: "pipe",

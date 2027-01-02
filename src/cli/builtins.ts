@@ -392,9 +392,17 @@ Auto-start on daemon boot: set [gateway] autoStart = true in global config.`,
         console.log(open);
         if (hasFlag("open")) {
           const { spawn } = await import("node:child_process");
-          const opener = process.platform === "darwin" ? "open" : "xdg-open";
+          // Windows has no xdg-open: `cmd /c start` is the shell's own opener
+          // (`start "url"` — the empty title keeps a URL with `&` from being
+          // read as the window title).
+          const [opener, args] =
+            process.platform === "darwin"
+              ? ["open", [open]]
+              : process.platform === "win32"
+                ? ["cmd", ["/c", "start", "", open]]
+                : ["xdg-open", [open]];
           try {
-            spawn(opener, [open], { stdio: "ignore", detached: true }).unref();
+            spawn(opener, args, { stdio: "ignore", detached: true }).unref();
           } catch {}
         }
       }

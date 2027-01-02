@@ -191,21 +191,26 @@ async function copyViaWindowsInterop(text: string): Promise<boolean> {
   const tmp = join(tmpdir(), `fox-clip-${randomUUID()}.txt`);
   try {
     writeFileSync(tmp, text, { encoding: "utf8", mode: 0o600 });
-    const conv = Bun.spawn(["wslpath", "-w", tmp], {
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    const cTimer = setTimeout(() => {
+    // Native win32 already has a Windows path — only WSL needs the translation
+    // (and there `wslpath` exists; on Windows it does not, so spawning it would
+    // fail and the copy would silently never happen).
+    let winPath = tmp;
+    if (process.platform !== "win32") {
+      const conv = Bun.spawn(["wslpath", "-w", tmp], {
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      const cTimer = setTimeout(() => {
+        try {
+          conv.kill();
+        } catch {}
+      }, 1000);
       try {
-        conv.kill();
-      } catch {}
-    }, 1000);
-    let winPath: string;
-    try {
-      winPath = (await new Response(conv.stdout).text()).trim();
-    } finally {
-      clearTimeout(cTimer);
-      await conv.exited;
+        winPath = (await new Response(conv.stdout).text()).trim();
+      } finally {
+        clearTimeout(cTimer);
+        await conv.exited;
+      }
     }
     if (!winPath) return false;
     // single-quoted and escaped, so a tmpdir containing an apostrophe cannot
@@ -274,8 +279,16 @@ export async function clipWrite(text: string, term: Term): Promise<boolean> {
   // there are two routes: Windows Terminal answers OSC 52 in-band with no
   // interop at all, and PowerShell is the fallback for a terminal that declines
   // OSC 52 — which it does silently, with no error and no way to tell.
+  //
+  // Native win32 is the same situation with no translation step: there is no
+  // X/Wayland/Termux helper, so PowerShell is the ONLY verifiable writer and
+  // must be tried before falling through to an OSC 52 that a plain console
+  // ignores. `powershell.exe` is the name on both (Windows PowerShell ships
+  // with every Windows; pwsh is a separate install).
   let osc52Emitted = false;
-  if (isWSL(env)) {
+  if (isWSL(env) || process.platform === "win32") {
+    // a plain Windows console does not answer OSC 52, so only a terminal known
+    // to support it (Windows Terminal) gets the in-band route first
     if (isWindowsTerminal(env)) osc52Emitted = emitOsc52(text, term);
     if (osc52Emitted) return true;
     if (await copyViaWindowsInterop(text)) return true;

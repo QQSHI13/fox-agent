@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join } from "node:path";
+import { shellArgv } from "./shell.ts";
 import { homedir } from "node:os";
 import {
   chmodSync,
@@ -1560,7 +1561,7 @@ export function resolveValue(
     const hit = cmdCache.get(cmd);
     if (hit !== undefined) return hit;
     try {
-      const p = Bun.spawnSync(["/bin/sh", "-c", cmd], {
+      const p = Bun.spawnSync(shellArgv(cmd), {
         stdout: "pipe",
         stderr: "ignore",
         timeout: 10_000,

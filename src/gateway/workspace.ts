@@ -12,6 +12,9 @@ import { promisify } from "node:util";
 
 const execFileP = promisify(execFile);
 
+/** `/dev/null` is not a path on Windows; NUL is. */
+const DEV_NULL = process.platform === "win32" ? "NUL" : "/dev/null";
+
 function git(cwd: string, args: string[], timeoutMs = 4000): Promise<string> {
   return execFileP("git", args, {
     cwd,
@@ -85,7 +88,7 @@ export async function workspaceInfo(cwd: string): Promise<WorkspaceInfo> {
       if (entry[0] === "R" || entry[0] === "C" || entry[1] === "R" || entry[1] === "C") i++;
       if (status === "??") {
         // Untracked: --no-index numstat against /dev/null counts its lines.
-        const out = await git(root, ["diff", "--no-index", "--numstat", "/dev/null", p], 2000).catch(() => "");
+        const out = await git(root, ["diff", "--no-index", "--numstat", DEV_NULL, p], 2000).catch(() => "");
         const m = /^(\d+|-)\t(\d+|-)\t/.exec(out);
         statMap.set(p, { a: Number(m?.[1]) || 0, d: Number(m?.[2]) || 0 });
       }
@@ -189,7 +192,7 @@ export async function workspaceDiff(cwd: string, filePath?: string): Promise<{ d
     try {
       const p = filePath;
       diff +=
-        (await git(root, ["diff", "--no-color", "--no-index", "/dev/null", p], 4000)) || "";
+        (await git(root, ["diff", "--no-color", "--no-index", DEV_NULL, p], 4000)) || "";
     } catch (e) {
       const out = (e as { stdout?: string })?.stdout;
       if (out) diff += out;

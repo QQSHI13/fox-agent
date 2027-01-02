@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { relative } from "node:path";
+import { basename, relative } from "node:path";
 import { readFileSync } from "node:fs";
 import { childEnv } from "../core/childenv.ts";
 import { encode, FrameReader } from "./codec.ts";
@@ -158,7 +158,7 @@ function start(name: string, cfg: LspServerConfig, root: string): Session {
       processId: process.pid,
       rootUri: uriOf(root),
       workspaceFolders: [
-        { uri: uriOf(root), name: root.split("/").pop() ?? root },
+        { uri: uriOf(root), name: basename(root) || root },
       ],
       capabilities: {
         textDocument: {

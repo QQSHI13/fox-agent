@@ -182,12 +182,44 @@ export function projectRoot(file: string, cfg: LspServerConfig): string {
   return marker ? dirname(marker) : dir;
 }
 
-/** `PATH` lookup without spawning anything. */
+/**
+ * `PATH` lookup without spawning anything.
+ *
+ * Windows differs in two ways that each silently hid every language server
+ * there: `PATH` is `;`-separated (splitting on `:` broke every entry), and a
+ * command is stored with an extension from `PATHEXT` (`typescript-language-server`
+ * is not a file — `typescript-language-server.cmd` is). A bare name also has to
+ * be resolved from the same list, so the splitter is per-platform.
+ */
 export function commandExists(cmd: string): boolean {
-  if (cmd.includes("/")) return existsSync(cmd);
-  const path = process.env.PATH ?? "";
-  for (const dir of path.split(":")) {
-    if (dir && existsSync(join(dir, cmd))) return true;
+  if (cmd.includes("/") || cmd.includes("\\")) return existsSync(cmd);
+  const win = process.platform === "win32";
+  return lookupOnPath(
+    cmd,
+    process.env.PATH ?? "",
+    win ? ";" : ":",
+    win
+      ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
+          .split(";")
+          .filter(Boolean)
+          .concat([""])
+      : [""],
+  );
+}
+
+/** The PATH walk behind `commandExists`, parameterized so a test can drive the win32 shape from any host. */
+export function lookupOnPath(
+  cmd: string,
+  pathEnv: string,
+  sep: string,
+  extensions: string[],
+  exists: (p: string) => boolean = existsSync,
+): boolean {
+  for (const dir of pathEnv.split(sep)) {
+    if (!dir) continue;
+    for (const ext of extensions) {
+      if (exists(join(dir, cmd + ext))) return true;
+    }
   }
   return false;
 }

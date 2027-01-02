@@ -4,7 +4,7 @@ import type { ToolContext, ToolResult } from "../core/tool.ts";
 import { fail, ok } from "../core/tool.ts";
 import { setLongTimeout } from "../core/timers.ts";
 import { childEnv } from "../core/childenv.ts";
-import { shellName, shellPath } from "../core/shell.ts";
+import { shellArgv, shellName } from "../core/shell.ts";
 import { cutTail } from "../core/text.ts";
 
 export const execDef: ToolDef = {
@@ -51,6 +51,20 @@ export const execDef: ToolDef = {
  * child has actually exited — otherwise the timer keeps the loop alive.
  */
 export function killTree(pid: number): () => void {
+  // Windows has no process groups: `process.kill(-pid)` throws there, and the
+  // fallback names only the shell that was spawned, leaving its children
+  // (the actual command) running. Taskkill /T walks the tree by parent pid.
+  if (process.platform === "win32") {
+    const signal = (sig: "SIGTERM" | "SIGKILL") => {
+      const args = sig === "SIGKILL" ? ["/F", "/T", "/PID", String(pid)] : ["/T", "/PID", String(pid)];
+      try {
+        Bun.spawnSync(["taskkill", ...args], { stdout: "ignore", stderr: "ignore" });
+      } catch {}
+    };
+    signal("SIGTERM");
+    const t = setTimeout(() => signal("SIGKILL"), 1_500);
+    return () => clearTimeout(t);
+  }
   const signal = (sig: "SIGTERM" | "SIGKILL") => {
     try {
       process.kill(-pid, sig);
@@ -70,7 +84,7 @@ export function spawnShell(cmd: string, cwd: string) {
   // is what killTree targets. It replaces the `setsid` binary, which macOS
   // does not ship — without it the tree kill silently did nothing there, and
   // a timed-out command kept running.
-  return Bun.spawn([shellPath(), "-c", cmd], {
+  return Bun.spawn(shellArgv(cmd), {
     cwd,
     stdout: "pipe",
     stderr: "pipe",

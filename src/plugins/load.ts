@@ -10,7 +10,7 @@
  * take out the process.
  */
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -307,7 +307,7 @@ export function reloadPlugins(): void {
  * about what "off" means: the entry as written, its basename, or its stem.
  */
 export function isPluginPathDisabled(raw: string, disabled: string[]): boolean {
-  const base = raw.split("/").pop() ?? raw;
+  const base = basename(raw) || raw;
   const ext = pluginModuleExtension(base);
   const stem = ext ? base.slice(0, -ext.length) : base;
   return disabled.some((d) => d === raw || d === base || d === stem);
