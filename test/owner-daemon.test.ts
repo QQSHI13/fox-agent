@@ -397,6 +397,103 @@ describe("owner daemon", () => {
     }
   }, 60_000);
 
+  test("replays every queued turn, not just the first", async () => {
+    // Regression: the boot replay cleared the queue marker INSIDE the per-entry
+    // loop, so a session with several waiting turns rewrote the file with a
+    // prefix of the queue on each pass. A crash inside the loop lost the rest,
+    // and the per-entry clear deleted a file the remaining entries still needed.
+    const fake = startFakeProvider("text");
+    try {
+      writeFileSync(
+        join(home, "config.toml"),
+        [
+          `model = "test-model"`,
+          `baseUrl = "${fake.baseUrl}"`,
+          `apiKey = "test"`,
+          `provider = "openai-compatible"`,
+        ].join("\n"),
+      );
+      process.env.FOX_AGENT_HOME = home;
+      process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+      const db = await import("../src/store/db.ts");
+      const session = db.createSession(work, "test-model", "openai-compatible");
+      const { recordQueue } = await import("../src/owner/inflight.ts");
+      recordQueue(session.id, [
+        {
+          sessionId: session.id,
+          turnId: "q1",
+          text: "first queued",
+          msg: { sessionId: session.id, text: "first queued" },
+        },
+        {
+          sessionId: session.id,
+          turnId: "q2",
+          text: "second queued",
+          msg: { sessionId: session.id, text: "second queued" },
+        },
+      ]);
+
+      await startOwner();
+
+      const deadline = Date.now() + 30_000;
+      let texts: string[] = [];
+      while (Date.now() < deadline) {
+        texts = db
+          .allMessages(session.id)
+          .map((m: { content: string }) => m.content);
+        if (
+          texts.includes("first queued") &&
+          texts.includes("second queued")
+        )
+          break;
+        await Bun.sleep(50);
+      }
+      expect(texts).toContain("first queued");
+      expect(texts).toContain("second queued");
+      // both replayed, so nothing is left on disk
+      const { queuedTurns } = await import("../src/owner/inflight.ts");
+      const deadline2 = Date.now() + 5_000;
+      while (Date.now() < deadline2 && queuedTurns().length) await Bun.sleep(50);
+      expect(queuedTurns().length).toBe(0);
+      db.closeAll();
+    } finally {
+      fake.stop();
+      (await import("../src/store/db.ts")).closeAll();
+    }
+  }, 60_000);
+
+  test("a released steer stays durable so the next boot replays it", async () => {
+    // `release` returns the undelivered text and the drain has already cleared
+    // the marker, so the reply was the only copy left: a client that died
+    // before reading it lost the message. Keep it on disk instead.
+    await startOwner();
+    process.env.FOX_AGENT_HOME = home;
+    process.env.FOX_AGENT_CONFIG = join(home, "config.toml");
+    const db = await import("../src/store/db.ts");
+    const session = db.createSession(work, "test-model");
+    const { steerRemote, closeOwner } = await import("../src/owner/client.ts");
+    const { connectIpc } = await import("../src/core/ipc.ts");
+
+    expect(await steerRemote(session.id, "must survive a release", sockPath)).toBe(
+      true,
+    );
+    const link = await connectIpc(sockPath);
+    expect(link).not.toBeNull();
+    const res = (await link!.request(
+      { method: "release", sessionId: session.id },
+      5_000,
+    )) as { left?: string[] } | undefined;
+    expect(res?.left).toEqual(["must survive a release"]);
+    link?.sock.destroy();
+    closeOwner();
+
+    const { durableSteers } = await import("../src/owner/inflight.ts");
+    expect(durableSteers().map((s) => s.text)).toEqual([
+      "must survive a release",
+    ]);
+    db.closeAll();
+  }, 60_000);
+
   test("a second daemon does not displace a live one", async () => {
     await startOwner();
     // a second spawn against the same socket path: the live owner must answer,

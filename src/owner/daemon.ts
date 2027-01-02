@@ -22,8 +22,8 @@
  * No idle exit: the owner is meant to be always on.
  */
 import { createServer, type Socket } from "node:net";
-import { chmodSync, existsSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { agentHome } from "../core/paths.ts";
 import { connectIpc, Link, socketAnswers } from "../core/ipc.ts";
 import { OWNER_FLAG, ownerDaemonArgv, canExecve } from "../core/restart.ts";
@@ -113,6 +113,11 @@ export async function runOwnerDaemon(
 ): Promise<void> {
   // Never displace a live owner: probe for an answer, don't just trust the file.
   if (await socketAnswers(sockPath)) process.exit(0);
+  // A brand-new FOX_AGENT_HOME has no directory yet: the socket bind below
+  // would fail with EACCES (the parent is missing) and every client would
+  // report "could not reach or start the owner daemon". It also seeds the
+  // store layout the daemon is about to read.
+  mkdirSync(dirname(sockPath), { recursive: true });
 
   // Snapshot what the PREVIOUS daemon left on disk BEFORE this one serves any
   // client. The replay sweep runs ~50 ms after boot (it needs the config and
@@ -282,12 +287,19 @@ export async function runOwnerDaemon(
   // "steering 1/1" kept the row after the text had already been delivered —
   // it only cleared on a poll the TUI does not run for a session it created or
   // switched to (peekRefresh lives in the boot-time mirror timer).
+  let bootReplay = false;
+
   owner.onSteerChange = (sessionId, steers) => {
     // Steers are process memory in TurnOwner and were lost on a daemon restart:
     // the message the user watched land in the dock just vanished, with the
     // turn it was steering carrying on without it. Mirror the queue to disk the
     // same way `persistQueue` does for turns; the boot sweep replays it.
-    recordSteers(sessionId, steers);
+    //
+    // Suppressed while the boot replay is in flight: the marker on disk still
+    // holds the COMPLETE queue and `owner.steer` re-adds one entry at a time,
+    // so writing the intermediate state would replace it with a prefix (a crash
+    // mid-loop would then lose the rest).
+    if (!bootReplay) recordSteers(sessionId, steers);
     publish(sessionId, { type: "steers", steers });
   };
 
@@ -350,6 +362,9 @@ export async function runOwnerDaemon(
    * a `conn`/`ui` handle is process memory and cannot come back.
    */
   function persistQueue(sessionId: string): void {
+    // Same reason as the steer marker above: during the boot replay the file a
+    // session's queue was read from is still the authoritative whole list.
+    if (bootReplay) return;
     const q = turnQueue.get(sessionId) ?? [];
     recordQueue(
       sessionId,
@@ -416,11 +431,14 @@ export async function runOwnerDaemon(
       (msg.config as Config | undefined) ?? cfg.configFor(sessionCwd);
     if (!turnId || !sessionId || !provider) return;
     // A steered turn core started in the gap may hold the session now: put the
-    // request back at the FRONT so clients keep the order they asked in.
+    // request back at the FRONT so clients keep the order they asked in. The
+    // marker is rewritten too — this is a queue mutation like any other, and a
+    // crash right after would otherwise lose a turn that had just been accepted.
     if (owner.turnRunning(sessionId)) {
       const q = turnQueue.get(sessionId) ?? [];
       q.unshift(pending);
       turnQueue.set(sessionId, q);
+      persistQueue(sessionId);
       pushRunning(sessionId, true);
       return;
     }
@@ -899,7 +917,14 @@ export async function runOwnerDaemon(
         }
 
         if (method === "release") {
-          return { left: owner.releaseSteer(sessionId) };
+          const left = owner.releaseSteer(sessionId);
+          // `releaseSteer` returns the undelivered text per its contract, but
+          // the drain has already cleared the marker. The reply is then the
+          // only copy left, and a client that dies before reading it loses the
+          // user's message for good. Keep a durable copy so the next boot
+          // replays it the same way a parked steer is replayed.
+          if (left.length) recordSteers(sessionId, left);
+          return { left };
         }
 
         if (method === "gateway.status") return { ok: true, ...gateway().status() };
@@ -1221,34 +1246,60 @@ export async function runOwnerDaemon(
     // message the user already sent: dropping it on a restart looked like the
     // message was never accepted. Its `conn`/`ui` handle is gone (process
     // memory), so it runs like any turn a window that closed had asked for.
-    for (const q of bootQueue) {
-      if (!getSession(q.sessionId)) {
-        clearQueue(q.sessionId);
-        continue;
+    //
+    // `bootReplay` suppresses the marker rewrites for the whole sweep: the
+    // files on disk hold the COMPLETE lists, while each `enqueueTurn`/`steer`
+    // below only re-adds ONE entry. Without the flag the first entry rewrote
+    // the file with a prefix of the queue, so a crash mid-loop lost the rest —
+    // and the per-entry clearQueue/clearSteers deleted the file a session with
+    // several entries still needed.
+    bootReplay = true;
+    try {
+      const goneSessions = new Set<string>();
+      for (const q of bootQueue) {
+        if (!getSession(q.sessionId)) {
+          if (!goneSessions.has(q.sessionId)) clearQueue(q.sessionId);
+          goneSessions.add(q.sessionId);
+          continue;
+        }
+        enqueueTurn({
+          turnId: q.turnId,
+          sessionId: q.sessionId,
+          text: q.text,
+          msg: q.msg,
+        });
       }
-      // Drop the stale file first: a turn that starts immediately never goes
-      // through persistQueue, so leaving it would replay forever. If the
-      // session IS busy, enqueueTurn writes the new queue back via persistQueue.
-      clearQueue(q.sessionId);
-      enqueueTurn({
-        turnId: q.turnId,
-        sessionId: q.sessionId,
-        text: q.text,
-        msg: q.msg,
-      });
+      // Steered text parked on a session that was running when the daemon died.
+      // TurnOwner keeps that queue in memory; without this replay the message
+      // the user watched land in the dock simply vanished and the turn went on
+      // without it. `steer` re-enters it through the one queue, so it starts a
+      // turn when a window attaches (no host is attached this early, so it stays
+      // parked and the marker stays on disk until it is delivered).
+      for (const s of bootSteers) {
+        if (!getSession(s.sessionId)) {
+          if (!goneSessions.has(`steer:${s.sessionId}`))
+            clearSteers(s.sessionId);
+          goneSessions.add(`steer:${s.sessionId}`);
+          continue;
+        }
+        owner.steer(s.sessionId, s.text);
+      }
+    } finally {
+      bootReplay = false;
     }
-    // Steered text parked on a session that was running when the daemon died.
-    // TurnOwner keeps that queue in memory; without this replay the message the
-    // user watched land in the dock simply vanished and the turn went on
-    // without it. `steer` re-enters it through the one queue, so it starts a
-    // turn when a window attaches (no host is attached this early, so it stays
-    // parked and the marker stays on disk until it is delivered).
-    for (const s of bootSteers) {
-      if (!getSession(s.sessionId)) {
-        clearSteers(s.sessionId);
-        continue;
-      }
-      owner.steer(s.sessionId, s.text);
+    // The replayed lists are now live in memory; the markers must be rewritten
+    // to match what actually got queued (a session that had three waiting turns
+    // and accepted all three keeps all three on disk, one whose session is gone
+    // keeps none). `persistQueue` is a no-op during the sweep, so this is the
+    // one write that lands the settled state.
+    for (const sid of new Set(bootQueue.map((q) => q.sessionId))) {
+      if (turnQueue.get(sid)?.length) persistQueue(sid);
+      else clearQueue(sid);
+    }
+    for (const sid of new Set(bootSteers.map((s) => s.sessionId))) {
+      const left = owner.peekSteer(sid);
+      if (left.length) recordSteers(sid, left);
+      else clearSteers(sid);
     }
   };
   setTimeout(resumeInflight, 50);
