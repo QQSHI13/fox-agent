@@ -53,17 +53,19 @@ export const execDef: ToolDef = {
 export function killTree(pid: number): () => void {
   // Windows has no process groups: `process.kill(-pid)` throws there, and the
   // fallback names only the shell that was spawned, leaving its children
-  // (the actual command) running. Taskkill /T walks the tree by parent pid.
+  // (the actual command) running. Taskkill /T walks the tree by parent pid —
+  // measured on win32, `taskkill /T` alone (no /F) returns 128 with "can only
+  // be terminated forcefully" for a console child such as ping or cmd, so the
+  // polite pass buys nothing there and the /F /T is what actually stops a
+  // command. Go straight to it rather than making every stop a two-step win.
   if (process.platform === "win32") {
-    const signal = (sig: "SIGTERM" | "SIGKILL") => {
-      const args = sig === "SIGKILL" ? ["/F", "/T", "/PID", String(pid)] : ["/T", "/PID", String(pid)];
-      try {
-        Bun.spawnSync(["taskkill", ...args], { stdout: "ignore", stderr: "ignore" });
-      } catch {}
-    };
-    signal("SIGTERM");
-    const t = setTimeout(() => signal("SIGKILL"), 1_500);
-    return () => clearTimeout(t);
+    try {
+      Bun.spawnSync(["taskkill", "/F", "/T", "/PID", String(pid)], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+    } catch {}
+    return () => {};
   }
   const signal = (sig: "SIGTERM" | "SIGKILL") => {
     try {

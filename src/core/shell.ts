@@ -6,9 +6,9 @@
  * spawn — and the machine it runs on has no reason to be Linux: macOS ships
  * bash 3.2 at /bin/bash with zsh as the login shell, a minimal container may
  * have /bin/sh and nothing else, and Windows has no /bin at all — its shell is
- * `$COMSPEC` (cmd.exe), or PowerShell, or a Git-for-Windows bash. `$SHELL` is
- * the user's own answer; when it is unset (a service, a CI job, a stripped
- * container) or points at something that is no longer there, fall back down a
+ * PowerShell (preferred) or `$COMSPEC` (cmd.exe). `$SHELL` is the user's own
+ * answer; when it is unset (a service, a CI job, a stripped container) or
+ * points at something that is no longer there, fall back down a
  * platform-appropriate chain to a shell that is actually executable.
  *
  * Every spawn goes through `shellArgv()` rather than assuming `-c`: cmd.exe
@@ -18,7 +18,7 @@
  * exec, the gateway's shell and the TUI's `!cmd` all fail with ENOENT.
  */
 import { accessSync, constants } from "node:fs";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 
 function executable(path: string): boolean {
   if (!path) return false;
@@ -39,25 +39,29 @@ function resolveExecutable(name: string): string | null {
 }
 
 /**
- * Windows has no /bin. $SHELL is normally unset; COMSPEC is where the
- * registered cmd.exe lives. PowerShell 7 (pwsh) then Windows PowerShell come
- * next, then a Git-for-Windows bash — a POSIX shell, so the model's bash-style
- * commands actually work there. Every entry is verified before use, and a
- * bare name is resolved through PATH rather than assumed to be a path.
+ * Windows has no /bin. $SHELL is normally unset. PowerShell comes BEFORE
+ * cmd.exe on purpose: cmd.exe cannot use a UNC directory as its cwd (it
+ * prints "UNC paths are not supported. Defaulting to Windows directory" and
+ * silently starts in C:\Windows), and a session opened on a UNC path — a
+ * \\wsl.localhost share, a network drive — is a normal thing to do. PowerShell
+ * accepts a UNC cwd and can `Set-Location` into one. pwsh (PowerShell 7) is
+ * preferred to the built-in Windows PowerShell 5.1 only for being newer;
+ * both take the same `-Command`. COMSPEC (cmd.exe) is the last resort and is
+ * the only entry that may not be a path at all — a bare name can still be
+ * resolved through PATH, but a candidate that does not exist is skipped
+ * rather than used.
+ *
+ * Every entry is verified before use, and a bare name is resolved through
+ * PATH rather than assumed to be a path. `env` is a parameter so a test can
+ * pin the ordering from a non-Windows host.
  */
-function windowsCandidates(): string[] {
+export function windowsCandidates(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const list: string[] = [];
-  if (process.env.SHELL) list.push(process.env.SHELL);
-  if (process.env.COMSPEC) list.push(process.env.COMSPEC);
+  if (env.SHELL) list.push(env.SHELL);
   list.push("pwsh.exe", "powershell.exe");
-  for (const root of [
-    process.env.ProgramFiles,
-    process.env["ProgramFiles(x86)"],
-    "C:\\Program Files",
-    "C:\\Program Files (x86)",
-  ]) {
-    if (root) list.push(join(root, "Git", "bin", "bash.exe"));
-  }
+  if (env.COMSPEC) list.push(env.COMSPEC);
   return list;
 }
 

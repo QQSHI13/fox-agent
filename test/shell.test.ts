@@ -21,6 +21,7 @@ import {
   shellKind,
   shellName,
   shellPath,
+  windowsCandidates,
 } from "../src/core/shell.ts";
 import { lookupOnPath } from "../src/lsp/servers.ts";
 import { buildRuntimeHeader } from "../src/loop/prompt.ts";
@@ -76,6 +77,37 @@ describe("shell resolution", () => {
   test("an empty $SHELL is treated as unset, not as a shell named ''", () => {
     process.env.SHELL = "";
     expect(shellPath().length).toBeGreaterThan(1);
+  });
+});
+
+describe("win32 candidate order: PowerShell before cmd.exe", () => {
+  // cmd.exe cannot use a UNC directory as its cwd (it silently starts in
+  // C:\Windows), so the chain must not reach it while PowerShell is available.
+  test("pwsh, then powershell, then COMSPEC — and no bash", () => {
+    const env = {
+      SHELL: undefined,
+      COMSPEC: "C:\\Windows\\system32\\cmd.exe",
+    } as unknown as NodeJS.ProcessEnv;
+    const list = windowsCandidates(env);
+    expect(list).toEqual([
+      "pwsh.exe",
+      "powershell.exe",
+      "C:\\Windows\\system32\\cmd.exe",
+    ]);
+    expect(list.some((c) => /bash/i.test(c))).toBe(false);
+  });
+
+  test("$SHELL still wins on win32 when set", () => {
+    const env = {
+      SHELL: "C:\\msys64\\usr\\bin\\bash.exe",
+      COMSPEC: "C:\\Windows\\system32\\cmd.exe",
+    } as unknown as NodeJS.ProcessEnv;
+    expect(windowsCandidates(env)[0]).toBe("C:\\msys64\\usr\\bin\\bash.exe");
+  });
+
+  test("a missing COMSPEC leaves the PowerShell pair alone", () => {
+    const env = { SHELL: undefined } as unknown as NodeJS.ProcessEnv;
+    expect(windowsCandidates(env)).toEqual(["pwsh.exe", "powershell.exe"]);
   });
 });
 
