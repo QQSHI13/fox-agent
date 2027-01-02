@@ -195,6 +195,40 @@ describe("input wrap + caret mapping", () => {
     expect(rows.join("")).toBe("中文\u0301测试");
   });
 
+  test("hard cuts never split emoji ZWJ sequences, flags, skin tones or accents", () => {
+    const seg = new Intl.Segmenter("en", { granularity: "grapheme" });
+    const cases: [string, number][] = [
+      ["👨‍👩‍👦‍👦".repeat(12), 20], // family ZWJ sequences (8 cols each in charWidth)
+      ["👨‍👩‍👦".repeat(12), 10], // 3-person ZWJ sequences
+      ["🇨🇳🇺🇸🇯🇵🇬🇧🇫🇷🇩🇪", 10], // flags (width 1 per regional indicator here)
+      ["🇨🇳🇺🇸🇯🇵🇬🇧🇫🇷🇩🇪", 11], // odd budget lands mid-flag without the guard
+      ["👍🏽".repeat(15), 14], // emoji + skin-tone modifier
+      ["e\u0301".repeat(20), 11], // base + combining accent
+    ];
+    for (const [text, cols] of cases) {
+      const rows = wrapText(text, cols, { exactWidth: true });
+      expect(rows.join("")).toBe(text); // lossless
+      const clusters = [...seg.segment(text)].map((s) => s.segment);
+      for (const r of rows) {
+        // every output row must be a concatenation of whole grapheme clusters
+        let rem = r;
+        for (const c of clusters) {
+          if (rem.startsWith(c)) rem = rem.slice(c.length);
+        }
+        expect(rem).toBe("");
+      }
+    }
+  });
+
+  test("an oversized single grapheme on a tiny column still makes progress losslessly", () => {
+    // One family emoji is 8 columns by charWidth; on a 4-col line no clean
+    // boundary fits, so the wrap must fall back rather than loop or drop it.
+    const text = "👨‍👩‍👦‍👦👨‍👩‍👦‍👦";
+    const rows = wrapText(text, 4, { exactWidth: true });
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.join("")).toBe(text);
+  });
+
   test("invariant holds across a fuzz of word boundaries, spaces and CJK", () => {
     const alphabet = ["a", "b", "xy", " ", "  ", "中", "日本語", "😀", "\n"];
     let seed = 1234567;

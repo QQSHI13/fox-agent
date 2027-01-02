@@ -280,6 +280,10 @@ export function wrapSegs(
    * (the word is wider than a whole line) allows cutting inside an unbreakable
    * token; otherwise only a CJK glyph boundary is a cut point and `null` means
    * "push the whole word to the next line".
+   *
+   * Even a `hard` cut never lands inside a grapheme cluster: not before a
+   * combining mark / variation selector / skin tone, not before or after a
+   * ZWJ (emoji sequence glue), and not between the two halves of a flag.
    */
   function cutPrefix(
     word: string,
@@ -288,6 +292,7 @@ export function wrapSegs(
   ): { at: number; w: number } | null {
     let w = 0;
     let at = 0;
+    const widths: number[] = [0]; // widths[k] = display width of word.slice(0, boundary k)
     // the last two glyphs that fit, so an illegal break can back off one
     let prev = { at: 0, w: 0, cp: 0 };
     let back = { at: -1, w: 0, cp: 0 };
@@ -300,20 +305,60 @@ export function wrapSegs(
       prev = { at, w, cp };
       w += cw;
       at += cp > 0xffff ? 2 : 1;
+      widths.push(w);
       n++;
     }
     if (at === word.length) return { at, w }; // the whole word fits after all
     if (n === 0) return null; // not even one glyph fits
+    const nextCp = word.codePointAt(at)!;
     // The greedy break is illegal only when the glyph after it cannot OPEN the
     // next line — a closing ，。 or the tail of an opening （. Kinsoku shori:
-    // push one glyph down so the punctuation is not stranded. A RUN of such
+    // push glyphs down so the punctuation is not stranded. A RUN of such
     // punctuation has no legal break anywhere, so the rule is dropped and the
     // line is cut at the column rather than left nearly empty.
-    if (canBreakBefore(prev.cp, word.codePointAt(at)!))
+    if (canBreakBefore(prev.cp, nextCp) && cleanCut(word, at))
       return { at, w };
-    if (back.at > 0 && canBreakBefore(back.cp, prev.cp))
+    if (back.at > 0 && canBreakBefore(back.cp, prev.cp) && cleanCut(word, back.at))
       return { at: back.at, w: back.w };
-    return hard ? { at, w } : null;
+    if (!hard) return null;
+    if (cleanCut(word, at)) return { at, w };
+    // Back off over half-clusters to the last clean boundary inside room.
+    let pos = at;
+    let k = widths.length - 1;
+    while (pos > 0) {
+      pos -= 1;
+      if (pos > 0 && word.charCodeAt(pos) >= 0xdc00 && word.charCodeAt(pos) <= 0xdfff) pos--;
+      k--;
+      if (pos > 0 && cleanCut(word, pos)) return { at: pos, w: widths[k]! };
+    }
+    // One single grapheme is wider than room (e.g. a 12-cell ZWJ family on a
+    // 4-col line): fall back to the greedy cut so we ALWAYS make progress and
+    // never drop text (the line.length === 0 branch drops on null).
+    return { at, w };
+  }
+
+  function cleanCut(word: string, at: number): boolean {
+    if (at <= 0 || at >= word.length) return true;
+    const next = word.codePointAt(at)!;
+    if (next === 0x200d || charWidth(next) === 0) return false;
+    const last = word.charCodeAt(at - 1);
+    const prevCp =
+      last >= 0xdc00 && last <= 0xdfff
+        ? word.codePointAt(at - 2)!
+        : last;
+    if (prevCp === 0x200d) return false;
+    if (prevCp >= 0x1f1e6 && prevCp <= 0x1f1ff && next >= 0x1f1e6 && next <= 0x1f1ff) {
+      // Count consecutive regional indicators before `at` (each is a
+      // surrogate pair, so stepping back 2 UTF-16 units stays aligned).
+      let count = 1;
+      for (let i = at - 4; i >= 0; i -= 2) {
+        const p = word.codePointAt(i)!;
+        if (p < 0x1f1e6 || p > 0x1f1ff) break;
+        count++;
+      }
+      return count % 2 === 0;
+    }
+    return true;
   }
 
   function addSpaces(raw: Seg, text: string): void {
