@@ -641,6 +641,10 @@ export async function shutdownLsp(): Promise<void> {
       // leak is what hung `fox -p` at exit.
       if (s.dead) {
         killSession(s);
+        // Wait for the process to actually be gone: on win32 a killed child
+        // still holds its cwd directory for a moment, and callers that delete
+        // a temp project right after this call hit EBUSY.
+        await exitedWithin(s.proc, 2_000);
         return;
       }
       // Dead to callers NOW: in-flight requests reject instead of waiting out
@@ -680,6 +684,7 @@ export async function shutdownLsp(): Promise<void> {
       } catch {}
       if (await exitedWithin(s.proc, 500)) return;
       killSession(s);
+      await exitedWithin(s.proc, 2_000);
     }),
   );
 }
