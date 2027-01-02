@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildInputLayout, caretPos, rowBufRange } from "../src/tui/wrap.ts";
 import { wrapText } from "../src/tui/wrap.ts";
+import { renderMarkdown, wrapCodeAware } from "../src/tui/markdown.ts";
 
 // The editor's wrap parameters — the dock's rows are the lossless, full-width
 // mode of the one kernel every TUI surface uses.
@@ -261,5 +262,61 @@ describe("an oversized token after prose fills the line instead of wasting it", 
     const rows = wrapText("abcdefghi 漢字漢字", 12);
     expect(rows.join("").replace(/ /g, "")).toBe("abcdefghi漢字漢字");
     for (const r of rows) expect(width(r)).toBeLessThanOrEqual(12);
+  });
+});
+
+describe("a CJK run wraps mid-paragraph instead of jumping to a fresh line", () => {
+  // Reported: English prose followed by a long Chinese paragraph (no spaces)
+  // put a line break after the English. The CJK run was one unbreakable
+  // "word", so when it did not fit the rest of the line the wrap broke before
+  // it — leaving the English line short and, at some widths, a lone trailing
+  // space. CJK has no spaces but every glyph boundary is a legal break.
+  const cn = "这是一个很长的中文段落没有空格所以会被当成一个巨大的词来处理看看会不会换行";
+
+  test("the line is filled, not broken after the English", () => {
+    for (const cols of [40, 60, 70, 80]) {
+      const rows = wrapText(`a few english words ${cn}`, cols);
+      expect(rows[0].trimEnd().startsWith("a few english words 这是")).toBe(true);
+      // every row but the last uses the column (one reserved for the ragged edge)
+      for (const r of rows.slice(0, -1))
+        expect(width(r)).toBeGreaterThan(cols - 6);
+      expect(rows.join("").replace(/ /g, "")).toBe(
+        `afewenglishwords${cn}`.replace(/ /g, ""),
+      );
+      for (const r of rows) expect(width(r)).toBeLessThanOrEqual(cols);
+    }
+  });
+
+  test("a bullet item keeps its marker on the first row and fills it", () => {
+    const rows = renderMarkdown(`- a few english words ${cn}`, undefined, 60)
+      .flatMap((r) => wrapCodeAware(r, 60))
+      .map((r) => r.map((s) => s.t).join(""));
+    expect(rows.length).toBe(2);
+    expect(rows[0].startsWith("• a few english words 这是")).toBe(true);
+    expect(rows[1]).not.toContain("•"); // no orphan bullet on the continuation
+    for (const r of rows) expect(width(r)).toBeLessThanOrEqual(59);
+  });
+
+  test("a nested bullet keeps its indentation through the wrap", () => {
+    const rows = renderMarkdown(`  - nested ${cn}`, undefined, 60)
+      .flatMap((r) => wrapCodeAware(r, 60))
+      .map((r) => r.map((s) => s.t).join(""));
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows[0].trimStart().startsWith("• nested 这是")).toBe(true);
+  });
+
+  test("an English word is still not split when it fits a fresh line", () => {
+    const rows = wrapText("alpha beta gamma delta epsilon", 20);
+    for (const r of rows) expect(r.trim().split(" ").every((w) => r.includes(w))).toBe(true);
+    expect(rows.join(" ").replace(/\s+/g, " ").trim()).toBe(
+      "alpha beta gamma delta epsilon",
+    );
+  });
+
+  test("a line never starts with closing punctuation", () => {
+    // 15 CJK glyphs = 30 columns; at 20 columns a naive per-glyph cut would put
+    // "，" at the start of row 1
+    const rows = wrapText("中文段落测试，后面还有更多文字", 20);
+    for (const r of rows.slice(1)) expect("，。、；：？！）」』】".includes(r[0])).toBe(false);
   });
 });

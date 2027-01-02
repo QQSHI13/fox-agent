@@ -101,6 +101,28 @@ const strWidth = (t: string): number => {
   return n;
 };
 
+// CJK text has no spaces, so a line may break between glyphs — otherwise a
+// Chinese paragraph is ONE unbreakable word and word-wrap pushes it to a fresh
+// line, leaving the rest of the previous line (and any English before it)
+// blank. Two UAX #14 basics keep the result readable: a line never OPENS with
+// closing punctuation and never ENDS with an opening bracket.
+const CJK_OPEN = "（「『【〔《〈［｛";
+const CJK_CLOSE = "，。、；：？！）」』】〕》〉］｝…";
+const isCjk = (cp: number): boolean =>
+  (cp >= 0x1100 && cp <= 0x115f) ||
+  (cp >= 0x2e80 && cp <= 0xa4cf) ||
+  (cp >= 0xac00 && cp <= 0xd7a3) ||
+  (cp >= 0xf900 && cp <= 0xfaff) ||
+  (cp >= 0xfe30 && cp <= 0xfe4f) ||
+  (cp >= 0xff00 && cp <= 0xff60) ||
+  (cp >= 0xffe0 && cp <= 0xffe6) ||
+  (cp >= 0x20000 && cp <= 0x2fffd) ||
+  (cp >= 0x30000 && cp <= 0x3fffd);
+const canBreakBefore = (prev: number, cp: number): boolean =>
+  (isCjk(prev) || isCjk(cp)) &&
+  !CJK_CLOSE.includes(String.fromCodePoint(cp)) &&
+  !CJK_OPEN.includes(String.fromCodePoint(prev));
+
 /**
  * Wrap `segs` to visual lines (greedy, width-aware).
  *
@@ -225,36 +247,18 @@ export function wrapSegs(
         //
         // The second case was the reported bug: prose ending in spaces followed
         // by a no-space block left the tail of the prose line blank.
-        if (ww > fitNow()) {
-          const room = fitNow() - lineW;
-          if (room <= 0) {
-            newline();
-            continue;
-          }
-          let take = "";
-          let tw = 0;
-          for (let k = 0; k < word.length; k++) {
-            const c = word.charCodeAt(k);
-            let cw: number;
-            if (c >= 0x20 && c < 0x7f) cw = 1;
-            else {
-              const cp = word.codePointAt(k)!;
-              if (cp > 0xffff) k++;
-              cw = charWidth(cp);
-            }
-            if (tw + cw > room) break;
-            tw += cw;
-            take = word.slice(0, k + 1);
-          }
-          if (!take) {
-            // not even one glyph fits (a wide glyph in a one-column gap)
-            newline();
-            continue;
-          }
-          push({ ...raw, t: take }, tw);
+        //
+        // A CJK run is neither: it has no spaces, yet every glyph boundary is a
+        // legal break, so it takes the room that is left instead of jumping to
+        // a fresh line (which left "a few english words" alone on its line).
+        const room = fitNow() - lineW;
+        const hard = ww > fitNow(); // no fresh line could hold this word whole
+        const cut = room > 0 ? cutPrefix(word, room, hard) : null;
+        if (cut) {
+          push({ ...raw, t: word.slice(0, cut.at) }, cut.w);
           newline();
-          word = word.slice(take.length);
-          ww -= tw;
+          word = word.slice(cut.at);
+          ww -= cut.w;
           if (!word) break;
           continue;
         }
@@ -269,6 +273,39 @@ export function wrapSegs(
     if (rawEnds) rawEnds.push(rawIdx);
   }
   return out;
+
+  /**
+   * Longest prefix of `word` that fits `room`, cut at a legal break. `hard`
+   * (the word is wider than a whole line) allows cutting inside an unbreakable
+   * token; otherwise only a CJK glyph boundary is a cut point and `null` means
+   * "push the whole word to the next line".
+   */
+  function cutPrefix(
+    word: string,
+    room: number,
+    hard: boolean,
+  ): { at: number; w: number } | null {
+    let w = 0;
+    let at = 0;
+    let cut = -1; // code-unit index of the last legal break inside the prefix
+    let cutW = 0;
+    let prev = 0;
+    while (at < word.length) {
+      const cp = word.codePointAt(at)!;
+      const cw = cp >= 0x20 && cp < 0x7f ? 1 : charWidth(cp);
+      if (w + cw > room) break;
+      if (prev && canBreakBefore(prev, cp)) {
+        cut = at;
+        cutW = w;
+      }
+      w += cw;
+      at += cp > 0xffff ? 2 : 1;
+      prev = cp;
+    }
+    if (at === word.length) return { at, w }; // the whole word fits after all
+    if (cut >= 0) return { at: cut, w: cutW };
+    return hard && at > 0 ? { at, w } : null;
+  }
 
   function addSpaces(raw: Seg, text: string): void {
     if (!text) return;
