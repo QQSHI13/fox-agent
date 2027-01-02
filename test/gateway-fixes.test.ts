@@ -195,6 +195,32 @@ describe("gateway server origin and auth", () => {
       await h.stop();
     }
   });
+
+  test("the token entry URL sets the session cookie, so the page's own css/js load", async () => {
+    const { createGatewayServer } = await import("../src/gateway/server.ts");
+    const h = await createGatewayServer({ bridge: fakeBridge(), port: 0, hostname: "127.0.0.1" });
+    try {
+      const entry = new URL(h.entryUrl);
+      const tok = entry.searchParams.get("token")!;
+      // The cookie used to be set only on the WS upgrade, which the page cannot
+      // do until after its <link>/<script> requests — so ?token= loaded a 401
+      // stylesheet and an unstyled page.
+      const page = await fetch(h.url + "/?token=" + encodeURIComponent(tok));
+      expect(page.status).toBe(200);
+      const setCookie = page.headers.get("set-cookie") ?? "";
+      expect(setCookie).toContain("fox_gwid=");
+      expect(setCookie).toContain("HttpOnly");
+      const cookie = setCookie.split(";")[0]!;
+      expect((await fetch(`${h.url}/ui.css`, { headers: { cookie } })).status).toBe(200);
+      expect((await fetch(`${h.url}/ui.js`, { headers: { cookie } })).status).toBe(200);
+      // no token at all: still no cookie, still 401 on the page
+      const anon = await fetch(`${h.url}/`);
+      expect(anon.status).toBe(401);
+      expect(anon.headers.get("set-cookie")).toBeNull();
+    } finally {
+      await h.stop();
+    }
+  });
 });
 
 describe("gateway UI re-entrancy and shell abort", () => {

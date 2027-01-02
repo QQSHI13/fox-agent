@@ -363,10 +363,21 @@ export function createGatewayServer(opts: CreateGatewayServerOptions): Promise<G
     };
 
     if (path === "/" || path === "/index.html" || path === "/ui.html") {
-      return (
+      const page =
         serveFile("ui.html", MIME.html) ??
-        new Response("ui.html missing", { status: 500 })
-      );
+        new Response("ui.html missing", { status: 500 });
+      // The page's own <link>/<script> requests for /ui.css and /ui.js arrive
+      // BEFORE the WS upgrade can set the session cookie, so a ?token= entry
+      // URL loaded an unstyled page. Stamp the cookie here, where the token is
+      // already known.
+      const tok = liveAuthToken();
+      if (tok && tokenOk(req, url) && !cookieToken(req)) {
+        page.headers.set(
+          "set-cookie",
+          `${AUTH_COOKIE}=${encodeURIComponent(tok)}; HttpOnly; SameSite=Strict; Path=/`,
+        );
+      }
+      return page;
     }
     const staticFiles: Record<string, string> = {
       "/ui.js": MIME.js,
