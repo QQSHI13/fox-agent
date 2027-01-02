@@ -1391,8 +1391,12 @@ describe("acp client: terminal host", () => {
         acp.methods.client.terminal.create,
         {
           sessionId: "s1",
-          command: "sh",
-          args: ["-c", "printf hello-terminal"],
+          // process.execPath, not "sh -c": the terminal host spawns the argv
+          // directly, and "sh" is not on PATH on win32 (it answered
+          // "Executable not found in $PATH: sh"). bun -e is the same on both
+          // platforms and exercises the same spawn → stdout → exit path.
+          command: process.execPath,
+          args: ["-e", "process.stdout.write('hello-terminal')"],
         },
       );
       const exit = await client.request(
@@ -1418,8 +1422,8 @@ describe("acp client: terminal host", () => {
         acp.methods.client.terminal.create,
         {
           sessionId: "s1",
-          command: "sh",
-          args: ["-c", "printf '0123456789'"],
+          command: process.execPath,
+          args: ["-e", "process.stdout.write('0123456789')"],
           outputByteLimit: 4,
         },
       );
@@ -1443,8 +1447,8 @@ describe("acp client: terminal host", () => {
         acp.methods.client.terminal.create,
         {
           sessionId: "s1",
-          command: "sh",
-          args: ["-c", "sleep 30"],
+          command: process.execPath,
+          args: ["-e", "await Bun.sleep(30000)"],
         },
       );
       await client.request(acp.methods.client.terminal.kill, {

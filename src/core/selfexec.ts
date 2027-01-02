@@ -13,9 +13,24 @@
  */
 import { existsSync } from "node:fs";
 
+/**
+ * Does `main` name the virtual root a compiled binary reports?
+ *
+ * Both spellings exist: unix gives `/$bunfs/root/<name>`, win32 gives
+ * `B:/~BUN/root/<name>`. Neither is a path any process can execute — and on
+ * win32 `existsSync` answers TRUE for it (`B:/~BUN/...` is a Bun fs shim), so
+ * existence cannot be the test. Missing the win32 spelling made every compiled
+ * Windows run think it was running from source: `canSelfExec()` was false, so
+ * the TUI never spawned the owner daemon and reported "no owner daemon to
+ * subscribe to", and `selfCommand()` handed the virtual path to the spawner.
+ */
+export function isCompiledMain(main: string): boolean {
+  return main.startsWith("/$bunfs/") || /(^|[\\/])~BUN[\\/]/.test(main);
+}
+
 export function selfCommand(): { command: string; args: string[] } {
   const main = Bun.main;
-  const compiled = main.startsWith("/$bunfs/") || !existsSync(main);
+  const compiled = isCompiledMain(main) || !existsSync(main);
   return { command: process.execPath, args: compiled ? [] : [main] };
 }
 
@@ -30,7 +45,7 @@ export function selfCommand(): { command: string; args: string[] } {
 export function canSelfExec(): boolean {
   const main = Bun.main;
   return (
-    main.startsWith("/$bunfs/") ||
+    isCompiledMain(main) ||
     /(^|[\\/])cli\.ts$/.test(main) ||
     !existsSync(main)
   );

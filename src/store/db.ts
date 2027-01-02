@@ -285,16 +285,10 @@ let _home: string | null = null;
  * `closeAll`/evict to bound memory.
  */
 const _stmtCache = new Map<
-  string,
-  { d: Database; stmt: ReturnType<Database["prepare"]> }
+  Database,
+  Map<string, ReturnType<Database["prepare"]>>
 >();
-const INDEX_KEY = "__index__";
 
-function dbKey(d: Database): string {
-  if (d === _index) return INDEX_KEY;
-  for (const [id, handle] of _sessions) if (handle === d) return id;
-  return "__anon__";
-}
 
 /**
  * Cached prepare: reuse one Statement per (db, sql) instead of leaking one per
@@ -302,14 +296,50 @@ function dbKey(d: Database): string {
  * (media blobs, import/export, the gateway's blob lookup) — an inline
  * `d.prepare(...)` there is the exact leak this cache exists to prevent, since
  * bun:sqlite does not finalize a statement until the handle closes.
+ *
+ * Keyed by the Database handle itself, NOT by a session-id string. The string
+ * key meant "identity" was resolved by looking the handle up in `_sessions` —
+ * and `ensureColumn` runs inside `open()` BEFORE the handle is registered, so
+ * its statements were cached under "__anon__". No teardown path could ever
+ * finalize them, and on win32 a live statement keeps the db/-wal/-shm files
+ * open: `deleteSession` threw EBUSY and the ACP session/delete answered
+ * -32603 "resource busy or locked". A handle can also be closed and reopened
+ * while its old statements are still cached, which the string key silently
+ * treated as a cache hit.
  */
-export function prep(d: Database, sql: string): ReturnType<Database["prepare"]> {
-  const key = dbKey(d) + "\0" + sql;
-  const hit = _stmtCache.get(key);
-  if (hit && hit.d === d) return hit.stmt;
+export function prep(
+  d: Database,
+  sql: string,
+): ReturnType<Database["prepare"]> {
+  let byDb = _stmtCache.get(d);
+  if (!byDb) {
+    byDb = new Map();
+    _stmtCache.set(d, byDb);
+  }
+  const hit = byDb.get(sql);
+  if (hit) return hit;
   const stmt = d.prepare(sql);
-  _stmtCache.set(key, { d, stmt });
+  byDb.set(sql, stmt);
   return stmt;
+}
+
+/**
+ * Finalize and forget every cached statement belonging to one handle.
+ *
+ * Statements BEFORE close(): bun:sqlite keeps the file open while any prepared
+ * statement is alive, even after the Database is closed — measured on
+ * bun.exe 1.5.0, rm of t.db, t.db-wal and t.db-shm all fail EBUSY with a live
+ * statement and all succeed after finalize().
+ */
+function dropStmtsFor(d: Database): void {
+  const byDb = _stmtCache.get(d);
+  if (!byDb) return;
+  _stmtCache.delete(d);
+  for (const stmt of byDb.values()) {
+    try {
+      stmt.finalize();
+    } catch {}
+  }
 }
 
 function open(path: string, schema: string): Database {
@@ -443,9 +473,12 @@ function evict(keep?: string): void {
   for (const id of [..._sessions.keys()]) {
     if (_sessions.size <= MAX_OPEN_SESSIONS) return;
     if (id === keep || _pinned.has(id)) continue;
-    _sessions.get(id)?.close();
+    const handle = _sessions.get(id);
+    // statements first: a live prepared statement keeps the file open after
+    // close(), which is an EBUSY unlink on win32 (see dropStmtsFor)
+    if (handle) dropStmtsFor(handle);
+    handle?.close();
     _sessions.delete(id);
-    dropStmts(id);
   }
 }
 
@@ -462,33 +495,42 @@ export function unpinSession(sessionId: string): void {
   evict();
 }
 
-/** Drop cached handles — tests point FOX_AGENT_HOME at a fresh dir between cases. */
 /**
  * Close one session's cached handle (import replaces the file under it; a
  * stale handle would keep answering queries for the file that was just
  * swapped, and on Windows the open handle blocks the write).
  */
 export function closeSessionHandle(sessionId: string): void {
-  _sessions.get(sessionId)?.close();
+  const handle = _sessions.get(sessionId);
+  if (handle) dropStmtsFor(handle);
+  handle?.close();
   _sessions.delete(sessionId);
-  dropStmts(sessionId);
 }
 
 export function closeAll(): void {
-  for (const d of _sessions.values()) d.close();
+  // Statements BEFORE their handle, everywhere a handle is closed. A live
+  // prepared statement keeps the SQLite file open even after `close()` — on
+  // win32 that means every later unlink of the db/-wal/-shm fails EBUSY
+  // ("database is locked" in the ACP suite's temp cleanup, and the session db
+  // that could not be deleted). Measured on bun.exe 1.5.0: after `close()`
+  // with a cached statement still alive, rm of t.db, t.db-wal and t.db-shm all
+  // fail EBUSY; finalize() first and they all succeed.
+  for (const d of _sessions.values()) {
+    dropStmtsFor(d);
+    d.close();
+  }
+  if (_index) {
+    dropStmtsFor(_index);
+    _index.close();
+  }
   _sessions.clear();
   _pinned.clear();
-  _index?.close();
   _index = null;
   _home = null;
+  // Anything left under a handle that was never registered (a store module
+  // holding its own Database) is finalized too, then forgotten.
+  for (const d of [..._stmtCache.keys()]) dropStmtsFor(d);
   _stmtCache.clear();
-}
-
-/** Drop every cached statement belonging to one handle (by db identity). */
-function dropStmts(idOrIndex: string): void {
-  const prefix = idOrIndex + "\0";
-  for (const k of [..._stmtCache.keys()])
-    if (k.startsWith(prefix)) _stmtCache.delete(k);
 }
 
 export function rid(): string {
@@ -584,7 +626,13 @@ export function getSession(id: string): SessionRow | null {
 export function deleteSession(id: string): boolean {
   ready();
   const existed = !!getSession(id);
-  _sessions.get(id)?.close();
+  // statements BEFORE close(): a live cached statement keeps the db file open
+  // past close(), so win32 answers the unlink below with EBUSY — the
+  // "resource busy or locked, rm ...sessions/<id>.db" that made an ACP
+  // session/delete fail with an internal error.
+  const handle = _sessions.get(id);
+  if (handle) dropStmtsFor(handle);
+  handle?.close();
   _sessions.delete(id);
   // a pin on a session whose file is gone would only keep a future handle to a
   // recreated empty database alive
